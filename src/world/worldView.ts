@@ -3,6 +3,8 @@ import { Stage, U } from '../core/stage';
 import { Battle } from '../battle/battle';
 import { Camp } from '../camp/camp';
 import { Explore } from './explore';
+import { Ruins } from './ruins';
+import { islandR } from './island';
 import { buildHouse } from './house';
 import { Player } from './player';
 import { Terrain } from './terrain';
@@ -25,7 +27,9 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const wild = new Wildlife(scene, terrain);
   const explore = new Explore(scene, terrain, wild);
   const battle = new Battle(scene, wild, explore, player); battle.cam = camera;
+  const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
+  const stam = Object.assign(document.createElement('div'), { className: 'stamina' }); stam.innerHTML = '<i></i>'; document.body.appendChild(stam);
   terrain.update(player.p.x, player.p.z);
 
   // pollen that drifts around the player
@@ -70,6 +74,9 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     explore.update(dt, time, p, cam.yaw, camera);
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);
+    ruins.update(p, camera, time);
+    stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
+    (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, dt * 6);
     const fc = battle.focus; // during a fight, frame the whole ring instead of just the player
     cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, dt * (fc ? 2.5 : 5)));
@@ -103,6 +110,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp };
+  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR };
   frame();
 }

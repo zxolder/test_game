@@ -39,7 +39,7 @@ export class Defense {
   fences: Fence[] = [];
   foes: Foe[] = [];
   /** tonight's plan, announced at dusk */
-  plan: { route: Route; n: number; lv: number }[] = [];
+  plan: { routes: Route[]; n: number; lv: number; boss: boolean }[] = [];
   wave = -1;
   active = false;
   private waveT = 0;
@@ -137,14 +137,16 @@ export class Defense {
   // ------------------------------------------------------------------ night
   /** Pick tonight's routes so the player can prepare. */
   planNight(day: number, wallLv: number) {
-    const rng = new Rng(day * 131 + 7), waves = Math.min(3, 1 + Math.ceil(day / 2));
-    this.plan = [];
+    // more waves as the days pass; from the second wave on, two routes can come at once
+    const rng = new Rng(day * 131 + 7), waves = Math.min(5, 3 + Math.floor(day / 2));
+    this.plan = []; this.fenceHp = wallLv >= 3 ? 225 : 150;
     for (let i = 0; i < waves; i++) {
-      const n = Math.max(1, 1 + Math.ceil(day / 2) + (i === waves - 1 ? 1 : 0) - (wallLv >= 2 ? 1 : 0));
-      this.fenceHp = wallLv >= 3 ? 225 : 150;
-      this.plan.push({ route: rng.pick(ROUTES), n, lv: Math.min(5, 1 + Math.floor((day - 1) / 2) + (i === waves - 1 && day >= 4 ? 1 : 0)) });
+      const two = i > 0 && (day >= 2 || i === waves - 1) && rng.next() < 0.6;
+      const a = rng.pick(ROUTES), b = rng.pick(ROUTES.filter(r => r !== a));
+      const n = Math.max(1, 2 + Math.floor(day / 2) + (i === waves - 1 ? 1 : 0) - (wallLv >= 2 ? 1 : 0));
+      this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(7, 1 + Math.floor(day / 2) + (i >= 2 ? 1 : 0)), boss: i === waves - 1 });
     }
-    return this.plan.map((w, i) => `第${i + 1}波 ${w.route.name} ${w.n} 隻`).join('、');
+    return `${waves} 波（${[...new Set(this.plan.flatMap(w => w.routes.map(r => r.name)))].join('、')}）`;
   }
   start() { this.active = true; this.wave = -1; this.waveT = 2; }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
@@ -250,9 +252,9 @@ export class Defense {
       this.waveT -= dt;
       if (this.waveT <= 0) {
         const w = this.plan[++this.wave];
-        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.route, lv: w.lv, t: i ? 1.6 : 0 });
-        this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波`, `${w.n} 隻從${w.route.name}爬上來了`);
-        this.waveT = 12;
+        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.lv + (w.boss && i === 0 ? 2 : 0), t: i ? 1.4 : 0 });
+        this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${w.boss ? ' · 頭目' : ''}`, `${w.n} 隻從${w.routes.map(r => r.name).join('和')}爬上來了`);
+        this.waveT = 10;
       }
     }
     const eff = this.playerHome ? 1 : 0.7; // nobody giving orders

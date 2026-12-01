@@ -1,3 +1,4 @@
+import { inside } from './island';
 // Simple box colliders and walkable surfaces (stairs, upper floors).
 
 export interface Collider { x0: number; x1: number; z0: number; z1: number; y0: number; y1: number }
@@ -25,6 +26,7 @@ export function supportAt(x: number, z: number, y: number): number {
 }
 
 export function blocked(x: number, z: number, y: number, r = PLAYER_RADIUS): boolean {
+  if (inside(x, z) < 0.8) return true; // the island rim
   for (const g of groups.values()) for (const c of g)
     if (x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1 && y + 1.6 > c.y0 && y + 0.1 < c.y1) return true;
   for (const s of surfaces) if (s.solid && x >= s.x0 && x < s.x1 && z >= s.z0 && z < s.z1) {

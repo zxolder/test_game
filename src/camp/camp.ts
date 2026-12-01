@@ -42,8 +42,9 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forge: 1.5, tower: 1.1, farm: 0, wall: 1.4 };
-// 06–18:30 daytime, 18:30 dusk prep (time holds while you are in camp), 18–20 sunset, 20–06 night
-const DAYS = 5, DAY_SEC = 540, SUNSET_SEC = 25, NIGHT_SEC = 180, PREP_H = 18.5, CAMP_R = 14;
+// 06–18:00 daytime, 18:00 dusk prep (the clock waits while you are in camp), 18:00–19:30 sunset (slow),
+// 19:30–04:30 night, 04:30–06:30 a slow dawn
+const DAYS = 5, DAY_SEC = 540, SUNSET_SEC = 60, NIGHT_SEC = 200, DAWN_SEC = 40, PREP_H = 18, NIGHT_H = 19.5, CAMP_R = 14;
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -149,15 +150,15 @@ export class Camp {
   }
 
   // ------------------------------------------------------------------ day and night
-  private get isNight() { return this.hour >= 20 || this.hour < 6; }
+  private get isNight() { return this.hour >= NIGHT_H || this.hour < 6; }
   private raiders() { return this.wild.list.filter(w => w.raid && !w.shadow); }
   private get foesLeft() { return this.defense.active ? this.defense.left + (this.defense.done ? 0 : 1) : 0; }
   private get inCamp() { return Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < CAMP_R; }
   /** Dusk prep: at 18:00 the clock waits for you while you are in camp. */
-  private get holding() { return !this.watch && !this.nightStarted && this.hour >= PREP_H && this.hour < 20 && this.inCamp; }
+  private get holding() { return !this.watch && !this.nightStarted && this.hour >= PREP_H && this.hour < NIGHT_H && this.inCamp; }
 
   private beginWatch() {
-    if (this.over || !this.inCamp || this.hour < PREP_H - 0.01 || this.hour >= 20 || this.watch) return;
+    if (this.over || !this.inCamp || this.hour < PREP_H - 0.01 || this.hour >= NIGHT_H || this.watch) return;
     this.watch = true;
     this.toast('太陽下山了，準備守夜', '#ffd27a');
   }
@@ -178,7 +179,7 @@ export class Camp {
     if (this.raiders().length || this.foesLeft) return this.toast('還有夜襲者，先守住這一波', '#ff8a7a');
     this.fade.classList.add('on');
     // wake just before dawn so the sunrise plays out
-    setTimeout(() => { if (this.hour >= 20 || this.hour < 5) this.hour = 5; this.fade.classList.remove('on'); }, 900);
+    setTimeout(() => { if (this.hour >= NIGHT_H || this.hour < 4.5) this.hour = 4.5; this.fade.classList.remove('on'); }, 900);
   }
 
   private morning() {
@@ -220,18 +221,20 @@ export class Camp {
   update(dt: number, time: number, camera: THREE.Camera) {
     if (!this.over && !this.battle.active && !this.holding) {
       const was = this.hour, h0 = this.hour;
-      const rate = this.isNight ? 10 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12.5 / DAY_SEC;
+      const dawn = h0 >= 4.5 && h0 < 6.5;
+      const rate = dawn ? 2 / DAWN_SEC : this.isNight ? 9 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12 / DAY_SEC;
       this.hour += dt * rate;
       if (this.hour >= 24) this.hour -= 24;
-      if (!this.nightStarted && was < 20 && this.hour >= 20 && (this.day <= DAYS || this.freeMode)) this.startNight();
+      if (!this.nightStarted && was < NIGHT_H && this.hour >= NIGHT_H && (this.day <= DAYS || this.freeMode)) this.startNight();
       if (was < 6 && this.hour >= 6) this.morning();
       if (was < 16 && this.hour >= 16 && !this.inCamp) this.toast('噹——16:00，太陽快下山了，該回營地了', '#ffd27a');
       if (Math.floor(was * 4) !== Math.floor(this.hour * 4)) this.save();
     }
     const h = this.hour;
     const dark = this.stage.setTime(h);
-    this.night.update(dt, time, dark, this.isNight || h >= 19.6);
-    this.stage.setGloom(this.night.inWild ? 1 : 0);
+    this.night.update(dt, time, dark, this.isNight || h >= 19);
+    const far = Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z);
+    this.stage.setGloom(dark * Math.min(1, Math.max(0, (far - 16) / 40)));
     if (h >= 16 && !this.isNight && this.planDay !== this.day) this.makePlan();
     this.defense.playerHome = this.inCamp;
     this.defense.update(dt, time, camera, !this.over && (h >= PREP_H || this.isNight));
@@ -259,7 +262,7 @@ export class Camp {
       const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
       if (lv < 3) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
-      if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.holding ? '<kbd>N</kbd> 開始守夜（太陽下山）' : '<small>18:30 黃昏可以整備，按 N 開始守夜</small>');
+      if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.holding ? '<kbd>N</kbd> 開始守夜（太陽下山）' : '<small>18:00 黃昏可以整備，按 N 開始守夜</small>');
       const v = new THREE.Vector3(best.x, 2.4, best.z).project(camera);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
@@ -268,11 +271,11 @@ export class Camp {
 
     const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10;
     const left = this.raiders().length + (this.defense.active ? this.defense.left : 0);
-    const far = Math.round(Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z));
+    const farM = Math.round(far);
     const goal = this.over ? '' : this.night.inWild ? '荒夜：T 點火把（木材 2）· H 歸巢羽回營（晶石 1）'
       : this.isNight ? (left ? `夜襲 ${left} 隻 · 守住營火` : '可以回營火按 R 睡覺')
       : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），好了按 N`
-      : h >= 16 ? (this.watch ? '太陽下山了，準備守夜' : this.inCamp ? `今晚 ${this.planText}，18:30 開始整備` : `太陽快下山了，回營地（還有 ${far} 公尺）`) : '白天：探索、採集、蓋建築';
+      : h >= 16 ? (this.watch ? '太陽下山了，準備守夜' : this.inCamp ? `今晚 ${this.planText}，18:00 開始整備` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
     this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : '☀'}<span>${goal}</span>`;
   }
 

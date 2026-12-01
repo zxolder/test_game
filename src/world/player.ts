@@ -84,6 +84,8 @@ export interface Input { keys: Record<string, boolean> }
 
 export class Player {
   readonly p = new THREE.Vector3(3, 0, 6);
+  stamina = 1;
+  winded = false;
   vy = 0; face = 1; walkT = 0; moving = false; running = false;
   readonly sprite: THREE.Mesh;
   private sheet = makeSheet();
@@ -112,7 +114,12 @@ export class Player {
     let ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
     let iz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
     const len = Math.hypot(ix, iz); this.moving = len > 0;
-    this.running = !!(keys.ShiftLeft || keys.ShiftRight);
+    // running uses stamina: about 8 s of sprint, refills in about 5 s; once empty you must catch your breath
+    const wantRun = !!(keys.ShiftLeft || keys.ShiftRight) && len > 0;
+    if (this.stamina <= 0) this.winded = true;
+    if (this.winded && this.stamina > 0.35) this.winded = false;
+    this.running = wantRun && !this.winded;
+    this.stamina = Math.max(0, Math.min(1, this.stamina + (this.running ? -dt / 8 : dt / 5)));
     const p = this.p;
     if (len) {
       ix /= len; iz /= len;

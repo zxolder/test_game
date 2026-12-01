@@ -96,3 +96,7 @@ canvas { display: block; }
 .summary .btns { justify-content: center; }
 .summary button { font: inherit; color: var(--fg); background: rgba(255,180,90,.25); border: 1px solid rgba(255,180,90,.6); border-radius: 6px; padding: 6px 16px; cursor: pointer; pointer-events: auto; }
 @media (max-width: 640px) { .summary .sgrid { grid-template-columns: repeat(2, 1fr); } .clock { top: auto; bottom: 140px; } }
+
+.stamina { position: fixed; left: 50%; bottom: 120px; width: 120px; height: 6px; margin-left: -60px; background: rgba(0,0,0,.45); border-radius: 4px; overflow: hidden; transition: opacity .4s; pointer-events: none; }
+.stamina i { display: block; height: 100%; background: #ffd27a; }
+.stamina.winded i { background: #ff7a5a; }

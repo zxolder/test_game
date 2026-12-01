@@ -77,9 +77,9 @@ export class Creature {
 
   constructor(sp: Species, o: CreatureOptions = {}) {
     this.species = sp;
-    this.level = Math.max(1, Math.min(4, o.level ?? 1));
+    this.level = Math.max(1, Math.min(10, o.level ?? 1));
     this.shiny = !!o.shiny;
-    const lv = LEVELS[this.level - 1];
+    const lv = LEVELS[Math.min(4, this.level) - 1]; // looks stop changing after Lv4
     this.rng = new Rng(o.seed ?? 1);
     const rng = this.rng;
     const f = resolveForm(sp, lv.evolved);

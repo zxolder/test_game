@@ -20,7 +20,14 @@ const SKY_FRAG = /* glsl */ `
     vec3 d = normalize(vDir); float y = d.y;
     vec3 zen = vec3(.06,.22,.72), hor = vec3(.55,.72,.90);
     vec3 col = mix(hor, zen, pow(clamp(y,0.,1.), .5));
-    col = mix(col, vec3(.55,.66,.62), smoothstep(0., -.2, y));
+    // below the island: a sea of clouds
+    if (y < 0.) {
+      vec2 cu = d.xz / (-y + .06) * .7 + vec2(uTime * .006, 0.);
+      float cl = fbm(cu);
+      vec3 sea = mix(vec3(.62,.70,.82), vec3(1.,.98,.95), smoothstep(.35, .75, cl));
+      sea += vec3(1.,.7,.45) * pow(max(dot(normalize(d.xz + 1e-4), normalize(uSun.xz + 1e-4)), 0.), 3.) * .25 * smoothstep(-.06, .04, uSun.y);
+      col = mix(col, sea, smoothstep(0., -.06, y));
+    }
     float sd = max(dot(d, uSun), 0.);
     float up = smoothstep(-.06, .04, uSun.y);
     col += (vec3(1.,.75,.45) * pow(sd, 6.) * .35 + vec3(1.,.95,.8) * pow(sd, 900.) * 12.) * up;
@@ -83,7 +90,7 @@ export interface Stage {
   setTiltStrength(s: number): void;
   /** Hour of the day (0–24): moves the sun, recolours light, sky and fog. Returns how dark it is (0 day, 1 night). */
   setTime(hour: number): number;
-  /** Extra fog when the player is out in the unlit wild at night (0–1). */
+  /** Extra night haze, growing the further you are from the camp's light (0–1). */
   setGloom(k: number): void;
 }
 
@@ -147,8 +154,8 @@ export function createStage(container: HTMLElement): Stage {
   const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   return {
     setTime(hour) {
-      // the sun rises in the east at 06:00, crosses the southern sky and sets in the west at 20:00
-      const a = ((hour - 6) / 14) * Math.PI;
+      // the sun rises in the east at 06:00, crosses the southern sky and sets in the west at 19:00; dark by about 19:40
+      const a = ((hour - 6) / 13) * Math.PI;
       const y = Math.sin(a) * 0.88;
       SUN_DIR.set(Math.cos(a), y, 0.42).normalize();
       const day = sm(-0.12, 0.1, SUN_DIR.y);           // 0 at night, 1 in daylight
@@ -166,7 +173,7 @@ export function createStage(container: HTMLElement): Stage {
       skyU.uNight.value = dark; skyU.uDusk.value = gold;
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(FOG_DAY).lerp(FOG_GOLD, gold).lerp(FOG_NIGHT, dark);
-      fog.density = 0.011 + dark * 0.014 + gloom * 0.085;
+      fog.density = 0.011 + dark * 0.006 + gloom * 0.03;
       renderer.toneMappingExposure = 1.05 - dark * 0.1;
       return dark;
     },

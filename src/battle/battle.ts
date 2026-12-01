@@ -370,7 +370,7 @@ export class Battle {
       const lines: string[] = [];
       for (const u of members) if (u.alive) {
         const m = u.member!; m.xp += xp;
-        while (m.lv < 4 && m.xp >= xpNeed(m.lv)) { m.xp -= xpNeed(m.lv); m.lv++; lines.push(`${m.c.name} 升到 Lv${m.lv}${m.lv === 3 ? '，進化了！' : ''}`); }
+        while (m.lv < 10 && m.xp >= xpNeed(m.lv)) { m.xp -= xpNeed(m.lv); m.lv++; lines.push(`${m.c.name} 升到 Lv${m.lv}${m.lv === 3 ? '，進化了！' : ''}`); }
         if (m.lv === 4) m.xp = Math.min(m.xp, xpNeed(4));
       }
       const berries = foes.length + Math.floor(Math.random() * 2), crystals = foes.filter(u => u.c.level >= 3 || Math.random() < 0.15).length;
@@ -420,7 +420,7 @@ export class Battle {
       const s = statsOf(spById(m.sp), m.lv), el = ELEMENT_INFO[spById(m.sp).element];
       return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.c.name} <small>Lv${m.lv}</small></div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
-        <div class="xp"><i style="width:${m.lv >= 4 ? 100 : (m.xp / xpNeed(m.lv)) * 100}%"></i></div></div>`;
+        <div class="xp"><i style="width:${m.lv >= 10 ? 100 : (m.xp / xpNeed(m.lv)) * 100}%"></i></div></div>`;
     }).join('');
   }
   private show(title: string, sub: string) {
