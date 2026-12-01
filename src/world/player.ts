@@ -132,7 +132,7 @@ export class Player {
       // stuck inside something (e.g. a building went up on top of you): let the player walk out
       const stuck = blocked(p.x, p.z, p.y);
       // ledges taller than a step need a jump
-      const can = (x: number, z: number) => (stuck || !blocked(x, z, p.y)) && heightAt(x, z) <= p.y + 0.4;
+      const can = (x: number, z: number) => (stuck || !blocked(x, z, p.y)) && heightAt(x, z) <= p.y + 0.6;
       if (can(p.x + mx, p.z)) p.x += mx;
       if (can(p.x, p.z + mz)) p.z += mz;
       if (Math.abs(ix) > .1) this.face = ix > 0 ? 1 : -1;

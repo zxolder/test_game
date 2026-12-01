@@ -31,14 +31,14 @@ function leafBlob(vb: VoxelBuilder, rng: Rng, cx: number, cy: number, cz: number
 export const forestness = (x: number, z: number) => fbm(x * 0.025 + 40, z * 0.025 - 13);
 export const dirtness = (x: number, z: number) => fbm(x * 0.06 - 7, z * 0.06 + 21);
 
-export function swayMaterial(opts: THREE.MeshLambertMaterialParameters) {
+export function swayMaterial(opts: THREE.MeshLambertMaterialParameters, flower = false) {
   const m = new THREE.MeshLambertMaterial(opts);
   m.onBeforeCompile = sh => {
-    sh.uniforms.uTime = U.uTime; sh.uniforms.uPlayer = U.uPlayer;
-    sh.vertexShader = 'uniform float uTime; uniform vec3 uPlayer;\n' + sh.vertexShader.replace('#include <begin_vertex>', `
+    sh.uniforms.uTime = U.uTime; sh.uniforms.uPlayer = U.uPlayer; sh.uniforms.uFlower = { value: flower ? 1 : 0 };
+    sh.vertexShader = 'uniform float uTime; uniform vec3 uPlayer; uniform float uFlower;\n' + sh.vertexShader.replace('#include <begin_vertex>', `
       vec3 transformed = vec3(position);
       mat3 sIm = mat3(instanceMatrix); vec3 ip = instanceMatrix[3].xyz;
-      float wy = (sIm * position).y + ip.y; float k = clamp(wy / .8, 0., 1.5); k *= k;
+      float wy = (sIm * position).y + (uFlower > 0.5 ? 0.45 : 0.); float k = clamp(wy / .8, 0., 1.5); k *= k;
       float wv = sin(uTime*1.7 + ip.x*.45 + ip.z*.3)*.5 + sin(uTime*2.9 + ip.x*1.3 - ip.z*.8)*.22;
       float gust = smoothstep(.35, 1., sin(uTime*.45 + ip.x*.07 - ip.z*.05)*.5+.5);
       vec2 b = vec2(1., .35) * (wv*.22 + gust*.45 + .12);
@@ -63,7 +63,7 @@ const bladeGeo = (() => {
   return g;
 })();
 const grassMat = swayMaterial({ vertexColors: true, side: THREE.DoubleSide });
-const flowerMat = swayMaterial({});
+const flowerMat = swayMaterial({}, true);
 const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 /** Grass shares geometry and materials between chunks, so only the instance buffers are freed. */
 function dropGrass(g: THREE.Group) { g.children.forEach(m => (m as THREE.InstancedMesh).dispose()); g.removeFromParent(); }
@@ -164,6 +164,21 @@ export class Terrain {
       leafBlob(vb, rng, x, r * 0.4, z, r, 0.25, ny => rng.pick(ny > 0.3 ? [0xa8a69c, 0x9a988c] : [0x7e7c74, 0x6e6c66]), 0);
     }
     vb.yOff = 0;
+    // terrace risers and ledges as stacked voxel blocks: grass lip, earth, then stone further down
+    const C = 0.5;
+    for (let gz = 0; gz < CHUNK; gz += C) for (let gx = 0; gx < CHUNK; gx += C) {
+      const x = x0 + gx + C / 2, z = z0 + gz + C / 2, hc = heightAt(x, z);
+      if (hc < 0.2) continue;
+      const lo = Math.min(heightAt(x + C, z), heightAt(x - C, z), heightAt(x, z + C), heightAt(x, z - C));
+      if (hc - lo < 0.22) continue;
+      const top = hc, bot = Math.max(0, lo) - 0.1;
+      vb.add(x, top - 0.04, z, C, 0x5f8a2a, { sy: 0.1, jitter: 0.2 });
+      for (let y = top - 0.09; y > bot; y -= 0.25) {
+        const s = Math.min(0.25, y - bot), depth = top - y;
+        const col = depth < 0.55 ? rng.pick([0x8a6a48, 0x7d5e3e, 0x94744e]) : rng.pick([0x8c8880, 0x7a766e, 0x98948a]);
+        vb.add(x, y - s / 2, z, C, col, { sy: s, jitter: 0.15 });
+      }
+    }
     const props = vb.build(this.scene, { cutout: true });
     return { key, cx, cz, ground, props, trees };
   }

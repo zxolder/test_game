@@ -5,6 +5,7 @@ import { inside } from './island';
 // one-jump edge. The camp, the ruins and anything registered with addFlat() stay level.
 
 let on = false;
+export const STEP = 0.5;
 const flats: { x: number; z: number; r: number }[] = [];
 export function enableHills() { on = true; }
 export function addFlat(x: number, z: number, r: number) { flats.push({ x, z, r }); }
@@ -15,13 +16,13 @@ export function heightAt(x: number, z: number): number {
   let k = sm(2, 20, inside(x, z));
   for (const f of flats) k = Math.min(k, sm(f.r, f.r + 12, Math.hypot(x - f.x, z - f.z)));
   if (k <= 0) return 0;
-  // hills, stepped into soft terraces
+  // hills, stepped into half-block terraces (walkable); risers are drawn as voxel earth blocks
   let h = Math.max(0, fbm(x * 0.016 + 31, z * 0.016 - 17) - 0.4) * 20;
-  const i = Math.floor(h), fr = h - i;
-  h = i + sm(0.7, 1, fr);
+  const f = h / STEP, i = Math.floor(f), fr = f - i;
+  h = (i + sm(0.9, 1, fr)) * STEP;
   // plateaus: a ledge about one jump high
   const m = vnoise(x * 0.035 + 7, z * 0.035 + 3);
-  h += sm(0.74, 0.745, m) * 1.15;
+  h += sm(0.74, 0.742, m) * 1.2;
   return h * k;
 }
 /** How steep the ground is here (0 flat, about 1 on a terrace riser or ledge). */
