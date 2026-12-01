@@ -100,3 +100,12 @@ canvas { display: block; }
 .stamina { position: fixed; left: 50%; bottom: 120px; width: 120px; height: 6px; margin-left: -60px; background: rgba(0,0,0,.45); border-radius: 4px; overflow: hidden; transition: opacity .4s; pointer-events: none; }
 .stamina i { display: block; height: 100%; background: #ffd27a; }
 .stamina.winded i { background: #ff7a5a; }
+
+.menu { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 10px; padding: 14px 18px; min-width: 340px; max-width: 92vw; font-size: 14px; z-index: 20; }
+.menu h3 { margin: 0 0 8px; font-size: 16px; color: #ffe7a0; }
+.menu p { margin: 6px 0; color: var(--muted); font-size: 12px; }
+.menu .opt { padding: 6px 4px; border-top: 1px solid rgba(255,255,255,.08); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.menu .opt small { width: 100%; padding-left: 30px; color: var(--muted); }
+.menu .opt.off { opacity: .4; }
+.menu kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 6px; }
+.menu .short { color: #ff8a7a; }

@@ -26,6 +26,11 @@ export const statsOf = (sp: Species, lv: number) => {
   return { max: Math.round(b.hp * k), atk: b.atk * k, def: b.def * k, rate: b.rate, move: b.move, range: b.range, skill: b.skill };
 };
 const xpNeed = (lv: number) => lv * 60;
+/** A member's stats including forged charms (+10% health and attack each). */
+export const memberStats = (m: { sp: string; lv: number; charm?: number }) => {
+  const s = statsOf(spById(m.sp), m.lv), k = 1 + (m.charm ?? 0) * 0.1;
+  return { ...s, max: Math.round(s.max * k), atk: s.atk * k };
+};
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -33,7 +38,7 @@ const store = {
 };
 
 // ------------------------------------------------------------------ party
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; charm?: number; stay?: boolean }
 export interface Member extends MemberData { c: Creature; speed: number; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
@@ -71,6 +76,14 @@ export class Battle {
   noRegen = false;
   /** Dusk and night: members with a post stand guard there instead of following. */
   posting = false;
+  /** Camp cooking: today's attack boost and contract bonus. */
+  atkBuff = 1;
+  tempContract = 0;
+  /** Where creatures left at camp (獸舍：留守) wait. */
+  home = { x: CAMP.x - 6, z: CAMP.z - 0.5 };
+  /** Hit feel: hit-stop time and camera shake strength, read by the world view. */
+  freeze = 0;
+  shake = 0;
   private units: Unit[] = [];
   private center = new THREE.Vector3();
   private R = 6;
@@ -95,7 +108,8 @@ export class Battle {
     scene.add(this.arena);
     for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember(d, player.p);
     addEventListener('keydown', e => {
-      if (e.code === 'Space') { e.preventDefault(); if (!this.active) this.challenge(); }
+      if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'KeyZ' && !this.active) this.challenge();
       if (e.code === 'KeyC' && this.active) this.contract();
       if (e.code === 'KeyX' && this.active) this.finish('flee');
     });
@@ -107,11 +121,11 @@ export class Battle {
     c ??= new Creature(sp, { level: d.lv, seed: d.seed, shiny: d.shiny });
     if (!c.root.parent) { c.root.position.set(at.x + Math.random() * 2 - 1, 0, at.z + 1.5); this.scene.add(c.root); }
     const m: Member = { ...d, c, speed: 0 };
-    if (m.hp < 0) m.hp = statsOf(sp, d.lv).max;
+    if (m.hp < 0) m.hp = memberStats(m).max;
     this.party.push(m);
     return m;
   }
-  private save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp }) => ({ sp, lv, xp, seed, shiny, hp }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, charm, stay }) => ({ sp, lv, xp, seed, shiny, hp, charm, stay }))); }
 
   // ------------------------------------------------------------------ encounters
   private nearestWild(max: number) {
@@ -127,15 +141,16 @@ export class Battle {
     this.center.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
     const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && o.c.root.position.distanceTo(q) < 5)].slice(0, 3);
     this.units = [];
-    this.party.forEach(m => { if (m.hp > 0 && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
+    this.party.forEach(m => { if (m.hp > 0 && !m.stay && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
     this.active = true; this.outcome = ''; this.log = [];
-    this.arena.visible = true; this.arena.position.set(this.center.x, 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
+    this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }
 
   private unit(c: Creature, side: 0 | 1, hp: number, o: { member?: Member; wild?: Wild }): Unit {
-    const s = statsOf(c.species, c.level), bar = document.createElement('div');
+    const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level), bar = document.createElement('div');
+    if (side === 0) s.atk *= this.atkBuff;
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
     bar.innerHTML = `<b>${c.name} <small>Lv${c.level}</small></b><div class="hp"><i></i></div><div class="mp"><i></i></div>`;
     this.layer.appendChild(bar);
@@ -150,7 +165,7 @@ export class Battle {
     if (this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (u.hp / u.max > 0.4) return this.toast(`${u.c.name} 還太有精神，先打到血量 40% 以下`, '#ffd27a');
     this.explore.spend('berry', 1);
-    const chance = Math.min(0.95, this.contractBonus + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
+    const chance = Math.min(0.95, this.contractBonus + this.tempContract + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
     this.beam(u);
     if (Math.random() < chance) {
       u.alive = false; u.bar.remove();
@@ -166,6 +181,8 @@ export class Battle {
 
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, playerMoving: boolean) {
+    this.shake = Math.max(0, this.shake - dt * 2.5);
+    if (this.freeze > 0) { this.freeze -= dt; this.tickFx(dt); return; } // hit-stop
     this.cool -= dt;
     const p = this.player.p;
     if (!this.active) {
@@ -177,12 +194,12 @@ export class Battle {
       }
       const near = this.nearestWild(6);
       this.hint.style.display = near ? '' : 'none';
-      if (near) this.hint.innerHTML = `<kbd>Space</kbd> 挑戰 ${near.c.name} Lv${near.c.level}`;
+      if (near) this.hint.innerHTML = `<kbd>Z</kbd> 挑戰 ${near.c.name} Lv${near.c.level}`;
       // camp heals, the field slowly regenerates
       const atCamp = Math.hypot(p.x - CAMP.x, p.z - CAMP.z) < 12;
       let changed = false;
       for (const m of this.party) {
-        const max = statsOf(spById(m.sp), m.lv).max, before = m.hp;
+        const max = memberStats(m).max, before = m.hp;
         m.hp = Math.min(max, m.hp + dt * (atCamp ? max * 0.25 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
         if (Math.round(m.hp) !== Math.round(before)) changed = true;
         m.c.root.rotation.z = m.hp > 0 ? 0 : 1.4;
@@ -204,10 +221,16 @@ export class Battle {
       if (post) {
         // guarding: hop onto the post, face outward
         if (Math.hypot(post.x - g.x, post.z - g.z) > 0.3) g.set(post.x, post.y, post.z);
-        g.y = post.y; turnTo(m.c.root, Math.atan2(post.x - CAMP.x, post.z - CAMP.z), dt * 4);
+        m.c.lift = post.y; turnTo(m.c.root, Math.atan2(post.x - CAMP.x, post.z - CAMP.z), dt * 4);
         m.c.update(dt, time, 0); return;
       }
-      if (g.y > 0) g.y = 0;
+      m.c.lift = 0;
+      if (m.stay) {
+        // staying at camp: wait by the beast den
+        const i = this.party.filter(o => o.stay).indexOf(m), hx = this.home.x + (i % 3) * 1.3 - 1.3, hz = this.home.z + Math.floor(i / 3) * 1.3;
+        if (Math.hypot(hx - g.x, hz - g.z) > 0.3) g.set(hx, 0, hz);
+        m.c.update(dt, time, 0); return;
+      }
       const [sx, sz] = SLOTS[slot++ % SLOTS.length];
       const tx = p.x + side.x * sx - back.x * sz, tz = p.z + side.z * sx - back.z * sz;
       const dx = tx - g.x, dz = tz - g.z, d = Math.hypot(dx, dz);
@@ -326,7 +349,7 @@ export class Battle {
     this.float(u, u.skill, col, true);
     if (u.el === 'fire') {
       this.ring(t.c.root.position, col, 2.2);
-      for (const o of this.units) if (o.side !== u.side && o.alive && o.c.root.position.distanceTo(t.c.root.position) < 2) this.damage(u, o, u.atk * 1.8);
+      for (const o of this.units) if (o.side !== u.side && o.alive && o.c.root.position.distanceTo(t.c.root.position) < 2) this.damage(u, o, u.atk * 1.8, true);
     } else if (u.el === 'plant') {
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
       this.ring(a.c.root.position, col, 1.2); this.heal(a, u.atk * 2.8);
@@ -334,24 +357,35 @@ export class Battle {
       let prev = u, hitN = 0;
       for (const o of this.units.filter(x => x.side !== u.side && x.alive).sort((x, y) => x.c.root.position.distanceTo(t.c.root.position) - y.c.root.position.distanceTo(t.c.root.position))) {
         if (hitN++ >= 3) break;
-        this.bolt(prev.c.root.position, o.c.root.position, col); this.damage(u, o, u.atk * 1.4); prev = o;
+        this.bolt(prev.c.root.position, o.c.root.position, col); this.damage(u, o, u.atk * 1.4, true); prev = o;
       }
     } else if (u.el === 'dark') {
       this.ring(t.c.root.position, col, 1.4);
-      const d = this.damage(u, t, u.atk * 2); this.heal(u, d * 0.5);
+      const d = this.damage(u, t, u.atk * 2, true); this.heal(u, d * 0.5);
     } else {
       this.ring(u.c.root.position, col, 3);
       for (const a of allies) this.heal(a, u.atk * 1.2);
-      this.damage(u, t, u.atk);
+      this.damage(u, t, u.atk, true);
     }
   }
 
-  private damage(u: Unit, t: Unit, raw: number) {
-    const m = mult(u.el, t.el), dmg = Math.max(1, Math.round(raw * m - t.def * 0.6));
+  private damage(u: Unit, t: Unit, raw: number, skill = false) {
+    const crit = Math.random() < 0.12;
+    const m = mult(u.el, t.el), dmg = Math.max(1, Math.round(raw * (crit ? 1.6 : 1) * m - t.def * 0.6));
     t.hp -= dmg; t.hit = 1; t.mana = Math.min(100, t.mana + 8);
-    this.sparks(t.c.root.position, ELEMENT_INFO[u.el].color, t.c.height * 0.6);
-    this.float(t, `${dmg}${m > 1 ? ' 效果絕佳' : m < 1 ? ' 效果不佳' : ''}`, m > 1 ? '#ffd23a' : m < 1 ? '#9aa4b0' : '#ffffff');
-    if (t.hp <= 0) { t.hp = 0; t.alive = false; if (t.member) t.member.hp = 0; this.log.push(t.c.name); }
+    t.c.flash(crit ? 1.4 : 1);
+    // knockback, kept inside the ring
+    const tp = t.c.root.position, up = u.c.root.position, dx = tp.x - up.x, dz = tp.z - up.z, d = Math.hypot(dx, dz) || 1;
+    const kb = crit ? 0.5 : skill ? 0.45 : 0.22;
+    tp.x += dx / d * kb; tp.z += dz / d * kb;
+    const cx = tp.x - this.center.x, cz = tp.z - this.center.z, cr = Math.hypot(cx, cz);
+    if (cr > this.R - 0.6) { tp.x = this.center.x + cx / cr * (this.R - 0.6); tp.z = this.center.z + cz / cr * (this.R - 0.6); }
+    this.freeze = Math.max(this.freeze, crit || skill ? 0.11 : 0.045);
+    this.shake = Math.max(this.shake, crit ? 0.32 : skill ? 0.24 : 0.07);
+    this.sparks(t.c.root.position, crit ? '#ffffff' : ELEMENT_INFO[u.el].color, t.c.height * 0.6);
+    if (crit) this.sparks(t.c.root.position, '#ffd23a', t.c.height * 0.6);
+    this.float(t, `${crit ? '暴擊 ' : ''}${dmg}${m > 1 ? ' 效果絕佳' : m < 1 ? ' 效果不佳' : ''}`, crit ? '#ff9a3a' : m > 1 ? '#ffd23a' : m < 1 ? '#9aa4b0' : '#ffffff', crit);
+    if (t.hp <= 0) { t.hp = 0; t.alive = false; if (t.member) t.member.hp = 0; this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25); }
     return dmg;
   }
   private heal(t: Unit, amt: number) {
@@ -397,12 +431,12 @@ export class Battle {
       m.c.dispose();
       m.c = new Creature(spById(m.sp), { level: m.lv, seed: m.seed, shiny: m.shiny });
       m.c.root.position.copy(pos); m.c.root.rotation.y = rot; this.scene.add(m.c.root);
-      m.hp = statsOf(spById(m.sp), m.lv).max;
+      m.hp = memberStats(m).max;
     }
     for (const m of this.party) m.c.root.rotation.z = 0;
     if (lose) {
       this.player.p.set(CAMP.x - 3, 0, CAMP.z);
-      for (const m of this.party) { m.hp = Math.round(statsOf(spById(m.sp), m.lv).max * 0.3); m.c.root.position.set(CAMP.x - 3 + Math.random() * 2, 0, CAMP.z + 1.5); }
+      for (const m of this.party) { m.hp = Math.round(memberStats(m).max * 0.3); m.c.root.position.set(CAMP.x - 3 + Math.random() * 2, 0, CAMP.z + 1.5); }
     } else for (const m of this.party) if (m.hp <= 0) m.hp = 1;
     this.units = []; this.active = false; this.arena.visible = false; this.cool = 6;
     this.renderParty(); this.save();
@@ -410,14 +444,14 @@ export class Battle {
 
   /** Morning at camp: everyone gets back a share of their health (fainted ones too). */
   healAll(frac: number) {
-    for (const m of this.party) { const max = statsOf(spById(m.sp), m.lv).max; m.hp = Math.min(max, Math.max(m.hp, 0) + max * frac); }
+    for (const m of this.party) { const max = memberStats(m).max; m.hp = Math.min(max, Math.max(m.hp, 0) + max * frac); }
     this.renderParty(); this.save();
   }
 
   // ------------------------------------------------------------------ UI
   renderParty() {
     this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + this.party.map(m => {
-      const s = statsOf(spById(m.sp), m.lv), el = ELEMENT_INFO[spById(m.sp).element];
+      const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
       return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.c.name} <small>Lv${m.lv}</small></div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
         <div class="xp"><i style="width:${m.lv >= 10 ? 100 : (m.xp / xpNeed(m.lv)) * 100}%"></i></div></div>`;

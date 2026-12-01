@@ -41,6 +41,8 @@ const PLOTS: Record<string, [number, number]> = {
   campfire: [CAMP.x, CAMP.z], den: [CAMP.x - 6, CAMP.z - 3], storage: [CAMP.x + 6, CAMP.z - 3],
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
+const MENUS = ['campfire', 'forge', 'den'];
+const MENU_NAME: Record<string, string> = { campfire: '營火料理', forge: '鍛造爐：打護符', den: '契獸小屋：出營／留守' };
 const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forge: 1.5, tower: 1.1, farm: 0, wall: 1.4 };
 // 06–18:00 daytime, 18:00 dusk prep (the clock waits while you are in camp), 18:00–19:30 sunset (slow),
 // 19:30–04:30 night, 04:30–06:30 a slow dawn
@@ -85,6 +87,9 @@ export class Camp {
     document.body.append(this.clock, this.prompt, this.fade);
     addEventListener('keydown', e => {
       if (e.code === 'KeyB') this.upgrade();
+      if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) this.openMenu(this.near.id);
+      else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
+      else if (this.menuEl.isConnected && /^Digit[1-9]$/.test(e.code)) this.pick(+e.code.slice(5) - 1);
       if (e.code === 'KeyR') this.sleep();
       if (e.code === 'KeyN') this.beginWatch();
     });
@@ -167,7 +172,7 @@ export class Camp {
     this.nightStarted = true; this.cheered = false;
     if (this.planDay !== this.day) this.makePlan();
     this.defense.start();
-    this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Space 丟石頭）`);
+    this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
   }
   private makePlan() { this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.lv.wall ?? 0); }
 
@@ -193,6 +198,7 @@ export class Camp {
     if (berries) this.explore.give('berry', berries);
     const heal = [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1];
     this.battle.healAll(heal);
+    this.battle.atkBuff = 1; this.battle.tempContract = 0;
     this.banner(`第 ${this.day} 天`, [berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();
   }
@@ -216,6 +222,46 @@ export class Camp {
     el.querySelector('[data-a=free]')!.addEventListener('click', () => { el.remove(); this.over = false; this.freeMode = true; });
   }
   private freeMode = false;
+
+  // ------------------------------------------------------------------ building menus (F)
+  private menuEl = document.createElement('div');
+  private menuId = '';
+  private opts: { label: string; cost?: Cost; ok?: boolean; run: () => string | void }[] = [];
+  private openMenu(id: string) {
+    this.menuId = id; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
+  }
+  private outMax() { const d = this.lv.den ?? 0; return 3 + (d >= 1 ? 1 : 0) + (d >= 3 ? 1 : 0); }
+  private renderMenu() {
+    const party = this.battle.party, id = this.menuId;
+    if (id === 'campfire') this.opts = [
+      { label: '漿果燉湯：全隊回復 50% 體力', cost: { berry: 3 }, run: () => { this.battle.healAll(0.5); return '熱湯下肚，全隊回復了'; } },
+      { label: '烤肉串：今天戰鬥攻擊 +20%', cost: { berry: 2, wood: 1 }, ok: this.battle.atkBuff === 1, run: () => { this.battle.atkBuff = 1.2; return '吃飽了，今天攻擊 +20%'; } },
+      { label: '晶光茶：今天締約成功率 +10%', cost: { berry: 2, crystal: 1 }, ok: this.battle.tempContract === 0, run: () => { this.battle.tempContract = 0.1; return '心神清明，今天締約成功率 +10%'; } },
+    ];
+    else if (id === 'forge') this.opts = party.map(m => {
+      const c = m.charm ?? 0, cost: Cost = { stone: 6 + c * 4, crystal: 2 + c * 2 };
+      return { label: `${m.c.name} 的護符 ${'◆'.repeat(c)}${'◇'.repeat(3 - c)}（生命、攻擊 +10%）`, cost, ok: c < 3, run: () => { m.charm = c + 1; this.battle.save(); this.battle.renderParty(); return `${m.c.name} 戴上了第 ${c + 1} 枚護符`; } };
+    });
+    else if (id === 'den') {
+      const out = party.filter(m => !m.stay).length;
+      this.opts = party.map(m => ({
+        label: `${m.c.name} Lv${m.lv}：${m.stay ? '留守營地（回復快、可派駐）' : '出營跟隨'}`, ok: m.stay ? out < this.outMax() : out > 1,
+        run: () => { m.stay = !m.stay; this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
+      }));
+    }
+    const head = id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻` : '';
+    this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}` + this.opts.map((o, i) =>
+      `<div class="opt ${o.ok === false ? 'off' : ''}"><kbd>${i + 1}</kbd>${o.label}${o.cost ? `<small>${this.costText(o.cost)}</small>` : ''}</div>`).join('') + '<p><kbd>F</kbd> 關閉</p>';
+  }
+  private pick(i: number) {
+    const o = this.opts[i]; if (!o || o.ok === false) return;
+    if (o.cost) {
+      for (const r of Object.keys(o.cost) as Res[]) if (this.explore.inv[r] < o.cost[r]!) return this.toast(`${RES_INFO[r].name} 不夠`, '#ff8a7a');
+      for (const r of Object.keys(o.cost) as Res[]) this.explore.spend(r, o.cost[r]!);
+    }
+    const msg = o.run(); if (msg) this.toast(msg, '#ffe7a0');
+    this.renderMenu();
+  }
 
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, camera: THREE.Camera) {
@@ -257,9 +303,11 @@ export class Camp {
     let best: Plot | null = null, bd = 3.2;
     for (const p of this.plots) { const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
     this.near = best;
+    if (this.menuEl.isConnected && best?.id !== this.menuId) this.menuEl.remove();
     if (best && !this.battle.active && !this.over) {
       const lv = this.lv[best.id] ?? 0, b = BUILDINGS.find(x => x.id === best!.id)!;
       const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
+      if (lv > 0 && MENUS.includes(best.id)) lines.push(`<kbd>F</kbd> ${MENU_NAME[best.id]}`);
       if (lv < 3) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
       if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.holding ? '<kbd>N</kbd> 開始守夜（太陽下山）' : '<small>18:00 黃昏可以整備，按 N 開始守夜</small>');

@@ -15,7 +15,10 @@ export class VoxelBuilder {
 
   get count() { return this.lit.length + this.glow.length; }
 
+  /** Added to every y, so a prop can be built in local terms and set on a hill. */
+  yOff = 0;
   add(x: number, y: number, z: number, s: number, c: number, o: VoxelOpts = {}) {
+    y += this.yOff;
     (o.glow ? this.glow : this.lit).push({ x, y, z, sx: o.sx ?? s, sy: o.sy ?? s, sz: o.sz ?? s, c, glow: o.glow, j: o.jitter ?? 0.12 });
   }
 

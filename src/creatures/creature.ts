@@ -48,6 +48,7 @@ interface Emitter { obj: THREE.Object3D; local: THREE.Vector3 }
 
 export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean }
 
+const WHITE = new THREE.Color(1, 1, 1);
 export class Creature {
   readonly root = new THREE.Group();
   readonly species: Species;
@@ -419,7 +420,26 @@ export class Creature {
 
   // ---------------------------------------------------------------- per-frame
   /** speed: 0 idle, ~1 walking, ~2 running. */
+  /** Ground height under a creature (set by the world view; other views keep their own y). */
+  static ground: ((x: number, z: number) => number) | null = null;
+  /** Height above the ground, e.g. standing on a rock platform. */
+  lift = 0;
+  private flashK = 0;
+  private flashMats?: THREE.MeshStandardMaterial[];
+  /** Flash white for a moment when hit. */
+  flash(k = 1) { this.flashK = Math.max(this.flashK, k); }
+  private applyFlash(dt: number) {
+    if (!this.flashMats) {
+      this.flashMats = [];
+      this.root.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (m && 'emissive' in m && !this.flashMats!.includes(m)) { m.userData.e0 = m.emissive.clone(); m.userData.i0 = m.emissiveIntensity; this.flashMats!.push(m); } });
+    }
+    this.flashK = Math.max(0, this.flashK - dt * 7);
+    const k = Math.min(1, this.flashK);
+    for (const m of this.flashMats) { m.emissive.copy(m.userData.e0).lerp(WHITE, k); m.emissiveIntensity = m.userData.i0 + k * 1.6; }
+  }
   update(dt: number, time: number, speed: number) {
+    if (this.flashK > 0 || this.flashMats) { if (this.flashK > 0 || this.flashMats!.some(m => m.emissiveIntensity !== m.userData.i0)) this.applyFlash(dt); }
+    if (Creature.ground) this.root.position.y = Creature.ground(this.root.position.x, this.root.position.z) + this.lift;
     const gait = this.species.gait;
     const freq = gait === 'trot' ? 9 : gait === 'plod' ? 4.5 : gait === 'hop' ? 7 : 6;
     const amp = gait === 'trot' ? 0.6 : gait === 'plod' ? 0.38 : 0.42;

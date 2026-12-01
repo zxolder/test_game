@@ -1,9 +1,10 @@
+import { heightAt } from '../world/height';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES } from '../creatures/species';
-import { BASE, Battle, Member, mult, spById, statsOf } from '../battle/battle';
+import { BASE, Battle, Member, memberStats, mult, spById, statsOf } from '../battle/battle';
 import type { Explore, Res } from '../world/explore';
 import type { Terrain } from '../world/terrain';
 import { addCollider } from '../world/collision';
@@ -62,7 +63,7 @@ export class Defense {
       terrain.clearings.push({ x: c.x, z: c.z, r: 1.8 }, { x: h.x, z: h.z, r: 2 }, { x: f.x, z: f.z, r: 1.6 });
       // a dirt path down the route, a rock platform beside it, a lamp post at the choke point
       for (let d = 4; d < START_R - 2; d += 1.1) {
-        const q = pt(r, d); vb.add(q.x, 0.03, q.z, 1.3, d % 2.2 < 1.1 ? 0x8a7350 : 0x7d6847, { sy: 0.08, jitter: 0.3 });
+        const q = pt(r, d); vb.add(q.x, 0.03 + heightAt(q.x, q.z), q.z, 1.3, d % 2.2 < 1.1 ? 0x8a7350 : 0x7d6847, { sy: 0.08, jitter: 0.3 });
         if (d > 15 && Math.round(d / 1.1) % 3 === 0) terrain.clearings.push({ x: q.x, z: q.z, r: 2.4 });
       }
       for (let i = 0; i < 9; i++) {
@@ -90,7 +91,7 @@ export class Defense {
     addEventListener('keydown', e => {
       if (e.code === 'KeyG') this.cycle();
       if (e.code === 'KeyB') this.buildFence();
-      if (e.code === 'Space') this.throwStone();
+      if (e.code === 'KeyZ') this.throwStone();
     });
   }
 
@@ -173,7 +174,7 @@ export class Defense {
 
   private hurtFoe(f: Foe, raw: number, el: string, from: string) {
     const m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * m - f.def * 0.6));
-    f.hp -= dmg; f.hit = 1;
+    f.hp -= dmg; f.hit = 1; f.c.flash(); f.d = Math.min(START_R, f.d + 0.3);
     this.float(f.c.root.position, f.c.height, `${dmg}${m > 1 ? '!' : ''}`, m > 1 ? '#ffd23a' : '#fff');
     if (f.hp <= 0) {
       this.removeFoe(f);
@@ -261,7 +262,7 @@ export class Defense {
     const defs = this.defenders();
     // defenders shoot or strike
     for (const s of defs) {
-      const m = s.member, st = statsOf(spById(m.sp), m.lv), ranged = BASE[m.sp].range > 2;
+      const m = s.member, st = memberStats(m), ranged = BASE[m.sp].range > 2;
       const reach = (ranged ? st.range * (s.kind === 'high' ? 1.3 : 1) : 1.7) + 0.3;
       const pos = m.c.root.position;
       (m as Member & { cd?: number }).cd = ((m as Member & { cd?: number }).cd ?? 0.5) - dt;
@@ -292,7 +293,7 @@ export class Defense {
       if (target) {
         if (f.cd <= 0) {
           f.cd = 1 / f.rate;
-          const m = target.member, def = statsOf(spById(m.sp), m.lv), dmg = Math.max(1, Math.round(f.atk * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) - def.def * 0.6));
+          const m = target.member, def = memberStats(m), dmg = Math.max(1, Math.round(f.atk * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) - def.def * 0.6));
           const apply = () => { m.hp = Math.max(0, m.hp - dmg); this.float(m.c.root.position, m.c.height, `-${dmg}`, '#ff8a7a'); this.battle.renderParty(); };
           if (f.range > 2) this.fire(pos, 0.5, target, ELEMENT_INFO[f.c.species.element].color, apply); else apply();
         }

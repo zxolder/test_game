@@ -5,6 +5,7 @@ import { U } from '../core/stage';
 import { addCollider, dropColliders } from './collision';
 import { inHouse } from './house';
 import { inside } from './island';
+import { heightAt, steepness } from './height';
 
 // The world is generated in square chunks around the player. Every chunk is deterministic
 // (same coordinates → same trees), so walking away and back shows the same place.
@@ -127,6 +128,11 @@ export class Terrain {
         const k = Math.min(1, (0.6 - e) / 1.2);
         c.lerp(new THREE.Color(vnoise(x * 2, z * 2) > 0.5 ? 0x6e6a62 : 0x585450), k);
         pos.setY(i, e < 0 ? Math.max(-60, e * 4 - 1.5 + (vnoise(x, z) - 0.5) * 2) : 0);
+      } else {
+        pos.setY(i, heightAt(x, z));
+        // terrace risers and ledges show bare earth and stone
+        const st = steepness(x, z);
+        if (st > 0.5) c.lerp(new THREE.Color(vnoise(x * 1.7, z * 1.7) > 0.45 ? 0x7a6450 : 0x8a8478), Math.min(1, (st - 0.5) * 1.5));
       }
       cols.set([c.r, c.g, c.b], i * 3);
     }
@@ -139,12 +145,13 @@ export class Terrain {
       const x = x0 + gx + rng.range(0.6, 3.4), z = z0 + gz + rng.range(0.6, 3.4);
       if (CAMP_CLEAR(x, z) || this.cleared(x, z) || inside(x, z) < 2) { rng.next(); continue; }
       const f = forestness(x, z), roll = rng.next();
+      vb.yOff = heightAt(x, z);
       if (roll < (f - 0.38) * 1.6) { this.tree(vb, rng, x, z, rng.range(0.8, 1.3), key); trees.push({ x, z }); }
       else if (roll > 0.93) leafBlob(vb, rng, x, 0.5, z, 0.9, 0.4, ny => rng.pick(ny > 0 ? [0x6fa83a, 0x5c9632] : [0x3e6e26, 0x4a7a2a]), 0.05);
       else if (roll > 0.88) {
         const r = rng.range(0.35, 0.8);
         leafBlob(vb, rng, x, r * 0.45, z, r, 0.25, ny => rng.pick(ny > 0.3 ? [0xa8a69c, 0x9a988c] : [0x7e7c74, 0x6e6c66]), 0);
-        addCollider(key, x - r * 0.8, x + r * 0.8, z - r * 0.8, z + r * 0.8, 0, r);
+        addCollider(key, x - r * 0.8, x + r * 0.8, z - r * 0.8, z + r * 0.8, vb.yOff, vb.yOff + r);
         trees.push({ x, z });
       }
     }
@@ -153,8 +160,10 @@ export class Terrain {
       const x = x0 + rng.next() * CHUNK, z = z0 + rng.next() * CHUNK, e = inside(x, z);
       if (e < 0.2 || e > 2.6) continue;
       const r = rng.range(0.4, 0.9);
+      vb.yOff = heightAt(x, z);
       leafBlob(vb, rng, x, r * 0.4, z, r, 0.25, ny => rng.pick(ny > 0.3 ? [0xa8a69c, 0x9a988c] : [0x7e7c74, 0x6e6c66]), 0);
     }
+    vb.yOff = 0;
     const props = vb.build(this.scene, { cutout: true });
     return { key, cx, cz, ground, props, trees };
   }
@@ -168,7 +177,7 @@ export class Terrain {
     leafBlob(vb, rng, tx, H + 1.4 * k, tz, 2.4 * k, 0.6, leaf);
     leafBlob(vb, rng, tx + 1.5 * k, H + 0.5 * k, tz + 0.4, 1.6 * k, 0.6, leaf);
     leafBlob(vb, rng, tx - 1.4 * k, H + 0.7 * k, tz - 0.3, 1.5 * k, 0.6, leaf);
-    addCollider(key, tx - 0.55, tx + 0.55, tz - 0.55, tz + 0.55);
+    addCollider(key, tx - 0.55, tx + 0.55, tz - 0.55, tz + 0.55, vb.yOff, vb.yOff + 9);
   }
 
   private buildGrass(ch: Chunk): THREE.Group {
@@ -179,11 +188,11 @@ export class Terrain {
     let n = 0;
     for (let tries = 0; n < N && tries < N * 3; tries++) {
       const x = x0 + rng.next() * CHUNK, z = z0 + rng.next() * CHUNK;
-      if (inHouse(x, z, 0.35) || this.cleared(x, z) || inside(x, z) < 0.4) continue;
+      if (inHouse(x, z, 0.35) || this.cleared(x, z) || inside(x, z) < 0.4 || steepness(x, z) > 0.7) continue;
       const dd = dirtness(x, z); if (dd < 0.31 && rng.next() > (dd - 0.25) / 0.06) continue;
       if (ch.trees.some(t => Math.abs(x - t.x) < 0.6 && Math.abs(z - t.z) < 0.6)) continue;
       const dens = fbm(x * 0.2 + 3, z * 0.2); if (rng.next() > 0.35 + dens) continue;
-      d.position.set(x, 0, z); d.rotation.set(rng.range(-0.15, 0.15), rng.next() * Math.PI, 0);
+      d.position.set(x, heightAt(x, z), z); d.rotation.set(rng.range(-0.15, 0.15), rng.next() * Math.PI, 0);
       const hgt = rng.range(0.3, 0.55) * (0.7 + dens * 0.9); d.scale.set(rng.range(0.8, 1.3), hgt, 1); d.updateMatrix(); mesh.setMatrixAt(n, d.matrix);
       c.copy(cA).lerp(cB, fbm(x * 0.12, z * 0.12 + 9) * 1.2 - 0.1 + rng.range(-0.15, 0.15)); if (rng.next() < 0.06) c.lerp(cDry, 0.6);
       mesh.setColorAt(n++, c);
@@ -197,7 +206,7 @@ export class Terrain {
       if (inHouse(x, z, 0.5) || this.cleared(x, z) || inside(x, z) < 0.8 || dirtness(x, z) < 0.33 || vnoise(x * 0.18 + 11, z * 0.18) < 0.52) continue;
       const col = FC[Math.floor(vnoise(x * 0.3, z * 0.3 + 4) * 7 + rng.next() * 1.6) % FC.length];
       const y = rng.range(0.3, 0.6), s = rng.range(0.08, 0.13);
-      d.position.set(x, y, z); d.rotation.set(0, rng.next() * 3, 0); d.scale.set(s, s * 0.8, s); d.updateMatrix(); heads.setMatrixAt(f, d.matrix);
+      d.position.set(x, y + heightAt(x, z), z); d.rotation.set(0, rng.next() * 3, 0); d.scale.set(s, s * 0.8, s); d.updateMatrix(); heads.setMatrixAt(f, d.matrix);
       c.setHex(col).multiplyScalar(rng.range(0.9, 1.15)); heads.setColorAt(f++, c);
     }
     heads.count = f; heads.receiveShadow = true; grp.add(heads);

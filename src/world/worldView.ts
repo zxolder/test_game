@@ -5,6 +5,8 @@ import { Camp } from '../camp/camp';
 import { Explore } from './explore';
 import { Ruins } from './ruins';
 import { islandR } from './island';
+import { addFlat, enableHills, heightAt } from './height';
+import { Creature } from '../creatures/creature';
 import { buildHouse } from './house';
 import { Player } from './player';
 import { Terrain } from './terrain';
@@ -19,8 +21,9 @@ const dotTex = (() => {
 /** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
-  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 挑戰 · B 建造 · G 派駐 · N 開始守夜 · R 睡覺 · T 火把 · H 歸巢羽 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 跳躍 · Z 挑戰 · F 互動 · B 建造 · G 派駐 · N 開始守夜 · R 睡覺 · T 火把 · H 歸巢羽 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
 
+  enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
   const terrain = new Terrain(scene);
   const house = buildHouse(scene);
   const player = new Player(scene);
@@ -49,6 +52,11 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const keys: Record<string, boolean> = {};
   addEventListener('keydown', e => { keys[e.code] = true; });
   addEventListener('keyup', e => { keys[e.code] = false; });
+  // a key released while the window had no focus never sends keyup: forget everything on blur
+  const clearKeys = () => { for (const k in keys) keys[k] = false; };
+  addEventListener('blur', clearKeys);
+  document.addEventListener('visibilitychange', clearKeys);
+  addEventListener('contextmenu', clearKeys);
   const cam = { yaw: 0, yawT: 0, pitch: 0.16, dist: 11, target: new THREE.Vector3(3, 1, 6) };
   let drag: { x: number; y: number } | null = null;
   renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; });
@@ -84,6 +92,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * dist, cam.target.y + sp * dist, cam.target.z + Math.cos(cam.yaw) * cp * dist);
     camera.lookAt(cam.target);
+    if (battle.shake > 0) { const s = battle.shake * 0.35; camera.position.add(tmp.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
     stage.sunFollow(p.x, p.z);
     // particles
     for (let i = 0; i < POLLEN; i++) {
@@ -110,6 +119,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR };
+  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR }; (window as any).__h = heightAt;
   frame();
 }

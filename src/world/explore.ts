@@ -1,3 +1,4 @@
+import { heightAt } from './height';
 import * as THREE from 'three';
 import { Rng, seedOf } from '../core/rng';
 import { VoxelBuilder, boxGeo, disposeGroup } from '../core/voxel';
@@ -113,7 +114,7 @@ export class Explore {
         : roll < 0.15 + f * 0.6 ? 'wood' : roll < 0.75 ? 'berry' : 'stone';
       if (this.taken.has(id) || !this.terrain.isOpen(x, z) || Math.hypot(x - CAMP.x, z - CAMP.z) < 8) continue;
       const g = buildNode(type, rng);
-      g.position.set(x, 0, z); g.rotation.y = rng.range(0, 6.28);
+      g.position.set(x, heightAt(x, z), z); g.rotation.y = rng.range(0, 6.28);
       this.scene.add(g);
       this.nodes.set(id, { id, type, x, z, g, amount: type === 'crystal' ? 1 : rng.int(2, 4), pop: 0 });
     }

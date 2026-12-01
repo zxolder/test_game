@@ -1,3 +1,4 @@
+import { heightAt } from '../world/height';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
@@ -50,9 +51,9 @@ export class WildNight {
     vb.add(0, 1.26, 0, 0.18, 0xffb040, { glow: 2.6 });
     vb.add(0.03, 1.42, 0.02, 0.11, 0xffe080, { glow: 3.2 });
     for (let i = 0; i < 4; i++) { const a = i * 1.57 + 0.4; vb.add(Math.cos(a) * 0.32, 0.06, Math.sin(a) * 0.32, 0.16, 0x7a7068); }
-    const g = vb.build(this.scene); g.position.set(x + 0.6, 0, z + 0.3);
+    const gy = heightAt(x + 0.6, z + 0.3), g = vb.build(this.scene); g.position.set(x + 0.6, gy, z + 0.3);
     const l = this.pool.find(o => !this.torches.some(t => t.l === o))!;
-    l.position.set(x + 0.6, 1.6, z + 0.3);
+    l.position.set(x + 0.6, gy + 1.6, z + 0.3);
     this.torches.push({ g, l, x: x + 0.6, z: z + 0.3, ph: Math.random() * 9 });
     this.ui.toast('點起火把：周圍的影獸不敢靠近（木材 -2）', '#ffd27a');
   }

@@ -1,3 +1,4 @@
+import { addFlat } from './height';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { VoxelBuilder } from '../core/voxel';
@@ -36,7 +37,7 @@ export class Ruins {
     this.prompt.className = 'prompt'; document.body.appendChild(this.prompt);
     for (const s of SITES) {
       const x = CAMP.x + Math.cos(s.a) * s.r, z = CAMP.z + Math.sin(s.a) * s.r, rng = new Rng(Math.round(s.r * 7));
-      terrain.clearings.push({ x, z, r: 7.5 });
+      terrain.clearings.push({ x, z, r: 7.5 }); addFlat(x, z, 8);
       const vb = new VoxelBuilder(rng);
       // cracked flagstone floor
       for (let gx = -4; gx <= 4; gx++) for (let gz = -4; gz <= 4; gz++) if (gx * gx + gz * gz < 19 && rng.next() > 0.12)

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../core/rng';
 import { blocked, supportAt } from './collision';
+import { heightAt } from './height';
 
 // ================= pixel-art character: 火花劍士 (drawn in code) =================
 const SW = 32, SH = 40, NF = 6, PX = .046;
@@ -85,6 +86,8 @@ export interface Input { keys: Record<string, boolean> }
 export class Player {
   readonly p = new THREE.Vector3(3, 0, 6);
   stamina = 1;
+  grounded = true;
+  private jumpHeld = false;
   winded = false;
   vy = 0; face = 1; walkT = 0; moving = false; running = false;
   readonly sprite: THREE.Mesh;
@@ -126,14 +129,23 @@ export class Player {
       const sp = (this.running ? 5.6 : 3.2) * dt;
       const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
       const mx = (ix * cy + iz * sy) * sp, mz = (-ix * sy + iz * cy) * sp;
-      if (!blocked(p.x + mx, p.z, p.y)) p.x += mx;
-      if (!blocked(p.x, p.z + mz, p.y)) p.z += mz;
+      // stuck inside something (e.g. a building went up on top of you): let the player walk out
+      const stuck = blocked(p.x, p.z, p.y);
+      // ledges taller than a step need a jump
+      const can = (x: number, z: number) => (stuck || !blocked(x, z, p.y)) && heightAt(x, z) <= p.y + 0.4;
+      if (can(p.x + mx, p.z)) p.x += mx;
+      if (can(p.x, p.z + mz)) p.z += mz;
       if (Math.abs(ix) > .1) this.face = ix > 0 ? 1 : -1;
       this.walkT += sp * 2.6;
     }
-    const g = supportAt(p.x, p.z, p.y);
-    if (g >= p.y - .01) { p.y += (g - p.y) * Math.min(1, dt * 18); this.vy = 0; }
-    else { this.vy -= 22 * dt; p.y = Math.max(g, p.y + this.vy * dt); }
+    const g = Math.max(supportAt(p.x, p.z, p.y), heightAt(p.x, p.z));
+    const jump = !!keys.Space;
+    if (jump && !this.jumpHeld && this.grounded) { this.vy = 7.6; this.grounded = false; }
+    this.jumpHeld = jump;
+    if (this.vy > 0 || p.y > g + 0.06) {
+      this.vy -= 22 * dt; p.y += this.vy * dt;
+      if (p.y <= g) { p.y = g; this.vy = 0; this.grounded = true; } else this.grounded = false;
+    } else { p.y += (g - p.y) * Math.min(1, dt * 18); this.vy = 0; this.grounded = true; }
 
     const fr = this.moving ? 2 + (Math.floor(this.walkT) % 4) : Math.floor(time * 1.7) % 2;
     this.sheet.map.offset.x = this.sheet.emi.offset.x = fr / NF;
