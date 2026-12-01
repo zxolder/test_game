@@ -216,8 +216,16 @@ export class Creature {
     if (f.plan !== 'quad') {
       const w = h.rx * 1.7, ht = w * 0.75;
       const mat = new THREE.MeshLambertMaterial({ map: faceTexture(pal.eye, false), transparent: true, alphaTest: 0.5, emissive: 0xffffff, emissiveIntensity: 0.25, emissiveMap: faceTexture(pal.eye, false) });
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, ht), mat);
-      face.position.set(0, hy - h.ry * 0.08, hz + h.rz + S * 0.55);
+      // wrap the decal around the rounded head so its edges (and the eyes) sit on the surface from any angle
+      const fy = hy - h.ry * 0.08, geo = new THREE.PlaneGeometry(w, ht, 10, 6), pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i) + fy - hy;
+        const r = Math.max(0, 1 - Math.abs(x / h.rx) ** h.square - Math.abs(y / h.ry) ** h.square);
+        pos.setZ(i, h.rz * r ** (1 / h.square) + S * 0.6);
+      }
+      geo.computeVertexNormals();
+      const face = new THREE.Mesh(geo, mat);
+      face.position.set(0, fy, hz);
       face.userData.open = mat.map; face.userData.closed = faceTexture(pal.eye, true);
       this.face = face;
       this.head.add(face);

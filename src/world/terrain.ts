@@ -44,6 +44,9 @@ export function swayMaterial(opts: THREE.MeshLambertMaterialParameters) {
       b += (dp / max(dl, .001)) * smoothstep(1.0, .15, dl) * smoothstep(1.4, .2, abs(uPlayer.y - ip.y)) * 1.1;
       vec3 bend = vec3(b.x, -.35 * length(b), b.y) * k;
       transformed += inverse(sIm) * bend;`);
+    // blades carry an upward normal on both sides: don't flip it for back faces (they would go black)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
+      THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
   };
   return m;
 }
@@ -53,7 +56,7 @@ const bladeGeo = (() => {
   const P = [-w, 0, 0, w, 0, 0, -w * 0.75, 0.4, 0, w * 0.75, 0.4, 0, -w * 0.4, 0.75, 0.02, w * 0.4, 0.75, 0.02, 0, 1, 0.05];
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(Array(7).fill([0, 1, 0]).flat(), 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute([0.28, 0.28, 0.55, 0.55, 0.82, 0.82, 1.05].flatMap(v => [v, v, v * 0.92]), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute([0.5, 0.5, 0.68, 0.68, 0.86, 0.86, 1.05].flatMap(v => [v, v, v * 0.92]), 3));
   g.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
   return g;
 })();
