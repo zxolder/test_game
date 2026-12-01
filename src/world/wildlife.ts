@@ -4,11 +4,12 @@ import { Creature } from '../creatures/creature';
 import { SPECIES, Species } from '../creatures/species';
 import { blocked } from './collision';
 import { CHUNK, Terrain, forestness } from './terrain';
+import { zoneAt } from './zones';
 
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; tx: number; tz: number; speed: number }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; tx: number; tz: number; speed: number }
 
 function speciesFor(x: number, z: number, rng: Rng): Species {
   const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30);
@@ -20,7 +21,7 @@ function speciesFor(x: number, z: number, rng: Rng): Species {
 }
 
 export class Wildlife {
-  private list: Wild[] = [];
+  list: Wild[] = [];
   private seen = new Set<string>();
   constructor(private scene: THREE.Scene, private terrain: Terrain) {}
 
@@ -37,7 +38,7 @@ export class Wildlife {
         const x = cx * CHUNK + rng.range(1, CHUNK - 1), z = cz * CHUNK + rng.range(1, CHUNK - 1);
         if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6) continue;
         const sp = speciesFor(x, z, rng);
-        const lvRoll = rng.next(), level = lvRoll < 0.05 ? 3 : lvRoll < 0.4 ? 2 : 1;
+        const [lo, hi] = zoneAt(x, z).lv, level = Math.min(hi, lo + (rng.next() < 0.35 ? 1 : 0));
         const c = new Creature(sp, { level, seed: seedOf(cx, cz, i), shiny: rng.next() < 0.03 });
         c.root.position.set(x, 0, z); c.root.rotation.y = rng.range(0, 6.28);
         this.scene.add(c.root);

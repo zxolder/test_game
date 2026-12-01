@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
+import { Explore } from './explore';
 import { buildHouse } from './house';
 import { Player } from './player';
 import { Terrain } from './terrain';
@@ -14,13 +15,14 @@ const dotTex = (() => {
 /** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
-  hud.textContent = 'WASD／方向鍵 移動 · Shift 跑步 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 往外走地形會一直生成，路上會遇到野生契獸';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
 
   const terrain = new Terrain(scene);
   const house = buildHouse(scene);
   const player = new Player(scene);
   const wild = new Wildlife(scene, terrain);
   terrain.update(player.p.x, player.p.z);
+  const explore = new Explore(scene, terrain, wild);
 
   // pollen that drifts around the player
   const POLLEN = 420, pollenPos = new Float32Array(POLLEN * 3), seeds: number[][] = [];
@@ -61,6 +63,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     chunkT -= dt; if (chunkT < 0) { chunkT = 0.25; terrain.update(p.x, p.z); }
     wild.update(dt, time, p);
     house.update(dt, p);
+    explore.update(dt, time, p, cam.yaw, camera);
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, dt * 6);
     cam.target.lerp(tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, dt * 5));
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
@@ -92,6 +95,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain };
+  (window as any).__game = { player, cam, keys, terrain, explore, wild };
   frame();
 }

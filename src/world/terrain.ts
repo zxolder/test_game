@@ -27,7 +27,7 @@ function leafBlob(vb: VoxelBuilder, rng: Rng, cx: number, cy: number, cz: number
 
 /** Meadow / forest / dirt mix used by ground colour, grass density and tree placement. */
 export const forestness = (x: number, z: number) => fbm(x * 0.025 + 40, z * 0.025 - 13);
-const dirtness = (x: number, z: number) => fbm(x * 0.06 - 7, z * 0.06 + 21);
+export const dirtness = (x: number, z: number) => fbm(x * 0.06 - 7, z * 0.06 + 21);
 
 export function swayMaterial(opts: THREE.MeshLambertMaterialParameters) {
   const m = new THREE.MeshLambertMaterial(opts);
