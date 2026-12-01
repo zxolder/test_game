@@ -9,7 +9,7 @@ import { zoneAt } from './zones';
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; tx: number; tz: number; speed: number }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; tx: number; tz: number; speed: number }
 
 function speciesFor(x: number, z: number, rng: Rng): Species {
   const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30);
@@ -46,11 +46,14 @@ export class Wildlife {
       }
     }
     // despawn far chunks
-    this.list = this.list.filter(w => { if (near(w.chunk)) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
+    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
     for (const key of [...this.seen]) if (!near(key)) this.seen.delete(key);
 
-    for (const w of this.list) this.think(w, dt, time, player);
+    for (const w of this.list) if (!w.battle) this.think(w, dt, time, player);
   }
+
+  /** Take a creature out of the wild (defeated or contracted); the caller owns its Creature now. */
+  release(w: Wild) { this.list = this.list.filter(o => o !== w); }
 
   private think(w: Wild, dt: number, time: number, player: THREE.Vector3) {
     const g = w.c.root, p = g.position, sp = w.c.species;

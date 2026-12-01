@@ -55,3 +55,27 @@ canvas { display: block; }
   text-shadow: 0 2px 6px #000; animation: toast 1.2s ease forwards; }
 @keyframes toast { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -40px; } }
 @media (max-width: 640px) { .explore { width: 120px; } .explore .mini { width: 120px; height: 120px; } .explore .inv { grid-template-columns: 1fr; } }
+/* battle */
+.party { position: fixed; left: 12px; bottom: 84px; width: 190px; background: var(--panel); border-radius: 8px; padding: 6px 10px; font-size: 13px; pointer-events: none; }
+.party .ptitle { font-size: 12px; color: var(--muted); }
+.party .pm { margin-top: 4px; }
+.party .pm.down { opacity: .45; }
+.party .pm i, .ubar i { display: block; }
+.party .pm > div:first-child i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.party small, .ubar small { color: var(--muted); font-weight: 400; }
+.party .hp, .ubar .hp { height: 5px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; margin-top: 2px; }
+.party .hp i, .ubar.ally .hp i { height: 100%; background: #6cd46a; }
+.ubar.foe .hp i { height: 100%; background: #ff5a4a; }
+.party .xp, .ubar .mp { height: 2px; background: rgba(255,255,255,.08); margin-top: 1px; }
+.party .xp i { height: 100%; background: #ffd23a; }
+.ubar .mp i { height: 100%; background: #5ab4ff; }
+.ubar { position: absolute; left: 0; top: 0; width: 84px; text-align: center; font-size: 11px; }
+.ubar b { display: block; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+.ubar.foe b { color: #ffc2b8; }
+.bhint { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--panel); padding: 4px 12px; border-radius: 6px; font-size: 13px; pointer-events: none; white-space: nowrap; }
+.bhint kbd, .prompt kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+.dmg { position: absolute; transform: translate(-50%, -100%); font-weight: 800; font-size: 15px; text-shadow: 0 2px 4px #000; animation: dmg .9s ease-out forwards; white-space: nowrap; }
+.dmg.big { font-size: 18px; letter-spacing: .1em; }
+@keyframes dmg { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -36px; } }
+.banner.big b { font-size: 36px; }
+@media (max-width: 640px) { .party { width: 150px; bottom: 96px; } }

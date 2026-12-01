@@ -126,6 +126,9 @@ export class Explore {
     this.toast(`+${nd.amount} ${RES_INFO[nd.type].name}`, RES_INFO[nd.type].color);
   }
 
+  give(r: Res, n: number) { this.inv[r] += n; store.set('bf.inv', this.inv); this.renderInv(r); }
+  spend(r: Res, n: number) { this.inv[r] -= n; store.set('bf.inv', this.inv); this.renderInv(); }
+
   private renderInv(flash?: Res) {
     const el = this.ui.querySelector('.inv')!;
     el.innerHTML = (Object.keys(RES_INFO) as Res[]).map(r =>
@@ -225,7 +228,7 @@ export class Explore {
     const alive = new Set<object>();
     for (const w of this.wild.list) {
       const q = w.c.root.position, d = Math.hypot(q.x - p.x, q.z - p.z);
-      if (d > 7) continue;
+      if (d > 7 || w.battle) continue;
       alive.add(w);
       let el = this.plateEls.get(w);
       if (!el) {
