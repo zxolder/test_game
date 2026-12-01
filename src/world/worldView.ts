@@ -1,0 +1,97 @@
+import * as THREE from 'three';
+import { Stage, U } from '../core/stage';
+import { buildHouse } from './house';
+import { Player } from './player';
+import { Terrain } from './terrain';
+import { Wildlife } from './wildlife';
+
+const dotTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c);
+})();
+
+/** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
+export function startWorld(stage: Stage, hud: HTMLElement) {
+  const { scene, camera, renderer } = stage;
+  hud.textContent = 'WASD／方向鍵 移動 · Shift 跑步 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 往外走地形會一直生成，路上會遇到野生契獸';
+
+  const terrain = new Terrain(scene);
+  const house = buildHouse(scene);
+  const player = new Player(scene);
+  const wild = new Wildlife(scene, terrain);
+  terrain.update(player.p.x, player.p.z);
+
+  // pollen that drifts around the player
+  const POLLEN = 420, pollenPos = new Float32Array(POLLEN * 3), seeds: number[][] = [];
+  for (let i = 0; i < POLLEN; i++) seeds.push([Math.random() * 36 - 18, 0.2 + Math.random() * 3.8, Math.random() * 28 - 16, Math.random() * 6]);
+  const pollenGeo = new THREE.BufferGeometry(); pollenGeo.setAttribute('position', new THREE.BufferAttribute(pollenPos, 3));
+  const pollen = new THREE.Points(pollenGeo, new THREE.PointsMaterial({ map: dotTex, size: 0.09, color: new THREE.Color(2.2, 1.9, 1.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  pollen.frustumCulled = false; scene.add(pollen);
+  // sword embers
+  const EMB = 90, embPos = new Float32Array(EMB * 3), embCol = new Float32Array(EMB * 3);
+  const emb = Array.from({ length: EMB }, () => ({ life: 0, max: 1, v: new THREE.Vector3(), p: new THREE.Vector3() }));
+  const embGeo = new THREE.BufferGeometry(); embGeo.setAttribute('position', new THREE.BufferAttribute(embPos, 3)); embGeo.setAttribute('color', new THREE.BufferAttribute(embCol, 3));
+  const embers = new THREE.Points(embGeo, new THREE.PointsMaterial({ map: dotTex, size: 0.1, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  embers.frustumCulled = false; scene.add(embers);
+  let embI = 0;
+
+  const keys: Record<string, boolean> = {};
+  addEventListener('keydown', e => { keys[e.code] = true; });
+  addEventListener('keyup', e => { keys[e.code] = false; });
+  const cam = { yaw: 0, yawT: 0, pitch: 0.16, dist: 11, target: new THREE.Vector3(3, 1, 6) };
+  let drag: { x: number; y: number } | null = null;
+  renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; });
+  addEventListener('pointerup', () => { drag = null; });
+  addEventListener('pointermove', e => {
+    if (!drag) return;
+    cam.yawT -= (e.clientX - drag.x) * 0.005; cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  addEventListener('wheel', e => { cam.dist = Math.max(6, Math.min(24, cam.dist * (1 + Math.sign(e.deltaY) * 0.08))); }, { passive: true });
+
+  const clock = new THREE.Clock(), tmp = new THREE.Vector3();
+  let time = 0, chunkT = 0;
+  function frame() {
+    const dt = Math.min(0.05, clock.getDelta()); time += dt; U.uTime.value = time;
+    if (keys.KeyQ) cam.yawT += dt * 1.6; if (keys.KeyE) cam.yawT -= dt * 1.6;
+    player.update(dt, time, keys, cam.yaw);
+    const p = player.p;
+    U.uPlayer.value.copy(p);
+    chunkT -= dt; if (chunkT < 0) { chunkT = 0.25; terrain.update(p.x, p.z); }
+    wild.update(dt, time, p);
+    house.update(dt, p);
+    cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, dt * 6);
+    cam.target.lerp(tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, dt * 5));
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * cam.dist, cam.target.y + sp * cam.dist, cam.target.z + Math.cos(cam.yaw) * cp * cam.dist);
+    camera.lookAt(cam.target);
+    stage.sunFollow(p.x, p.z);
+    // particles
+    for (let i = 0; i < POLLEN; i++) {
+      const [x, y, z, s] = seeds[i];
+      const wx = x + Math.sin(time * 0.3 + s) * 1.5 + time * 0.25;
+      pollenPos[i * 3] = p.x + (((wx - p.x) % 36) + 54) % 36 - 18;
+      pollenPos[i * 3 + 1] = y + Math.sin(time * 0.7 + s * 2) * 0.3;
+      pollenPos[i * 3 + 2] = p.z + ((((z + Math.cos(time * 0.25 + s) * 1.2) - p.z) % 28) + 42) % 28 - 14;
+    }
+    pollenGeo.attributes.position.needsUpdate = true;
+    for (let k = 0; k < 3; k++) if (Math.random() < dt * 40) {
+      const e = emb[embI++ % EMB]; e.life = e.max = 0.4 + Math.random() * 0.5;
+      e.p.copy(player.tip).add(tmp.set(Math.random() * 0.5 - 0.25, Math.random() * 0.45 - 0.35, Math.random() * 0.1 - 0.05));
+      e.v.set(Math.random() * 0.4 - 0.2, 0.5 + Math.random() * 0.7, Math.random() * 0.4 - 0.2);
+    }
+    emb.forEach((e, i) => {
+      if (e.life > 0) { e.life -= dt; e.p.addScaledVector(e.v, dt); e.v.x += Math.sin(time * 6 + i) * dt; }
+      const k = Math.max(0, e.life / e.max);
+      embPos.set([e.p.x, e.p.y, e.p.z], i * 3); embCol.set([3 * k, 1.3 * k * k, 0.3 * k * k * k], i * 3);
+    });
+    embGeo.attributes.position.needsUpdate = embGeo.attributes.color.needsUpdate = true;
+
+    stage.focusOn(tmp.copy(p).setY(p.y + 0.9));
+    stage.render();
+    requestAnimationFrame(frame);
+  }
+  (window as any).__game = { player, cam, keys, terrain };
+  frame();
+}

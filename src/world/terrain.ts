@@ -1,0 +1,189 @@
+import * as THREE from 'three';
+import { Rng, fbm, hash2, seedOf, vnoise } from '../core/rng';
+import { VoxelBuilder, boxGeo, disposeGroup } from '../core/voxel';
+import { U } from '../core/stage';
+import { addCollider, dropColliders } from './collision';
+import { inHouse } from './house';
+
+// The world is generated in square chunks around the player. Every chunk is deterministic
+// (same coordinates → same trees), so walking away and back shows the same place.
+
+export const CHUNK = 16;
+const PROP_RADIUS = 3;  // chunks of ground + trees kept around the player
+const GRASS_RADIUS = 1; // chunks that also get grass blades (the expensive part)
+/** Area around the camp kept clear of trees. */
+const CAMP_CLEAR = (x: number, z: number) => Math.hypot(x - 6, z - 6) < 11;
+
+const LEAF = [0x9ccb4c, 0x7fb83e, 0x5f9a30, 0x447a26, 0x325f20];
+
+function leafBlob(vb: VoxelBuilder, rng: Rng, cx: number, cy: number, cz: number, r: number, s: number, color: (ny: number, nx: number, nz: number) => number, hole = 0.1) {
+  for (let x = -r; x <= r; x += s) for (let y = -r; y <= r; y += s) for (let z = -r; z <= r; z += s) {
+    const d = Math.hypot(x, y * 1.15, z) + (vnoise(cx + x * 1.3, cz + z * 1.3 + y) - 0.5) * s * 1.6;
+    if (d > r || d < r - s * 1.8) continue;
+    if (hash2(cx + x * 3.1 + y, cz + z * 2.7 - y) < hole) continue;
+    vb.add(cx + x, cy + y, cz + z, s, color(y / r, x / r, z / r));
+  }
+}
+
+/** Meadow / forest / dirt mix used by ground colour, grass density and tree placement. */
+export const forestness = (x: number, z: number) => fbm(x * 0.025 + 40, z * 0.025 - 13);
+const dirtness = (x: number, z: number) => fbm(x * 0.06 - 7, z * 0.06 + 21);
+
+export function swayMaterial(opts: THREE.MeshLambertMaterialParameters) {
+  const m = new THREE.MeshLambertMaterial(opts);
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uTime = U.uTime; sh.uniforms.uPlayer = U.uPlayer;
+    sh.vertexShader = 'uniform float uTime; uniform vec3 uPlayer;\n' + sh.vertexShader.replace('#include <begin_vertex>', `
+      vec3 transformed = vec3(position);
+      mat3 sIm = mat3(instanceMatrix); vec3 ip = instanceMatrix[3].xyz;
+      float wy = (sIm * position).y + ip.y; float k = clamp(wy / .8, 0., 1.5); k *= k;
+      float wv = sin(uTime*1.7 + ip.x*.45 + ip.z*.3)*.5 + sin(uTime*2.9 + ip.x*1.3 - ip.z*.8)*.22;
+      float gust = smoothstep(.35, 1., sin(uTime*.45 + ip.x*.07 - ip.z*.05)*.5+.5);
+      vec2 b = vec2(1., .35) * (wv*.22 + gust*.45 + .12);
+      vec2 dp = ip.xz - uPlayer.xz; float dl = length(dp);
+      b += (dp / max(dl, .001)) * smoothstep(1.0, .15, dl) * smoothstep(1.4, .2, abs(uPlayer.y - ip.y)) * 1.1;
+      vec3 bend = vec3(b.x, -.35 * length(b), b.y) * k;
+      transformed += inverse(sIm) * bend;`);
+  };
+  return m;
+}
+
+const bladeGeo = (() => {
+  const g = new THREE.BufferGeometry(), w = 0.055;
+  const P = [-w, 0, 0, w, 0, 0, -w * 0.75, 0.4, 0, w * 0.75, 0.4, 0, -w * 0.4, 0.75, 0.02, w * 0.4, 0.75, 0.02, 0, 1, 0.05];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(Array(7).fill([0, 1, 0]).flat(), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute([0.28, 0.28, 0.55, 0.55, 0.82, 0.82, 1.05].flatMap(v => [v, v, v * 0.92]), 3));
+  g.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
+  return g;
+})();
+const grassMat = swayMaterial({ vertexColors: true, side: THREE.DoubleSide });
+const flowerMat = swayMaterial({});
+const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+/** Grass shares geometry and materials between chunks, so only the instance buffers are freed. */
+function dropGrass(g: THREE.Group) { g.children.forEach(m => (m as THREE.InstancedMesh).dispose()); g.removeFromParent(); }
+
+interface Tree { x: number; z: number }
+interface Chunk { key: string; cx: number; cz: number; ground: THREE.Mesh; props: THREE.Group; grass?: THREE.Group; trees: Tree[] }
+
+export class Terrain {
+  private chunks = new Map<string, Chunk>();
+  /** Circles kept free of grass and flowers (display areas, later camp plots). */
+  readonly clearings: { x: number; z: number; r: number }[] = [];
+  constructor(private scene: THREE.Scene) {}
+  private cleared(x: number, z: number) { return this.clearings.some(c => Math.hypot(x - c.x, z - c.z) < c.r); }
+
+  /** Free spot for spawning (not in a tree, rock, or the house). */
+  isOpen(x: number, z: number): boolean {
+    if (inHouse(x, z, 1.2)) return false;
+    const c = this.chunks.get(this.keyOf(x, z));
+    if (!c) return false;
+    return !c.trees.some(t => Math.hypot(x - t.x, z - t.z) < 1.3);
+  }
+
+  keyOf(x: number, z: number) { return `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`; }
+  loadedChunks() { return [...this.chunks.values()].map(c => ({ cx: c.cx, cz: c.cz, key: c.key })); }
+
+  update(px: number, pz: number) {
+    const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
+    const want = new Set<string>();
+    for (let dz = -PROP_RADIUS; dz <= PROP_RADIUS; dz++) for (let dx = -PROP_RADIUS; dx <= PROP_RADIUS; dx++) {
+      if (dx * dx + dz * dz > PROP_RADIUS * PROP_RADIUS + 1) continue;
+      const cx = pcx + dx, cz = pcz + dz, key = `${cx},${cz}`;
+      want.add(key);
+      let c = this.chunks.get(key);
+      if (!c) { c = this.build(cx, cz); this.chunks.set(key, c); }
+      const near = Math.max(Math.abs(dx), Math.abs(dz)) <= GRASS_RADIUS;
+      if (near && !c.grass) c.grass = this.buildGrass(c);
+      if (!near && c.grass) { dropGrass(c.grass); c.grass = undefined; }
+    }
+    for (const [key, c] of this.chunks) if (!want.has(key)) {
+      this.scene.remove(c.ground); c.ground.geometry.dispose();
+      disposeGroup(c.props); if (c.grass) dropGrass(c.grass);
+      dropColliders(key);
+      this.chunks.delete(key);
+    }
+  }
+
+  private build(cx: number, cz: number): Chunk {
+    const key = `${cx},${cz}`, x0 = cx * CHUNK, z0 = cz * CHUNK;
+    const rng = new Rng(seedOf(cx, cz, 7));
+    // ground
+    const g = new THREE.PlaneGeometry(CHUNK, CHUNK, 32, 32); g.rotateX(-Math.PI / 2); g.translate(x0 + CHUNK / 2, 0, z0 + CHUNK / 2);
+    const pos = g.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
+    const grassA = new THREE.Color(0x2f4d1c), grassB = new THREE.Color(0x4f6e22), forest = new THREE.Color(0x26401a), dirt = new THREE.Color(0x9c7a4e), dirtD = new THREE.Color(0x6e5436);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      c.copy(grassA).lerp(grassB, fbm(x * 0.15, z * 0.15)).lerp(forest, Math.max(0, forestness(x, z) - 0.5) * 1.6);
+      const d = dirtness(x, z);
+      if (d < 0.3) c.lerp(dirt.clone().lerp(dirtD, vnoise(x * 3, z * 3) * 0.6), Math.min(1, (0.3 - d) / 0.06));
+      cols.set([c.r, c.g, c.b], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const ground = new THREE.Mesh(g, groundMat); ground.receiveShadow = true; this.scene.add(ground);
+
+    // props on a jittered 4 m grid
+    const vb = new VoxelBuilder(rng), trees: Tree[] = [];
+    for (let gz = 0; gz < CHUNK; gz += 4) for (let gx = 0; gx < CHUNK; gx += 4) {
+      const x = x0 + gx + rng.range(0.6, 3.4), z = z0 + gz + rng.range(0.6, 3.4);
+      if (CAMP_CLEAR(x, z)) { rng.next(); continue; }
+      const f = forestness(x, z), roll = rng.next();
+      if (roll < (f - 0.38) * 1.6) { this.tree(vb, rng, x, z, rng.range(0.8, 1.3), key); trees.push({ x, z }); }
+      else if (roll > 0.93) leafBlob(vb, rng, x, 0.5, z, 0.9, 0.4, ny => rng.pick(ny > 0 ? [0x6fa83a, 0x5c9632] : [0x3e6e26, 0x4a7a2a]), 0.05);
+      else if (roll > 0.88) {
+        const r = rng.range(0.35, 0.8);
+        leafBlob(vb, rng, x, r * 0.45, z, r, 0.25, ny => rng.pick(ny > 0.3 ? [0xa8a69c, 0x9a988c] : [0x7e7c74, 0x6e6c66]), 0);
+        addCollider(key, x - r * 0.8, x + r * 0.8, z - r * 0.8, z + r * 0.8, 0, r);
+        trees.push({ x, z });
+      }
+    }
+    const props = vb.build(this.scene);
+    return { key, cx, cz, ground, props, trees };
+  }
+
+  private tree(vb: VoxelBuilder, rng: Rng, tx: number, tz: number, k: number, key: string) {
+    const H = 3.2 * k;
+    for (let y = 0.25; y < H; y += 0.5) for (const [ox, oz] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]])
+      vb.add(tx + ox, y, tz + oz, 0.5, rng.pick([0x6a4a2c, 0x5a3c22, 0x75533a]));
+    for (const [ox, oz] of [[-0.75, 0], [0.75, 0], [0, 0.75], [0, -0.75]]) vb.add(tx + ox, 0.2, tz + oz, 0.4, 0x5a3c22);
+    const leaf = (ny: number, nx: number, nz: number) => { const t = ny * 0.5 + 0.5 + (nx - nz) * 0.15 + (rng.next() - 0.5) * 0.25; return LEAF[Math.max(0, Math.min(4, Math.round((1 - t) * 4)))]; };
+    leafBlob(vb, rng, tx, H + 1.4 * k, tz, 2.4 * k, 0.6, leaf);
+    leafBlob(vb, rng, tx + 1.5 * k, H + 0.5 * k, tz + 0.4, 1.6 * k, 0.6, leaf);
+    leafBlob(vb, rng, tx - 1.4 * k, H + 0.7 * k, tz - 0.3, 1.5 * k, 0.6, leaf);
+    addCollider(key, tx - 0.55, tx + 0.55, tz - 0.55, tz + 0.55);
+  }
+
+  private buildGrass(ch: Chunk): THREE.Group {
+    const rng = new Rng(seedOf(ch.cx, ch.cz, 99));
+    const x0 = ch.cx * CHUNK, z0 = ch.cz * CHUNK, grp = new THREE.Group();
+    const N = 11000, mesh = new THREE.InstancedMesh(bladeGeo, grassMat, N);
+    const d = new THREE.Object3D(), c = new THREE.Color(), cA = new THREE.Color(0x5f8a2a), cB = new THREE.Color(0x8db43c), cDry = new THREE.Color(0xb8a44a);
+    let n = 0;
+    for (let tries = 0; n < N && tries < N * 3; tries++) {
+      const x = x0 + rng.next() * CHUNK, z = z0 + rng.next() * CHUNK;
+      if (inHouse(x, z, 0.35) || this.cleared(x, z)) continue;
+      const dd = dirtness(x, z); if (dd < 0.31 && rng.next() > (dd - 0.25) / 0.06) continue;
+      if (ch.trees.some(t => Math.abs(x - t.x) < 0.6 && Math.abs(z - t.z) < 0.6)) continue;
+      const dens = fbm(x * 0.2 + 3, z * 0.2); if (rng.next() > 0.35 + dens) continue;
+      d.position.set(x, 0, z); d.rotation.set(rng.range(-0.15, 0.15), rng.next() * Math.PI, 0);
+      const hgt = rng.range(0.3, 0.55) * (0.7 + dens * 0.9); d.scale.set(rng.range(0.8, 1.3), hgt, 1); d.updateMatrix(); mesh.setMatrixAt(n, d.matrix);
+      c.copy(cA).lerp(cB, fbm(x * 0.12, z * 0.12 + 9) * 1.2 - 0.1 + rng.range(-0.15, 0.15)); if (rng.next() < 0.06) c.lerp(cDry, 0.6);
+      mesh.setColorAt(n++, c);
+    }
+    mesh.count = n; mesh.receiveShadow = true; grp.add(mesh);
+    const FN = 320, heads = new THREE.InstancedMesh(boxGeo, flowerMat, FN);
+    const FC = [0xe8323a, 0xf2d040, 0xfaf4ea, 0x8a6ad8, 0xff8fb0];
+    let f = 0;
+    for (let tries = 0; f < FN && tries < FN * 6; tries++) {
+      const x = x0 + rng.next() * CHUNK, z = z0 + rng.next() * CHUNK;
+      if (inHouse(x, z, 0.5) || this.cleared(x, z) || dirtness(x, z) < 0.33 || vnoise(x * 0.18 + 11, z * 0.18) < 0.52) continue;
+      const col = FC[Math.floor(vnoise(x * 0.3, z * 0.3 + 4) * 7 + rng.next() * 1.6) % FC.length];
+      const y = rng.range(0.3, 0.6), s = rng.range(0.08, 0.13);
+      d.position.set(x, y, z); d.rotation.set(0, rng.next() * 3, 0); d.scale.set(s, s * 0.8, s); d.updateMatrix(); heads.setMatrixAt(f, d.matrix);
+      c.setHex(col).multiplyScalar(rng.range(0.9, 1.15)); heads.setColorAt(f++, c);
+    }
+    heads.count = f; heads.receiveShadow = true; grp.add(heads);
+    this.scene.add(grp);
+    return grp;
+  }
+}

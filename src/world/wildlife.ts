@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import { Rng, seedOf, fbm } from '../core/rng';
+import { Creature } from '../creatures/creature';
+import { SPECIES, Species } from '../creatures/species';
+import { blocked } from './collision';
+import { CHUNK, Terrain, forestness } from './terrain';
+
+// Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
+
+const RADIUS = 2;
+interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; tx: number; tz: number; speed: number }
+
+function speciesFor(x: number, z: number, rng: Rng): Species {
+  const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30);
+  const w = [0.5 + (0.5 - f), 0.3 + Math.max(0, f - 0.45) * 3, 0.2 + Math.max(0, 0.45 - dry) * 3]; // fox, turtle, rhino
+  let r = rng.next() * (w[0] + w[1] + w[2]);
+  for (let i = 0; i < 3; i++) { if ((r -= w[i]) < 0) return SPECIES[i]; }
+  return SPECIES[0];
+}
+
+export class Wildlife {
+  private list: Wild[] = [];
+  private seen = new Set<string>();
+  constructor(private scene: THREE.Scene, private terrain: Terrain) {}
+
+  update(dt: number, time: number, player: THREE.Vector3) {
+    const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK);
+    const near = (key: string) => { const [cx, cz] = key.split(',').map(Number); return Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= RADIUS; };
+    // spawn
+    for (const { cx, cz, key } of this.terrain.loadedChunks()) {
+      if (this.seen.has(key) || !near(key)) continue;
+      this.seen.add(key);
+      const rng = new Rng(seedOf(cx, cz, 3));
+      const n = rng.int(0, 2);
+      for (let i = 0; i < n; i++) {
+        const x = cx * CHUNK + rng.range(1, CHUNK - 1), z = cz * CHUNK + rng.range(1, CHUNK - 1);
+        if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6) continue;
+        const sp = speciesFor(x, z, rng);
+        const lvRoll = rng.next(), level = lvRoll < 0.05 ? 3 : lvRoll < 0.4 ? 2 : 1;
+        const c = new Creature(sp, { level, seed: seedOf(cx, cz, i), shiny: rng.next() < 0.03 });
+        c.root.position.set(x, 0, z); c.root.rotation.y = rng.range(0, 6.28);
+        this.scene.add(c.root);
+        this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: x, tz: z, speed: 0 });
+      }
+    }
+    // despawn far chunks
+    this.list = this.list.filter(w => { if (near(w.chunk)) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
+    for (const key of [...this.seen]) if (!near(key)) this.seen.delete(key);
+
+    for (const w of this.list) this.think(w, dt, time, player);
+  }
+
+  private think(w: Wild, dt: number, time: number, player: THREE.Vector3) {
+    const g = w.c.root, p = g.position, sp = w.c.species;
+    const dx = p.x - player.x, dz = p.z - player.z, dd = Math.hypot(dx, dz);
+    const shy = sp.gait === 'trot';
+    if (dd < (shy ? 3.2 : 2.2) && w.state !== 'flee' && player.y < 0.5) {
+      if (sp.gait === 'stomp') { w.state = 'watch'; w.t = 1.5; }
+      else {
+        const tx = p.x + (dx / dd) * 4, tz = p.z + (dz / dd) * 4;
+        if (this.terrain.isOpen(tx, tz)) { w.state = 'flee'; w.tx = tx; w.tz = tz; }
+      }
+    }
+    let speed = 0;
+    if (w.state === 'idle' || w.state === 'watch') {
+      w.t -= dt;
+      if (w.state === 'watch') turnTo(g, Math.atan2(-dx, -dz), dt * 4);
+      if (w.t < 0) {
+        w.state = 'idle';
+        for (let k = 0; k < 6; k++) {
+          const tx = p.x + (Math.random() - 0.5) * 8, tz = p.z + (Math.random() - 0.5) * 8;
+          if (this.terrain.isOpen(tx, tz)) { w.tx = tx; w.tz = tz; w.state = 'move'; break; }
+        }
+        w.t = 1 + Math.random() * 4;
+      }
+    } else {
+      const mx = w.tx - p.x, mz = w.tz - p.z, d = Math.hypot(mx, mz);
+      turnTo(g, Math.atan2(mx, mz), dt * 6);
+      const base = sp.gait === 'trot' ? 1.4 : sp.gait === 'plod' ? 0.45 : 0.8;
+      speed = w.state === 'flee' ? (sp.gait === 'trot' ? 2 : 1.4) : 1;
+      const step = Math.min(d, dt * base * speed * g.scale.x * 1.3);
+      const nx = p.x + (mx / d) * step, nz = p.z + (mz / d) * step;
+      if (d < 0.15 || blocked(nx, nz, 0, 0.3)) { w.state = 'idle'; w.t = 1 + Math.random() * 3; speed = 0; }
+      else { p.x = nx; p.z = nz; }
+    }
+    w.speed += (speed - w.speed) * Math.min(1, dt * 6);
+    w.c.update(dt, time, w.speed);
+  }
+}
+
+function turnTo(g: THREE.Object3D, want: number, k: number) {
+  let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+  g.rotation.y += dr * Math.min(1, k);
+}

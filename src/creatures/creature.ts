@@ -1,0 +1,533 @@
+import * as THREE from 'three';
+import { Rng, hash2 } from '../core/rng';
+import { VoxelBuilder } from '../core/voxel';
+import { LEVELS, Palette, Species, resolveForm, Form } from './species';
+
+/** Voxel edge length before the level scale is applied. */
+const S = 0.042;
+
+type Paint = number | [number, number] | null; // colour, [colour, glow], or skip
+type PaintFn = (nx: number, ny: number, nz: number, x: number, y: number, z: number) => Paint;
+
+/** Fill the shell of a rounded box/ellipsoid with voxels. `taper` widens the +z end. */
+function blob(vb: VoxelBuilder, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number,
+  square: number, paint: PaintFn, o: { taper?: number; s?: number; half?: 'top' } = {}) {
+  const s = o.s ?? S, taper = o.taper ?? 0;
+  const inside = (x: number, y: number, z: number) => {
+    const k = 1 + taper * (z / rz);
+    return Math.abs(x / (rx * k)) ** square + Math.abs(y / (ry * k)) ** square + Math.abs(z / rz) ** square <= 1;
+  };
+  const ex = rx * (1 + Math.abs(taper)), ey = ry * (1 + Math.abs(taper));
+  for (let x = -ex + s / 2; x < ex; x += s) for (let y = -ey + s / 2; y < ey; y += s) for (let z = -rz + s / 2; z < rz; z += s) {
+    if (o.half === 'top' && y < 0) continue;
+    if (!inside(x, y, z)) continue;
+    if (inside(x + s, y, z) && inside(x - s, y, z) && inside(x, y + s, z) && inside(x, y - s, z) && inside(x, y, z + s) && inside(x, y, z - s)) continue;
+    const p = paint(x / ex, y / ey, z / rz, x, y, z);
+    if (p == null) continue;
+    if (Array.isArray(p)) vb.add(cx + x, cy + y, cz + z, s, p[0], { glow: p[1], jitter: 0.08 });
+    else vb.add(cx + x, cy + y, cz + z, s, p, { jitter: 0.1 });
+  }
+}
+
+const vi = (v: number) => Math.round(v / S);
+
+function shade(hex: number, k: number): number {
+  const c = new THREE.Color(hex).multiplyScalar(k);
+  return c.getHex();
+}
+
+function varyPalette(p: Palette, rng: Rng): Palette {
+  const out = { ...p };
+  const hsl = { h: 0, s: 0, l: 0 };
+  const c = new THREE.Color(p.base); c.getHSL(hsl);
+  out.base = c.setHSL((hsl.h + rng.range(-0.018, 0.018) + 1) % 1, Math.min(1, hsl.s * rng.range(0.9, 1.08)), hsl.l * rng.range(0.92, 1.06)).getHex();
+  return out;
+}
+
+interface Emitter { obj: THREE.Object3D; local: THREE.Vector3 }
+
+export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean }
+
+export class Creature {
+  readonly root = new THREE.Group();
+  readonly species: Species;
+  readonly level: number;
+  readonly shiny: boolean;
+  readonly name: string;
+  readonly height: number;
+
+  private body = new THREE.Group();
+  private head = new THREE.Group();
+  private eyes = new THREE.Group();
+  private legs: THREE.Group[] = [];
+  private tails: THREE.Group[][] = [];
+  private ears: THREE.Group[] = [];
+  private emitters: Emitter[] = [];
+  private spikeTips: Emitter[] = [];
+  private bodyBaseY = 0;
+  private phase = 0;
+  private blinkT = 2;
+  private lookT = 0;
+  private fx: ElementFx;
+  private rng: Rng;
+
+  constructor(sp: Species, o: CreatureOptions = {}) {
+    this.species = sp;
+    this.level = Math.max(1, Math.min(4, o.level ?? 1));
+    this.shiny = !!o.shiny;
+    const lv = LEVELS[this.level - 1];
+    this.rng = new Rng(o.seed ?? 1);
+    const rng = this.rng;
+    const f = resolveForm(sp, lv.evolved);
+    // individual variation
+    const sizeVar = rng.range(0.94, 1.06);
+    f.ears.size *= rng.range(0.9, 1.1);
+    f.tail.len *= rng.range(0.9, 1.1);
+    f.body.rz *= rng.range(0.96, 1.04);
+    const pal = varyPalette(this.shiny ? sp.shiny : sp.palette, rng);
+    const patternSeed = rng.range(0, 100);
+    this.name = lv.evolved ? sp.evoName : sp.name;
+
+    this.root.add(this.body);
+    const legLen = f.legs.len, hipY = legLen + 0.02;
+    this.bodyBaseY = hipY + f.body.ry * 0.35;
+    this.body.position.y = this.bodyBaseY;
+
+    this.buildBody(f, pal, patternSeed);
+    this.buildLegs(f, pal, hipY);
+    this.buildHead(f, pal);
+    this.buildTail(f, pal);
+    this.buildBack(f, pal, patternSeed);
+
+    this.root.scale.setScalar(lv.scale * sizeVar);
+    this.height = (this.bodyBaseY + f.body.ry + Math.max(f.back.size * (f.back.type === 'shell' ? 1 : 1.2), f.head.ry + f.ears.size + f.head.neckY) + (f.back.tree ? 0.55 : 0)) * lv.scale * sizeVar;
+    this.fx = new ElementFx(this, pal, lv.aura, !!o.light);
+  }
+
+  // ---------------------------------------------------------------- parts
+  private buildBody(f: Form, pal: Palette, ps: number) {
+    const b = f.body, vb = new VoxelBuilder(this.rng);
+    const glowMarks = f.glowMarks;
+    blob(vb, 0, 0, 0, b.rx, b.ry, b.rz, b.square, (nx, ny, nz, x, y, z) => {
+      if (ny < -0.45 || (nz > 0.55 && ny < 0.15 && f.mane.fur)) return pal.belly;
+      const ix = vi(x), iy = vi(y), iz = vi(z);
+      if (f.pattern === 'bolts' && ny > -0.35 && ny < 0.75 && Math.abs(nx) > 0.45) {
+        // zigzag lightning bands down the flanks
+        const zig = Math.abs(((iy % 4) + 4) % 4 - 2);
+        if ((((iz + zig + Math.round(ps)) % 7) + 7) % 7 === 0) return glowMarks ? [pal.accent, 1.5] : pal.accent;
+      }
+      if (f.pattern === 'spots' && ny > -0.25 && hash2(ix + ps, iy * 7.1 + iz * 3.3) > 0.9) return pal.dark;
+      if (f.pattern === 'stripes' && ny > -0.2 && Math.sin(z * 30 + ps) > 0.75) return pal.dark;
+      if (glowMarks && f.pattern === 'socks' && ny > 0.6 && Math.abs(nx) < 0.25 && iz % 3 === 0) return [pal.glow, 2];
+      return ny > 0.55 ? shade(pal.base, 1.06) : pal.base;
+    }, { taper: b.frontBias });
+    if (f.mane.fur) {
+      // neck ruff
+      blob(vb, 0, b.ry * 0.25, b.rz * 0.8, b.rx * 1.05, b.ry * 0.9, b.rz * 0.3, 2, (nx, ny) => ny < 0.3 ? pal.soft : null);
+    }
+    if (f.mane.flame) {
+      blob(vb, 0, b.ry * 0.55, b.rz * 0.72, b.rx * 1.25, b.ry * 1.0, b.rz * 0.28, 2, (nx, ny, nz, x, y, z) =>
+        ny > -0.1 && hash2(vi(x) * 3.1, vi(y) + vi(z) * 1.7) > 0.35 ? [ny > 0.6 ? pal.accent : pal.glow, 2.4] : null);
+      this.emitters.push({ obj: this.body, local: new THREE.Vector3(0, b.ry * 1.3, b.rz * 0.72) });
+    }
+    vb.build(this.body);
+  }
+
+  private buildLegs(f: Form, pal: Palette, hipY: number) {
+    const L = f.legs, b = f.body;
+    const xs = b.rx * 0.62 + L.splay;
+    const spots: [number, number][] = [[xs, L.front], [-xs, L.front], [xs, L.back], [-xs, L.back]];
+    for (const [x, z] of spots) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, hipY, z * (b.rz / 0.27) * 0.95);
+      const vb = new VoxelBuilder(this.rng);
+      const t = L.thick;
+      for (let y = -S / 2; y > -L.len - 0.001; y -= S) {
+        const k = -y / L.len; // 0 at hip, 1 at foot
+        const w = t * (1.15 - k * 0.3);
+        const sock = f.pattern === 'socks' && k > 0.55;
+        for (let ix = -w / 2 + S / 2; ix < w / 2; ix += S) for (let iz = -w / 2 + S / 2; iz < w / 2; iz += S)
+          vb.add(ix, y, iz, S, sock ? pal.dark : (k < 0.25 ? pal.base : shade(pal.base, 0.94)));
+      }
+      const fy = -L.len + S / 2;
+      if (L.feet === 'paw') for (let ix = -t / 2; ix < t / 2; ix += S) vb.add(ix + S / 2, fy, t / 2 + S / 2, S, pal.dark);
+      if (L.feet === 'hoof') for (let ix = -t / 2 - S / 2; ix < t / 2 + S / 2; ix += S) for (let iz = -t / 2; iz < t / 2 + S; iz += S) vb.add(ix + S / 2, fy, iz, S, pal.dark);
+      if (L.feet === 'stump') blob(vb, 0, fy + S, 0, t * 0.75, S * 1.5, t * 0.75, 2, () => shade(pal.base, 0.85));
+      vb.build(pivot);
+      this.root.add(pivot);
+      this.legs.push(pivot);
+    }
+  }
+
+  private buildHead(f: Form, pal: Palette) {
+    const h = f.head, b = f.body;
+    this.head.position.set(0, h.neckY, h.neckZ);
+    this.body.add(this.head);
+    const vb = new VoxelBuilder(this.rng);
+    const hy = h.ry * 0.2, hz = h.rz * 0.3;
+    blob(vb, 0, hy, hz, h.rx, h.ry, h.rz, h.square, (nx, ny, nz) => {
+      if (ny < -0.45 && f.mane.fur) return pal.belly;
+      if (f.glowMarks && ny > 0.7 && Math.abs(nx) < 0.2 && nz > 0.1) return [pal.glow, 2.2];
+      return pal.base;
+    });
+    // snout
+    if (h.snout > 0.02) {
+      const sz = hz + h.rz * 0.8 + h.snout * 0.45;
+      blob(vb, 0, hy - h.ry * 0.3, sz, h.rx * 0.5, h.ry * 0.42, h.snout * 0.75, 2.2, (nx, ny) => (ny < 0 && f.mane.fur ? pal.belly : pal.base));
+      vb.add(0, hy - h.ry * 0.12, sz + h.snout * 0.72, S * 1.3, pal.dark);
+    }
+    // neck connecting head to body
+    blob(vb, 0, -h.neckY * 0.5, -h.neckZ * 0.25, h.rx * 0.7, Math.max(h.ry * 0.7, Math.abs(h.neckY) * 0.6 + 0.03), h.neckZ * 0.35 + 0.02, 2, () => pal.base);
+    // horns
+    if (h && f.horn.type !== 'none') {
+      const hornC: Paint = f.horn.glow ? [pal.hard, 1.6] : pal.hard;
+      const cone = (x0: number, y0: number, z0: number, len: number, lean: number, base: number) => {
+        const n = Math.max(3, Math.round(len / S));
+        for (let i = 0; i < n; i++) {
+          const k = i / n, w = base * (1 - k * 0.85);
+          const cy = y0 + i * S, cz = z0 + Math.pow(k, 1.6) * len * lean;
+          for (let ix = -w / 2 + S / 2; ix < w / 2; ix += S) for (let iz = -w / 2 + S / 2; iz < w / 2; iz += S)
+            vb.add(x0 + ix, cy, cz + iz, S, k > 0.7 && f.horn.glow ? pal.glow : (hornC as number), k > 0.7 && f.horn.glow ? { glow: 2.5 } : {});
+        }
+      };
+      const front = hz + h.rz * 0.55;
+      cone(0, hy + h.ry * 0.55, front, f.horn.size, 0.35, S * 3);
+      if (f.horn.type === 'nosePair') cone(0, hy + h.ry * 0.85, hz + h.rz * 0.05, f.horn.size * 0.55, 0.2, S * 2);
+    }
+    // eyes
+    const es = S * 1.45 * h.eye;
+    for (const sx of [-1, 1]) {
+      const ex = sx * h.rx * 0.62, ey = hy + h.ry * 0.12, ez = hz + h.rz * 0.72;
+      this.eyes.add(eyeMesh(ex, ey, ez, es, sx, pal.eye));
+    }
+    this.head.add(this.eyes);
+    vb.build(this.head);
+    // ears
+    if (f.ears.type !== 'none') {
+      for (const sx of [-1, 1]) {
+        const ear = new THREE.Group();
+        ear.position.set(sx * h.rx * 0.55, hy + h.ry * 0.75, hz - h.rz * 0.15);
+        ear.rotation.z = -sx * f.ears.tilt;
+        const ev = new VoxelBuilder(this.rng), sz = f.ears.size;
+        if (f.ears.type === 'pointy' || f.ears.type === 'long') {
+          const n = Math.max(2, Math.round(sz / S)), w0 = f.ears.type === 'long' ? S * 2.5 : sz * 0.75;
+          for (let i = 0; i < n; i++) {
+            const k = i / n, w = w0 * (f.ears.type === 'long' ? 1 - k * 0.3 : 1 - k * 0.85);
+            for (let ix = -w / 2 + S / 2; ix < w / 2 + 0.001; ix += S) {
+              const inner = Math.abs(ix) < w / 2 - S && k < 0.75;
+              ev.add(ix, i * S, 0, S, inner ? pal.belly : (k > 0.75 && f.tail.flame ? pal.dark : pal.base));
+              ev.add(ix, i * S, -S, S, pal.base);
+            }
+          }
+        } else {
+          blob(ev, 0, sz * 0.5, 0, sz * 0.7, sz * 0.6, S * 0.9, 2, (nx, ny, nz) => (nz > 0 && Math.abs(nx) < 0.5 && ny < 0.4 ? pal.belly : pal.base));
+        }
+        ev.build(ear);
+        this.head.add(ear);
+        this.ears.push(ear);
+      }
+    }
+  }
+
+  private buildTail(f: Form, pal: Palette) {
+    const t = f.tail, b = f.body;
+    const n = t.type === 'stub' ? 1 : 4;
+    const radii = t.type === 'bushy' ? [0.55, 0.95, 1.1, 0.75] : t.type === 'thin' ? [1, 0.9, 0.8, 1.6] : [1];
+    for (let c = 0; c < t.count; c++) {
+      const yaw = t.count > 1 ? (c - (t.count - 1) / 2) * 0.55 : 0;
+      let parent: THREE.Object3D = this.body;
+      const chain: THREE.Group[] = [];
+      const segLen = t.len / n;
+      for (let i = 0; i < n; i++) {
+        const seg = new THREE.Group();
+        if (i === 0) {
+          seg.position.set(0, b.ry * 0.35, -b.rz * 0.92);
+          seg.rotation.set(t.type === 'bushy' ? 0.75 : 0.35, yaw, 0);
+        } else {
+          seg.position.set(0, 0, -segLen);
+          seg.rotation.x = t.type === 'bushy' ? -0.18 : 0.12;
+        }
+        const vb = new VoxelBuilder(this.rng);
+        const r = t.thick * radii[i];
+        const last = i === n - 1;
+        const tip = t.type === 'bushy' && i >= n - 2;
+        blob(vb, 0, 0, -segLen / 2, Math.max(r, S * 0.6), Math.max(r, S * 0.6), segLen * 0.62 + S * 0.5, 2, (nx, ny, nz) => {
+          if (t.type === 'thin' && last) return pal.dark;
+          if (tip && t.flame && (last || nz < -0.2)) return [last ? pal.accent : pal.glow, last ? 2.6 : 1.8];
+          if (tip) return pal.belly;
+          return pal.base;
+        });
+        vb.build(seg);
+        parent.add(seg);
+        parent = seg;
+        chain.push(seg);
+      }
+      if (t.flame) this.emitters.push({ obj: chain[chain.length - 1], local: new THREE.Vector3(0, 0, -segLen) });
+      this.tails.push(chain);
+    }
+  }
+
+  private buildBack(f: Form, pal: Palette, ps: number) {
+    const bk = f.back, b = f.body;
+    if (bk.type === 'shell') {
+      const vb = new VoxelBuilder(this.rng);
+      const cy = b.ry * 0.25;
+      blob(vb, 0, cy, 0, b.rx * 1.12, bk.size, b.rz * 1.1, 2.2, (nx, ny, nz, x, y, z) => {
+        const ix = vi(x), iz = vi(z);
+        const moss = ny > 0.55 - hash2(ix * 1.3 + ps, iz * 2.1) * 0.35;
+        if (moss) return f.glowMarks && hash2(ix + 3, iz + ps) > 0.93 ? [pal.glow, 1.8] : shade(pal.soft, 0.9 + hash2(ix, iz) * 0.25);
+        const edge = ((ix + 100) % 4 === 0) || ((iz + 100) % 4 === 0);
+        return edge ? shade(pal.hard, 0.7) : pal.hard;
+      }, { half: 'top' });
+      const rng = new Rng(Math.floor(ps * 1000));
+      const topY = (x: number, z: number) => cy + bk.size * Math.pow(Math.max(0, 1 - Math.abs(x / (b.rx * 1.12)) ** 2.2 - Math.abs(z / (b.rz * 1.1)) ** 2.2), 1 / 2.2);
+      for (let i = 0; i < bk.flowers; i++) {
+        const x = rng.range(-b.rx * 0.7, b.rx * 0.7), z = rng.range(-b.rz * 0.7, b.rz * 0.7), y = topY(x, z);
+        vb.add(x, y + S, z, S, 0x3e7a2a);
+        vb.add(x, y + S * 2, z, S * 1.2, pal.accent, f.glowMarks ? { glow: 1.8 } : {});
+        vb.add(x, y + S * 2, z, S * 0.6, 0xfff0a0, { sy: S * 1.4 });
+      }
+      if (bk.tree) {
+        const ty = topY(0, 0);
+        for (let y = ty; y < ty + 0.3; y += S) for (const [ox, oz] of [[-S / 2, -S / 2], [S / 2, -S / 2], [-S / 2, S / 2], [S / 2, S / 2]]) vb.add(ox, y, oz, S, 0x6a4a2c);
+        const leaf = [0x9ccb4c, 0x7fb83e, 0x5f9a30, 0x447a26];
+        blob(vb, 0, ty + 0.42, 0, 0.22, 0.17, 0.22, 2, (nx, ny, nz, x, y, z) => hash2(vi(x) * 2.3, vi(y) + vi(z) * 5.1) < 0.12 ? null : leaf[Math.max(0, Math.min(3, Math.round((0.5 - ny * 0.5) * 3 + hash2(vi(x), vi(z)) - 0.5)))], { s: S * 1.3 });
+        for (let i = 0; i < 5; i++) {
+          const a = i * 1.26, x = Math.sin(a) * 0.2, z = Math.cos(a) * 0.2;
+          vb.add(x, ty + 0.4 + (i % 2) * 0.06, z, S * 1.3, pal.accent, { glow: 1.6 });
+        }
+        this.emitters.push({ obj: this.body, local: new THREE.Vector3(0, ty + 0.45, 0) });
+      } else {
+        this.emitters.push({ obj: this.body, local: new THREE.Vector3(0, cy + bk.size, 0) });
+      }
+      vb.build(this.body);
+    }
+    if (bk.type === 'spikes') {
+      const vb = new VoxelBuilder(this.rng);
+      for (let i = 0; i < bk.count; i++) {
+        const k = bk.count === 1 ? 0.5 : i / (bk.count - 1);
+        const z = b.rz * (0.45 - k * 1.05);
+        const sizeK = 1 - Math.abs(k - 0.35) * 0.6;
+        const h = bk.size * sizeK;
+        const y0 = b.ry * 0.82;
+        const n = Math.max(3, Math.round(h / S));
+        for (let j = 0; j < n; j++) {
+          const kk = j / n, w = S * 3 * sizeK * (1 - kk * 0.8);
+          const cz = z - kk * kk * h * 0.5;
+          for (let ix = -w / 2 + S / 2; ix < w / 2; ix += S) for (let iz = -w / 2 + S / 2; iz < w / 2; iz += S)
+            vb.add(ix, y0 + j * S, cz + iz, S, kk > 0.4 ? pal.accent : shade(pal.accent, 0.7), bk.glow && kk > (f.glowMarks ? 0.35 : 0.7) ? { glow: f.glowMarks ? 1.2 + kk * 1.2 : 1.3 } : {});
+        }
+        this.spikeTips.push({ obj: this.body, local: new THREE.Vector3(0, y0 + n * S, z - h * 0.5) });
+      }
+      vb.build(this.body);
+    }
+  }
+
+  // ---------------------------------------------------------------- per-frame
+  /** speed: 0 idle, ~1 walking, ~2 running. */
+  update(dt: number, time: number, speed: number) {
+    const gait = this.species.gait;
+    const freq = gait === 'trot' ? 9 : gait === 'plod' ? 4.5 : 6;
+    const amp = gait === 'trot' ? 0.6 : gait === 'plod' ? 0.38 : 0.42;
+    const moving = speed > 0.05;
+    this.phase += dt * freq * (moving ? Math.min(2, speed) : 0);
+    const ph = this.phase;
+    const a = moving ? amp * Math.min(1, speed) : 0;
+    const sw = Math.sin(ph) * a;
+    this.legs.forEach((leg, i) => {
+      const diag = i === 0 || i === 3 ? 1 : -1;
+      leg.rotation.x += (sw * diag - leg.rotation.x) * Math.min(1, dt * 20);
+    });
+    const bob = moving ? Math.abs(Math.cos(ph)) * 0.02 * (gait === 'trot' ? 1.2 : 0.8) : 0;
+    const breathe = Math.sin(time * 2.2 + this.rng.range(0, 0.01)) * 0.006;
+    this.body.position.y = this.bodyBaseY + bob + breathe;
+    this.body.rotation.z = moving && gait !== 'trot' ? Math.sin(ph) * 0.04 : 0;
+    // head: bob while moving, look around while idle
+    this.lookT -= dt;
+    if (!moving && this.lookT < 0) { this.lookT = this.rng.range(1.5, 4); this.head.userData.yawT = this.rng.range(-0.5, 0.5); this.head.userData.pitchT = this.rng.range(-0.15, 0.2); }
+    const yawT = moving ? 0 : this.head.userData.yawT ?? 0, pitchT = moving ? Math.sin(ph * 2) * 0.06 : this.head.userData.pitchT ?? 0;
+    this.head.rotation.y += (yawT - this.head.rotation.y) * Math.min(1, dt * 4);
+    this.head.rotation.x += (pitchT - this.head.rotation.x) * Math.min(1, dt * 6);
+    // tails
+    this.tails.forEach((chain, c) => chain.forEach((seg, i) => {
+      if (i === 0) return;
+      seg.rotation.y = Math.sin(time * (moving ? 7 : 2.4) - i * 0.7 + c * 1.3) * (moving ? 0.28 : 0.18);
+    }));
+    // ears twitch
+    this.ears.forEach((e, i) => { e.rotation.x = Math.sin(time * 13 + i * 2) > 0.985 ? -0.35 : e.rotation.x * 0.85; });
+    // blink
+    this.blinkT -= dt;
+    if (this.blinkT < 0) { this.blinkT = this.rng.range(2, 5); }
+    this.eyes.scale.y = this.blinkT < 0.12 ? 0.15 : 1;
+    this.fx.update(dt, time);
+  }
+
+  emitterPoints(): Emitter[] { return this.emitters; }
+  spikePoints(): Emitter[] { return this.spikeTips; }
+
+  dispose() {
+    this.fx.dispose();
+    this.root.traverse(o => {
+      const m = o as THREE.Mesh;
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+      if (mat) (Array.isArray(mat) ? mat : [mat]).forEach(x => x.dispose());
+      if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine) m.geometry.dispose();
+    });
+    this.root.removeFromParent();
+  }
+}
+
+function eyeMesh(x: number, y: number, z: number, s: number, side: number, pupil: number): THREE.Group {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  const white = new THREE.Mesh(new THREE.BoxGeometry(s * 1.15, s * 1.5, s * 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }));
+  const pup = new THREE.Mesh(new THREE.BoxGeometry(s * 0.8, s * 1.15, s * 0.5), new THREE.MeshStandardMaterial({ color: pupil, roughness: 0.4 }));
+  pup.position.set(side * s * 0.12, -s * 0.12, s * 0.06);
+  const hl = new THREE.Mesh(new THREE.BoxGeometry(s * 0.35, s * 0.35, s * 0.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  hl.position.set(-side * s * 0.08 + side * s * 0.05, s * 0.2, s * 0.22);
+  g.add(white, pup, hl);
+  g.rotation.y = side * 0.55;
+  return g;
+}
+
+// ===================================================================== element FX
+const dotTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+})();
+
+interface Particle { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number }
+
+class ElementFx {
+  private pts: THREE.Points;
+  private pos: Float32Array;
+  private col: Float32Array;
+  private parts: Particle[] = [];
+  private next = 0;
+  private arcs?: THREE.LineSegments;
+  private arcT = 0;
+  private light?: THREE.PointLight;
+  private tmp = new THREE.Vector3();
+  private color: THREE.Color;
+  private glow: THREE.Color;
+  private auraT = 0;
+
+  constructor(private c: Creature, pal: Palette, private aura: boolean, withLight: boolean) {
+    const N = 70;
+    for (let i = 0; i < N; i++) this.parts.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1 });
+    this.pos = new Float32Array(N * 3); this.col = new Float32Array(N * 3);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    const el = c.species.element;
+    this.pts = new THREE.Points(g, new THREE.PointsMaterial({ map: dotTex, size: el === 'plant' ? 0.07 : 0.06, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.pts.frustumCulled = false;
+    c.root.add(this.pts);
+    this.color = new THREE.Color(pal.glow);
+    this.glow = new THREE.Color(pal.accent);
+    if (el === 'thunder' && c.spikePoints().length > 1) {
+      const n = (c.spikePoints().length - 1) * 6 * 2;
+      const ag = new THREE.BufferGeometry();
+      ag.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      this.arcs = new THREE.LineSegments(ag, new THREE.LineBasicMaterial({ color: new THREE.Color(pal.glow).multiplyScalar(3), transparent: true, blending: THREE.AdditiveBlending }));
+      this.arcs.frustumCulled = false;
+      c.root.add(this.arcs);
+    }
+    if (withLight && el !== 'plant') {
+      this.light = new THREE.PointLight(pal.glow, 1.2, 2.5, 1.6);
+      c.root.add(this.light);
+    }
+  }
+
+  private localOf(e: Emitter, out: THREE.Vector3) {
+    out.copy(e.local);
+    e.obj.localToWorld(out);
+    return this.c.root.worldToLocal(out);
+  }
+
+  private spawn(at: THREE.Vector3, v: THREE.Vector3, life: number) {
+    const p = this.parts[this.next++ % this.parts.length];
+    p.p.copy(at); p.v.copy(v); p.life = p.max = life;
+  }
+
+  update(dt: number, time: number) {
+    const el = this.c.species.element, tmp = this.tmp;
+    const r = Math.random;
+    const em = this.c.emitterPoints();
+    if (el === 'fire') {
+      for (const e of em) if (r() < dt * 26) {
+        this.localOf(e, tmp).add(new THREE.Vector3((r() - 0.5) * 0.08, (r() - 0.5) * 0.05, (r() - 0.5) * 0.08));
+        this.spawn(tmp, new THREE.Vector3((r() - 0.5) * 0.15, 0.5 + r() * 0.5, (r() - 0.5) * 0.15), 0.4 + r() * 0.5);
+      }
+    } else if (el === 'plant') {
+      for (const e of em) if (r() < dt * 3) {
+        this.localOf(e, tmp).add(new THREE.Vector3((r() - 0.5) * 0.4, 0, (r() - 0.5) * 0.4));
+        this.spawn(tmp, new THREE.Vector3((r() - 0.5) * 0.1, 0.12 + r() * 0.12, (r() - 0.5) * 0.1), 1.8 + r());
+      }
+    } else if (el === 'thunder') {
+      for (const e of this.c.spikePoints()) if (r() < dt * 4) {
+        this.localOf(e, tmp);
+        for (let k = 0; k < 3; k++) this.spawn(tmp, new THREE.Vector3((r() - 0.5) * 1.2, r() * 0.9, (r() - 0.5) * 1.2), 0.12 + r() * 0.15);
+      }
+    }
+    if (this.aura) {
+      this.auraT += dt;
+      if (r() < dt * 14) {
+        const a = r() * Math.PI * 2, rad = 0.45;
+        this.spawn(tmp.set(Math.cos(a) * rad, 0.03, Math.sin(a) * rad), new THREE.Vector3(-Math.sin(a) * 0.15, 0.25 + r() * 0.3, Math.cos(a) * 0.15), 1 + r() * 0.6);
+      }
+    }
+    this.parts.forEach((p, i) => {
+      if (p.life > 0) {
+        p.life -= dt; p.p.addScaledVector(p.v, dt);
+        if (el === 'plant') { p.v.x += Math.sin(time * 2 + i) * dt * 0.1; }
+        if (el === 'fire') { p.v.x += Math.sin(time * 9 + i) * dt * 0.4; }
+      }
+      const k = Math.max(0, p.life / p.max);
+      this.pos.set([p.p.x, p.p.y, p.p.z], i * 3);
+      const fade = el === 'plant' ? Math.sin(k * Math.PI) : k;
+      const c = el === 'fire' ? [3 * fade, (0.6 + 0.9 * k) * fade, 0.25 * k * k * fade] : [this.color.r * 2.2 * fade, this.color.g * 2.2 * fade, this.color.b * 2.2 * fade];
+      if (el === 'fire') { const g = this.color; c[0] = (g.r * 1.2 + 1.6 * k) * fade; c[1] = (g.g * 1.6) * fade * (0.5 + k); c[2] = g.b * 2 * fade * k; }
+      this.col.set(c, i * 3);
+    });
+    (this.pts.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (this.pts.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+
+    if (this.arcs) {
+      this.arcT -= dt;
+      if (this.arcT < 0) {
+        this.arcT = 0.06;
+        const on = Math.random() < 0.45;
+        this.arcs.visible = on;
+        if (on) {
+          const tips = this.c.spikePoints().map(e => this.localOf(e, new THREE.Vector3()));
+          const arr = (this.arcs.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+          let j = 0;
+          for (let s = 0; s < tips.length - 1; s++) {
+            const a = tips[s], b = tips[s + 1];
+            let prev = a.clone();
+            for (let k = 1; k <= 6; k++) {
+              const t = k / 6;
+              const pnt = a.clone().lerp(b, t);
+              if (k < 6) pnt.add(new THREE.Vector3((Math.random() - 0.5) * 0.06, Math.sin(t * Math.PI) * 0.05 + (Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.04));
+              arr.set([prev.x, prev.y, prev.z, pnt.x, pnt.y, pnt.z], j); j += 6;
+              prev = pnt;
+            }
+          }
+          this.arcs.geometry.attributes.position.needsUpdate = true;
+        }
+      }
+    }
+    if (this.light) {
+      const e = this.c.emitterPoints()[0] ?? this.c.spikePoints()[0];
+      if (e) this.light.position.copy(this.localOf(e, this.tmp));
+      this.light.intensity = 1.0 + Math.sin(time * 17) * 0.25 + Math.sin(time * 29) * 0.15;
+    }
+  }
+
+  dispose() { /* geometries/materials are disposed via the creature root traversal */ }
+}

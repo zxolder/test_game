@@ -1,0 +1,134 @@
+import * as THREE from 'three';
+import { hash2 } from '../core/rng';
+import { blocked, supportAt } from './collision';
+
+// ================= pixel-art character: 火花劍士 (drawn in code) =================
+const SW = 32, SH = 40, NF = 6, PX = .046;
+function drawFrame(f: number) {
+  const P: (string | null)[][] = Array.from({ length: SH }, () => Array(SW).fill(null)), G: (string | null)[][] = Array.from({ length: SH }, () => Array(SW).fill(null));
+  let oy = 0;
+  const set = (x: number, y: number, c: string, glow?: boolean) => { x = Math.round(x); y = Math.round(y + oy); if (x >= 0 && x < SW && y >= 0 && y < SH) { P[y][x] = c; if (glow) G[y][x] = c; else G[y][x] = null; } };
+  const rect = (x: number, y: number, w: number, h: number, c: string) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(x + i, y + j, c); };
+  const ell = (cx: number, cy: number, rx: number, ry: number, c: string) => { for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) if (((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2 <= 1) set(x, y, c); };
+  const C = { hD: '#6e1216', h: '#b8261f', hL: '#e04a2e', hH: '#ff8a52', sk: '#ffdcc4', skS: '#eaa98c', eye: '#c0161e', eyeL: '#ff7a50', lash: '#3a0a0c',
+    aD: '#4a1416', a: '#7a1e1e', aL: '#b03a2c', gold: '#e8b048', cape: '#3e0c12', capeL: '#5c141a', boot: '#3a2420', bootL: '#5e3a2a', horn: '#2a1818' };
+  const walk = f >= 2, ph = walk ? f - 2 : 0;
+  const bob = walk ? (ph % 2 ? -1 : 0) : (f === 1 ? 1 : 0);
+  const step = walk ? [2, 0, -2, 0][ph] : 0;
+  // legs (far then near)
+  const leg = (x: number, dark: boolean, lift: number) => {
+    rect(x, 31 - lift, 3, 3, dark ? C.skS : C.sk);
+    rect(x, 34 - lift, 3, 4, dark ? C.boot : C.bootL); rect(x, 37 - lift, 4, 1, C.boot); set(x + 1, 34 - lift, C.gold);
+  };
+  leg(13 - step, true, walk && ph === 1 ? 1 : 0);
+  leg(16 + step, false, walk && ph === 3 ? 1 : 0);
+  oy = bob;
+  // cape behind
+  for (let y = 19; y < 33; y++) { const x0 = 10 - Math.floor((y - 19) / 3) - (walk ? 1 : 0); rect(x0, y, 14 - x0 - 1, 1, y < 22 ? C.capeL : C.cape); }
+  for (let x = 5; x < 12; x += 2) set(x, 33, C.cape);
+  // skirt & torso
+  ell(16, 29.5, 6.5, 3, C.a); rect(10, 29, 13, 1, C.aL); for (let x = 10; x < 23; x += 3) set(x, 32, C.aD);
+  rect(12, 20, 7, 9, C.a); rect(16, 21, 2, 6, C.aL); rect(12, 20, 1, 9, C.aD);
+  rect(12, 27, 8, 1, C.gold); set(15, 22, C.gold); set(15, 23, '#ff5030', true);
+  ell(18.5, 21.5, 2.5, 2, C.aL); set(18, 20, C.hH);
+  // near arm + hand
+  rect(18, 22, 2, 3, C.sk); rect(19, 25, 3, 2, C.aD);
+  // ---- head ----
+  ell(14, 11, 9.2, 8.6, C.hD);               // hair shadow mass
+  rect(6, 12, 6, 10, C.hD); rect(7, 21, 3, 2, C.hD); set(6, 22, C.hD);
+  ell(15, 10, 8.5, 8, C.h);                  // main hair
+  rect(7, 12, 4, 8, C.h); set(8, 20, C.h);
+  rect(11, 4, 7, 1, C.hH); rect(10, 5, 3, 1, C.hL); set(17, 5, C.hL);
+  rect(10, 1, 2, 3, C.horn); set(11, 0, C.horn); rect(19, 1, 2, 3, C.horn); set(20, 0, C.horn);
+  set(14, 1, C.h); set(15, 0, C.h); set(14, 2, C.h);
+  ell(18, 15, 5.2, 5, C.sk);                 // face
+  rect(13, 13, 1, 6, C.skS);
+  // bangs (spiky)
+  for (const bx of [12, 15, 18, 21]) { rect(bx, 8, 3, 3, C.h); set(bx + 1, 11, C.h); set(bx, 8, C.hL); }
+  rect(12, 7, 11, 1, C.h); rect(22, 9, 2, 7, C.h); set(23, 16, C.h); rect(12, 10, 2, 9, C.h); set(12, 19, C.hD);
+  // eyes
+  rect(19, 13, 3, 1, C.lash); rect(19, 14, 2, 3, C.eye); set(19, 14, '#ffffff'); set(20, 16, C.eyeL); set(21, 14, C.lash);
+  rect(15, 13, 2, 1, C.lash); rect(15, 14, 1, 3, C.eye); set(15, 14, '#ffffff');
+  set(21, 18, '#ff9a90'); set(16, 18, '#ffb0a0'); set(19, 18, '#a03a34');
+  // sword (glowing) from the hand to upper right
+  const fl = ['#fff0a0', '#ffc040', '#ff7020', '#e03010'];
+  for (let k = 0; k < 11; k++) {
+    const x = 22 + k * .85, y = 24 - k;
+    set(x, y, k < 2 ? '#c8c0b8' : fl[0], k >= 2); set(x + 1, y, k < 2 ? '#a09890' : fl[1], k >= 2);
+    if (k >= 2) { set(x, y + 1, fl[2], true); if (hash2(k + f * 3.1, f) > .4) set(x + 2, y - 1 + Math.round(hash2(k, f + 2)), fl[3], true); if (hash2(k * 1.7, f) > .55) set(x - 1, y - 1, fl[2], true); }
+  }
+  set(20, 23, C.gold); set(21, 24, C.gold); set(22, 26, C.gold); set(23, 26, C.gold); set(20, 27, C.gold);
+  // outline
+  const O = '#1c0a0e', out: [number, number][] = [];
+  for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) if (!P[y][x] && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => P[y + dy]?.[x + dx])) out.push([x, y]);
+  for (const [x, y] of out) P[y][x] = O;
+  return { P, G };
+}
+function makeSheet() {
+  const base = document.createElement('canvas'), glow = document.createElement('canvas');
+  base.width = glow.width = SW * NF; base.height = glow.height = SH;
+  const bx = base.getContext('2d')!, gx = glow.getContext('2d')!;
+  gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, SH);
+  for (let f = 0; f < NF; f++) {
+    const { P, G } = drawFrame(f);
+    for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) {
+      if (P[y][x]) { bx.fillStyle = P[y][x]!; bx.fillRect(f * SW + x, y, 1, 1); }
+      if (G[y][x]) { gx.fillStyle = G[y][x]!; gx.fillRect(f * SW + x, y, 1, 1); }
+    }
+  }
+  const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / NF, 1); return t; };
+  return { map: tex(base), emi: tex(glow), canvas: base };
+}
+
+export interface Input { keys: Record<string, boolean> }
+
+export class Player {
+  readonly p = new THREE.Vector3(3, 0, 6);
+  vy = 0; face = 1; walkT = 0; moving = false; running = false;
+  readonly sprite: THREE.Mesh;
+  private sheet = makeSheet();
+  private shadow: THREE.Mesh;
+  readonly swordLight = new THREE.PointLight(0xff6a2a, 2.5, 4, 1.5);
+  readonly tip = new THREE.Vector3();
+
+  constructor(scene: THREE.Scene) {
+    const mat = new THREE.MeshLambertMaterial({ map: this.sheet.map, emissiveMap: this.sheet.emi, emissive: 0xffffff, emissiveIntensity: 1.7, alphaTest: .5, side: THREE.DoubleSide });
+    const geo = new THREE.PlaneGeometry(SW * PX, SH * PX); geo.translate(0, SH * PX / 2 - 2 * PX, 0);
+    this.sprite = new THREE.Mesh(geo, mat); this.sprite.castShadow = true; scene.add(this.sprite);
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!;
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, .6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+    scene.add(this.shadow, this.swordLight);
+  }
+
+  update(dt: number, time: number, keys: Record<string, boolean>, camYaw: number) {
+    let ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    let iz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+    const len = Math.hypot(ix, iz); this.moving = len > 0;
+    this.running = !!(keys.ShiftLeft || keys.ShiftRight);
+    const p = this.p;
+    if (len) {
+      ix /= len; iz /= len;
+      const sp = (this.running ? 5.6 : 3.2) * dt;
+      const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+      const mx = (ix * cy + iz * sy) * sp, mz = (-ix * sy + iz * cy) * sp;
+      if (!blocked(p.x + mx, p.z, p.y)) p.x += mx;
+      if (!blocked(p.x, p.z + mz, p.y)) p.z += mz;
+      if (Math.abs(ix) > .1) this.face = ix > 0 ? 1 : -1;
+      this.walkT += sp * 2.6;
+    }
+    const g = supportAt(p.x, p.z, p.y);
+    if (g >= p.y - .01) { p.y += (g - p.y) * Math.min(1, dt * 18); this.vy = 0; }
+    else { this.vy -= 22 * dt; p.y = Math.max(g, p.y + this.vy * dt); }
+
+    const fr = this.moving ? 2 + (Math.floor(this.walkT) % 4) : Math.floor(time * 1.7) % 2;
+    this.sheet.map.offset.x = this.sheet.emi.offset.x = fr / NF;
+    this.sprite.position.copy(p); this.sprite.rotation.y = camYaw; this.sprite.scale.x = this.face;
+    this.shadow.position.set(p.x, p.y + .03, p.z);
+    const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+    const tx = (28 - 16) * PX * this.face, ty = (SH - 2 - 17) * PX;
+    this.tip.set(p.x + rx * tx, p.y + ty, p.z + rz * tx);
+    this.swordLight.position.copy(this.tip);
+    this.swordLight.intensity = 2.2 + Math.sin(time * 23) * .4 + Math.sin(time * 37) * .3;
+  }
+}
