@@ -37,7 +37,7 @@ export class VoxelBuilder {
     };
     if (this.lit.length) {
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0 });
-      if (cutout) applyCutout(mat);
+      voxelShade(mat, cutout);
       const m = mk(this.lit, mat);
       m.castShadow = cast; m.receiveShadow = true;
     }
@@ -72,8 +72,34 @@ export function disposeGroup(g: THREE.Object3D) {
  * See-through for scenery: fragments sitting between the camera and the player are dithered away,
  * so trees and rocks never hide the character. Shadows are untouched (the depth pass is not patched).
  */
-export function applyCutout(mat: THREE.Material) {
+export function applyCutout(mat: THREE.Material) { voxelShade(mat, true); }
+
+/**
+ * Voxel look: every box gets a soft dark rim and a lit top edge (a hand-painted bevel), and the lower
+ * part of each box is shaded a little, so stacked blocks read as separate pieces with contact shadow.
+ */
+export function voxelShade(mat: THREE.Material, cutout: boolean) {
   mat.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vBox; varying vec3 vBoxN;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vBox = position; vBoxN = normal;`);
+    sh.fragmentShader = 'varying vec3 vBox; varying vec3 vBoxN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec3 bq = abs(vBox) * 2.;                       // 0 at the face centre, 1 at the box edge
+        vec3 an = abs(vBoxN);
+        float edge = an.y > .5 ? max(bq.x, bq.z) : (an.x > .5 ? max(bq.y, bq.z) : max(bq.x, bq.y));
+        float rim = smoothstep(.78, .98, edge);
+        float topLip = an.y < .5 ? smoothstep(.8, .97, vBox.y * 2.) : 0.;
+        diffuseColor.rgb *= 1. - rim * .2;
+        diffuseColor.rgb *= 1. + topLip * .22 + (vBoxN.y > .5 ? .05 : 0.);
+        diffuseColor.rgb *= mix(.8, 1., smoothstep(-.5, .15, vBox.y));
+      }`);
+    if (cutout) cutoutPatch(sh);
+  };
+  mat.customProgramCacheKey = () => cutout ? 'vox-cut' : 'vox';
+}
+
+function cutoutPatch(sh: THREE.WebGLProgramParametersWithUniforms) {
+  {
     sh.uniforms.uPlayer = U.uPlayer;
     sh.vertexShader = 'varying vec3 vCutW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vec4 cutW = vec4(transformed, 1.0);
@@ -93,6 +119,5 @@ export function applyCutout(mat: THREE.Material) {
         float bayer = fract(q.x * .5 + q.y * .75 + fract(q.y * .5) * .5 + fract(q.x * .25) * .25);
         if (cutK > bayer) discard;
       }`);
-  };
-  mat.customProgramCacheKey = () => 'cutout';
+  }
 }

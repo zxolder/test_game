@@ -4,19 +4,35 @@ import { Creature } from '../creatures/creature';
 import { SPECIES, Species } from '../creatures/species';
 import { blocked } from './collision';
 import { CHUNK, Terrain, forestness } from './terrain';
-import { zoneAt } from './zones';
+import { CAMP, zoneAt } from './zones';
 
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
 export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number }
 
+const byId = (id: string) => SPECIES.find(s => s.id === id)!;
+function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
+const TOWER = { x: CAMP.x + Math.cos(3.6) * 96, z: CAMP.z + Math.sin(3.6) * 96 };
+
 function speciesFor(x: number, z: number, rng: Rng): Species {
-  const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30);
-  // fox, turtle, rhino, mushroom folk, dawn bird
-  const w = [0.5 + (0.5 - f), 0.3 + Math.max(0, f - 0.45) * 3, 0.2 + Math.max(0, 0.45 - dry) * 3, 0.15 + Math.max(0, f - 0.5) * 4, 0.35 + Math.max(0, 0.5 - f)];
-  let r = rng.next() * w.reduce((x, y) => x + y, 0);
-  for (let i = 0; i < w.length; i++) { if ((r -= w[i]) < 0) return SPECIES[i]; }
+  const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30), r0 = Math.hypot(x - CAMP.x, z - CAMP.z);
+  const rim = Math.max(0, (r0 - 105) / 30), lit = litRuins();
+  const w: [string, number][] = [
+    ['emberfox', 0.5 + (0.5 - f)],
+    ['mossshell', 0.3 + Math.max(0, f - 0.45) * 3],
+    ['voltrhino', 0.2 + Math.max(0, 0.45 - dry) * 3],
+    ['mushkin', 0.15 + Math.max(0, f - 0.5) * 4],
+    ['dawnwing', 0.35 + Math.max(0, 0.5 - f)],
+    ['bubblefrog', 0.1 + Math.max(0, dry - 0.55) * 4],
+    ['windweasel', r0 > 35 && r0 < 85 ? 0.45 + Math.max(0, 0.4 - f) : 0.05],
+    ['shardcrab', rim * 1.2],
+    ['glowmoth', 0.06 + Math.max(0, f - 0.6) * 1.2],
+    ['mossdeer', lit.includes('苔語古門') ? Math.max(0, f - 0.4) * 1.2 : 0],
+    ['stonehound', Math.hypot(x - TOWER.x, z - TOWER.z) < 22 ? 0.9 : 0],
+  ];
+  let r = rng.next() * w.reduce((s, [, v]) => s + v, 0);
+  for (const [id, v] of w) { if ((r -= v) < 0) return byId(id); }
   return SPECIES[0];
 }
 

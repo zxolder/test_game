@@ -596,7 +596,7 @@ class ElementFx {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
-    const el = c.species.element;
+    const el = fxEl(c.species.element);
     this.pts = new THREE.Points(g, new THREE.PointsMaterial({ map: dotTex, size: el === 'fire' || el === 'thunder' ? 0.06 : 0.07, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.pts.frustumCulled = false;
     c.root.add(this.pts);
@@ -628,7 +628,7 @@ class ElementFx {
   }
 
   update(dt: number, time: number) {
-    const el = this.c.species.element, tmp = this.tmp;
+    const el = fxEl(this.c.species.element), tmp = this.tmp;
     const r = Math.random;
     const em = this.c.emitterPoints();
     if (el === 'fire') {
@@ -714,3 +714,6 @@ class ElementFx {
 
   dispose() { /* geometries/materials are disposed via the creature root traversal */ }
 }
+
+/** Particle style per element: the newer elements borrow an existing motion with their own colour. */
+function fxEl(e: string): string { return e === 'water' || e === 'wind' ? 'plant' : e === 'rock' ? 'dark' : e; }

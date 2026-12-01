@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
-import { ELEMENT_INFO, Element, SPECIES, Species } from '../creatures/species';
+import { ELEMENT_INFO, Element, RARITY, SPECIES, Species } from '../creatures/species';
 import { blocked } from '../world/collision';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
@@ -17,12 +17,26 @@ export const BASE: Record<string, Base> = {
   voltrhino: { hp: 85, atk: 14, def: 5, rate: 0.75, move: 2.2, range: 1.2, skill: '雷鳴衝' },
   mushkin: { hp: 65, atk: 11, def: 3, rate: 0.95, move: 2.4, range: 3.6, skill: '孢暗吸' },
   dawnwing: { hp: 55, atk: 10, def: 2, rate: 1.1, move: 3.0, range: 4.0, skill: '曦光羽' },
+  bubblefrog: { hp: 62, atk: 10, def: 3, rate: 1.0, move: 2.6, range: 3.4, skill: '泡泡彈' },
+  windweasel: { hp: 52, atk: 11, def: 2, rate: 1.45, move: 3.8, range: 1.0, skill: '疾風連斬' },
+  shardcrab: { hp: 110, atk: 9, def: 9, rate: 0.7, move: 1.6, range: 1.0, skill: '硬殼' },
+  glowmoth: { hp: 50, atk: 7, def: 2, rate: 1.0, move: 2.8, range: 3.8, skill: '螢光粉' },
+  shadecat: { hp: 58, atk: 15, def: 3, rate: 1.35, move: 4.0, range: 1.0, skill: '影襲' },
+  mossdeer: { hp: 80, atk: 9, def: 5, rate: 0.9, move: 3.2, range: 3.0, skill: '森之歌' },
+  stonehound: { hp: 120, atk: 11, def: 10, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
+};
+/** How each species' skill works. */
+const KIND: Record<string, string> = {
+  emberfox: 'burst', mossshell: 'heal', voltrhino: 'chain', mushkin: 'drain', dawnwing: 'teamheal',
+  bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar',
 };
 /** fire → plant → thunder → fire; light and dark hurt each other. */
-const BEATS: Partial<Record<Element, Element[]>> = { fire: ['plant'], plant: ['thunder'], thunder: ['fire'], light: ['dark'], dark: ['light'] };
+const BEATS: Partial<Record<Element, Element[]>> = {
+  fire: ['plant'], plant: ['thunder', 'water'], thunder: ['fire', 'water'], water: ['fire', 'rock'], wind: ['plant'], rock: ['thunder', 'wind'], light: ['dark'], dark: ['light'],
+};
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 export const statsOf = (sp: Species, lv: number) => {
-  const b = BASE[sp.id], k = 1 + (lv - 1) * 0.45;
+  const b = BASE[sp.id], k = (1 + (lv - 1) * 0.45) * RARITY[sp.rarity ?? 0].mult;
   return { max: Math.round(b.hp * k), atk: b.atk * k, def: b.def * k, rate: b.rate, move: b.move, range: b.range, skill: b.skill };
 };
 const xpNeed = (lv: number) => lv * 60;
@@ -52,6 +66,8 @@ interface Unit {
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
   mana: number; cd: number; target?: Unit; alive: boolean; speed: number; lunge: number; hit: number; base: number;
   member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number;
+  /** status timers (seconds) and shield points */
+  slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean;
 }
 
 interface Fx { obj: THREE.Object3D; life: number; max: number; tick: (k: number, o: THREE.Object3D) => void }
@@ -154,7 +170,7 @@ export class Battle {
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
     bar.innerHTML = `<b>${c.name} <small>Lv${c.level}</small></b><div class="hp"><i></i></div><div class="mp"><i></i></div>`;
     this.layer.appendChild(bar);
-    return { c, side, el: c.species.element, hp: hp < 0 ? s.max : hp, ...s, mana: side ? 20 : 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
+    return { c, side, el: c.species.element, hp: hp < 0 ? s.max : hp, ...s, mana: side ? 20 : 0, slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
   }
 
   // ------------------------------------------------------------------ player actions
@@ -165,7 +181,7 @@ export class Battle {
     if (this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (u.hp / u.max > 0.4) return this.toast(`${u.c.name} 還太有精神，先打到血量 40% 以下`, '#ffd27a');
     this.explore.spend('berry', 1);
-    const chance = Math.min(0.95, this.contractBonus + this.tempContract + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
+    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
     this.beam(u);
     if (Math.random() < chance) {
       u.alive = false; u.bar.remove();
@@ -269,17 +285,20 @@ export class Battle {
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
+      u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt;
+      if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
       if (!u.target?.alive) u.target = this.pick(u);
-      const t = u.target;
+      const t = u.stun > 0 ? undefined : u.target;
+      const sk = u.slow > 0 ? 0.7 : 1;
       let speed = 0;
       if (t) {
         const tp = t.c.root.position, gp = g.position, dx = tp.x - gp.x, dz = tp.z - gp.z, d = Math.hypot(dx, dz);
         turnTo(g, Math.atan2(dx, dz), dt * 8);
         const reach = u.range + 0.25 * (u.c.height + t.c.height);
         if (d > reach) {
-          const v = Math.min(d - reach + 0.05, dt * u.move); gp.x += dx / d * v; gp.z += dz / d * v; speed = u.move / 2.2;
+          const v = Math.min(d - reach + 0.05, dt * u.move * sk); gp.x += dx / d * v; gp.z += dz / d * v; speed = u.move / 2.2;
         } else {
-          u.cd -= dt;
+          u.cd -= dt * sk;
           if (u.cd <= 0) { u.cd = 1 / u.rate; this.attack(u, t); }
         }
         // don't stack on top of each other
@@ -336,7 +355,7 @@ export class Battle {
     const skill = u.mana >= 100;
     if (skill) { u.mana = 0; this.cast(u, t); return; }
     u.mana += 25;
-    const dmg = u.atk * (0.9 + Math.random() * 0.2);
+    const dmg = u.atk * (u.weak > 0 ? 0.8 : 1) * (0.9 + Math.random() * 0.2);
     if (u.range > 2) {
       const m = new THREE.Mesh(sparkGeo, glowMat(ELEMENT_INFO[u.el].color, 3)); m.scale.setScalar(2.2);
       m.position.copy(u.c.root.position); this.scene.add(m);
@@ -346,32 +365,59 @@ export class Battle {
 
   private cast(u: Unit, t: Unit) {
     const col = ELEMENT_INFO[u.el].color, allies = this.units.filter(o => o.side === u.side && o.alive);
+    const foes = this.units.filter(o => o.side !== u.side && o.alive), at = (o: Unit) => o.c.root.position;
     this.float(u, u.skill, col, true);
-    if (u.el === 'fire') {
-      this.ring(t.c.root.position, col, 2.2);
-      for (const o of this.units) if (o.side !== u.side && o.alive && o.c.root.position.distanceTo(t.c.root.position) < 2) this.damage(u, o, u.atk * 1.8, true);
-    } else if (u.el === 'plant') {
+    const kind = u.boss ? 'boss' : KIND[u.c.species.id] ?? 'burst';
+    if (kind === 'burst' || kind === 'boss') {
+      this.ring(at(t), col, 2.2);
+      for (const o of foes) if (at(o).distanceTo(at(t)) < 2) this.damage(u, o, u.atk * 1.8, true);
+      if (kind === 'boss') { u.shield += u.max * 0.08; for (const o of foes) o.slow = 2; }
+    } else if (kind === 'heal') {
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
-      this.ring(a.c.root.position, col, 1.2); this.heal(a, u.atk * 2.8);
-    } else if (u.el === 'thunder') {
+      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 2.8);
+    } else if (kind === 'chain') {
       let prev = u, hitN = 0;
-      for (const o of this.units.filter(x => x.side !== u.side && x.alive).sort((x, y) => x.c.root.position.distanceTo(t.c.root.position) - y.c.root.position.distanceTo(t.c.root.position))) {
+      for (const o of foes.sort((x, y) => at(x).distanceTo(at(t)) - at(y).distanceTo(at(t)))) {
         if (hitN++ >= 3) break;
-        this.bolt(prev.c.root.position, o.c.root.position, col); this.damage(u, o, u.atk * 1.4, true); prev = o;
+        this.bolt(at(prev), at(o), col); this.damage(u, o, u.atk * 1.4, true); prev = o;
       }
-    } else if (u.el === 'dark') {
-      this.ring(t.c.root.position, col, 1.4);
+    } else if (kind === 'drain') {
+      this.ring(at(t), col, 1.4);
       const d = this.damage(u, t, u.atk * 2, true); this.heal(u, d * 0.5);
-    } else {
-      this.ring(u.c.root.position, col, 3);
+    } else if (kind === 'teamheal') {
+      this.ring(at(u), col, 3);
       for (const a of allies) this.heal(a, u.atk * 1.2);
       this.damage(u, t, u.atk, true);
+    } else if (kind === 'slow') {
+      this.ring(at(t), col, 1.4); this.damage(u, t, u.atk * 1.5, true); t.slow = 3; this.float(t, '減速', col);
+    } else if (kind === 'multi') {
+      u.lunge = 1; for (let i = 0; i < 3; i++) setTimeout(() => { if (t.alive && this.active) this.damage(u, t, u.atk * 0.7, i === 2); }, i * 140);
+    } else if (kind === 'shell') {
+      this.ring(at(u), col, 1.6); u.shield = u.max * 0.25;
+      for (const o of foes) if (at(o).distanceTo(at(u)) < 3) o.target = u;
+      this.float(u, '護盾', '#bfe6ff');
+    } else if (kind === 'dust') {
+      this.ring(at(t), col, 2.4); const night = this.isNight?.() ? 1.5 : 1;
+      for (const o of foes) if (at(o).distanceTo(at(t)) < 2.4) { o.weak = 4 * night; this.damage(u, o, u.atk * 0.8, true); }
+    } else if (kind === 'blink') {
+      const v = foes.sort((x, y) => x.hp / x.max - y.hp / y.max)[0], p = at(v), back = new THREE.Vector3(Math.sin(v.c.root.rotation.y), 0, Math.cos(v.c.root.rotation.y));
+      this.sparks(at(u), col, 0.4); u.c.root.position.set(p.x - back.x * 0.8, p.y, p.z - back.z * 0.8); u.target = v;
+      this.damage(u, v, u.atk * 3.5, true);
+    } else if (kind === 'song') {
+      this.ring(at(u), col, 3); for (const a of allies) a.regen = 5; this.float(u, '全隊回復', '#7cff8a');
+    } else if (kind === 'roar') {
+      this.ring(at(u), col, 2.6); u.guard = 4;
+      for (const o of foes) if (at(o).distanceTo(at(u)) < 2.6) { o.stun = 1; this.float(o, '暈眩', col); }
     }
   }
+  /** Set by the world: night makes some skills stronger. */
+  isNight?: () => boolean;
 
   private damage(u: Unit, t: Unit, raw: number, skill = false) {
     const crit = Math.random() < 0.12;
-    const m = mult(u.el, t.el), dmg = Math.max(1, Math.round(raw * (crit ? 1.6 : 1) * m - t.def * 0.6));
+    const m = mult(u.el, t.el);
+    let dmg = Math.max(1, Math.round(raw * (crit ? 1.6 : 1) * m - t.def * (t.guard > 0 ? 0.9 : 0.6)));
+    if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
     t.hp -= dmg; t.hit = 1; t.mana = Math.min(100, t.mana + 8);
     t.c.flash(crit ? 1.4 : 1);
     // knockback, kept inside the ring

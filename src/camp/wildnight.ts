@@ -116,7 +116,8 @@ export class WildNight {
   private summon() {
     const p = this.player.p, a = Math.random() * Math.PI * 2, d = 9;
     const [, hi] = zoneAt(p.x, p.z).lv, lv = Math.min(6, hi + Math.floor(this.count / 2));
-    const sp = Math.random() < 0.45 ? SPECIES.find(s => s.element === 'dark') ?? SPECIES[0] : SPECIES[Math.floor(Math.random() * SPECIES.length)];
+    const pool = SPECIES.filter(s => (s.rarity ?? 0) < 2 || s.id === 'shadecat');
+    const r = Math.random(), sp = r < 0.3 ? SPECIES.find(s => s.id === 'shadecat')! : r < 0.5 ? SPECIES.find(s => s.id === 'mushkin')! : pool[Math.floor(Math.random() * pool.length)];
     const w = this.wild.spawn(sp, lv, p.x + Math.cos(a) * d, p.z + Math.sin(a) * d);
     w.shadow = true; (w.c as { name: string }).name = '影·' + w.c.name;
     const ring = new THREE.Mesh(this.ringGeo, this.ringMat); this.scene.add(ring); this.rings.set(w, ring);

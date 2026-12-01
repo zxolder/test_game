@@ -1,3 +1,4 @@
+import { Bag, DISH, Dish } from './bag';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { Stage } from '../core/stage';
@@ -60,6 +61,7 @@ export class Camp {
   day: number; hour: number;
   over = false;
   private plots: Plot[] = [];
+  bag!: Bag;
   private style = STYLES[0];
   private nightStarted = false;
   private clock = document.createElement('div');
@@ -96,6 +98,8 @@ export class Camp {
     this.defense = new Defense(stage.scene, terrain, battle, explore, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), stolen: () => { this.stats.stolen++; },
     });
+    this.defense.onBoss = () => this.clearChapter();
+    this.bag = new Bag(explore, battle, (t, c) => this.toast(t, c));
     this.night = new WildNight(stage.scene, wild, explore, battle, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s),
       fadeTo: fn => { this.fade.classList.add('on'); setTimeout(() => { fn(); this.fade.classList.remove('on'); }, 600); },
@@ -174,7 +178,14 @@ export class Camp {
     this.defense.start();
     this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
   }
-  private makePlan() { this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.lv.wall ?? 0); }
+  private makePlan() { this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.lv.wall ?? 0, this.bossReady() && !this.chapterClear); }
+  /** Set by the world: true once every ruin on the island is lit. */
+  bossReady: () => boolean = () => false;
+  chapterClear = (() => { try { return localStorage.getItem('bf.ch1') === '1'; } catch { return false; } })();
+  private clearChapter() {
+    this.chapterClear = true; try { localStorage.setItem('bf.ch1', '1'); } catch { /* ignore */ }
+    this.banner('第 1 章 完', '森冠巨龜倒下了，碎空之眼的光柱接上了天空。始源島恢復了平靜……（晶石 +12）', true);
+  }
 
   private sleep() {
     if (this.over) return;
@@ -226,18 +237,19 @@ export class Camp {
   // ------------------------------------------------------------------ building menus (F)
   private menuEl = document.createElement('div');
   private menuId = '';
+  private menuMsg = '';
   private opts: { label: string; cost?: Cost; ok?: boolean; run: () => string | void }[] = [];
   private openMenu(id: string) {
-    this.menuId = id; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
+    this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
   }
   private outMax() { const d = this.lv.den ?? 0; return 3 + (d >= 1 ? 1 : 0) + (d >= 3 ? 1 : 0); }
   private renderMenu() {
     const party = this.battle.party, id = this.menuId;
-    if (id === 'campfire') this.opts = [
-      { label: '漿果燉湯：全隊回復 50% 體力', cost: { berry: 3 }, run: () => { this.battle.healAll(0.5); return '熱湯下肚，全隊回復了'; } },
-      { label: '烤肉串：今天戰鬥攻擊 +20%', cost: { berry: 2, wood: 1 }, ok: this.battle.atkBuff === 1, run: () => { this.battle.atkBuff = 1.2; return '吃飽了，今天攻擊 +20%'; } },
-      { label: '晶光茶：今天締約成功率 +10%', cost: { berry: 2, crystal: 1 }, ok: this.battle.tempContract === 0, run: () => { this.battle.tempContract = 0.1; return '心神清明，今天締約成功率 +10%'; } },
-    ];
+    if (id === 'campfire') this.opts = (['soup', 'skewer', 'tea'] as Dish[]).map(d => ({
+      label: `${DISH[d].icon} ${DISH[d].name}：${DISH[d].effect}（背包裡 ${this.bag.items[d]} 份）`,
+      cost: d === 'soup' ? { berry: 3 } : d === 'skewer' ? { berry: 2, wood: 1 } : { berry: 2, crystal: 1 },
+      run: () => { this.bag.add(d); return `${DISH[d].icon} 做好了${DISH[d].name}，放進背包（按 I 查看、使用）`; },
+    }));
     else if (id === 'forge') this.opts = party.map(m => {
       const c = m.charm ?? 0, cost: Cost = { stone: 6 + c * 4, crystal: 2 + c * 2 };
       return { label: `${m.c.name} 的護符 ${'◆'.repeat(c)}${'◇'.repeat(3 - c)}（生命、攻擊 +10%）`, cost, ok: c < 3, run: () => { m.charm = c + 1; this.battle.save(); this.battle.renderParty(); return `${m.c.name} 戴上了第 ${c + 1} 枚護符`; } };
@@ -249,18 +261,21 @@ export class Camp {
         run: () => { m.stay = !m.stay; this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
       }));
     }
-    const head = id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻` : '';
+    const head = id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻` : '';
+    const inv = this.explore.inv, have = (['wood', 'stone', 'berry', 'crystal'] as Res[]).map(r => `${RES_INFO[r].name} ${inv[r]}`).join('　');
     this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}` + this.opts.map((o, i) =>
-      `<div class="opt ${o.ok === false ? 'off' : ''}"><kbd>${i + 1}</kbd>${o.label}${o.cost ? `<small>${this.costText(o.cost)}</small>` : ''}</div>`).join('') + '<p><kbd>F</kbd> 關閉</p>';
+      `<div class="opt ${o.ok === false ? 'off' : ''}"><kbd>${i + 1}</kbd>${o.label}${o.cost ? `<small>${this.costText(o.cost)}</small>` : ''}</div>`).join('') +
+      `<p class="have">持有：${have}</p>${this.menuMsg ? `<p class="done">${this.menuMsg}</p>` : ''}<p><kbd>F</kbd> 關閉</p>`;
   }
   private pick(i: number) {
     const o = this.opts[i]; if (!o || o.ok === false) return;
     if (o.cost) {
-      for (const r of Object.keys(o.cost) as Res[]) if (this.explore.inv[r] < o.cost[r]!) return this.toast(`${RES_INFO[r].name} 不夠`, '#ff8a7a');
+      for (const r of Object.keys(o.cost) as Res[]) if (this.explore.inv[r] < o.cost[r]!) { this.menuMsg = `✗ ${RES_INFO[r].name} 不夠（需要 ${o.cost[r]}，只有 ${this.explore.inv[r]}）`; this.renderMenu(); return; }
       for (const r of Object.keys(o.cost) as Res[]) this.explore.spend(r, o.cost[r]!);
     }
-    const msg = o.run(); if (msg) this.toast(msg, '#ffe7a0');
+    const msg = o.run(); if (msg) this.menuMsg = '✓ ' + msg;
     this.renderMenu();
+    this.menuEl.classList.remove('flash'); void this.menuEl.offsetWidth; this.menuEl.classList.add('flash');
   }
 
   // ------------------------------------------------------------------ per frame
@@ -316,6 +331,7 @@ export class Camp {
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
       this.prompt.innerHTML = lines.join('<br>');
     } else this.prompt.style.display = 'none';
+    if (this.menuEl.isConnected || this.bag.open) this.prompt.style.display = 'none';
 
     const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10;
     const left = this.raiders().length + (this.defense.active ? this.defense.left : 0);
@@ -327,12 +343,12 @@ export class Camp {
     this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : '☀'}<span>${goal}</span>`;
   }
 
-  private banner(title: string, sub: string) {
-    const b = document.createElement('div'); b.className = 'banner big show'; b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
-    document.body.appendChild(b); setTimeout(() => b.remove(), 3200);
+  private banner(title: string, sub: string, long = false) {
+    const b = document.createElement('div'); b.className = 'banner big show' + (long ? ' long' : ''); b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
+    document.body.appendChild(b); setTimeout(() => b.remove(), long ? 8200 : 3200);
   }
   private toast(text: string, color: string) {
     const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
-    t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 1800);
+    t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
   }
 }

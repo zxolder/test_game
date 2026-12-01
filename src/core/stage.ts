@@ -66,12 +66,19 @@ const TILT_FRAG = /* glsl */ `
   }`;
 
 const GRADE_FRAG = /* glsl */ `
-  uniform sampler2D tDiffuse; varying vec2 vUv;
+  uniform sampler2D tDiffuse; uniform float uNight, uDusk; varying vec2 vUv;
   void main(){
     vec3 c = texture2D(tDiffuse, vUv).rgb;
-    float l = dot(c, vec3(.2126,.7152,.0722)); c = mix(vec3(l), c, 1.18);
-    c *= vec3(1.04, 1., .94);
-    c *= mix(.62, 1., smoothstep(.95, .3, length((vUv - .5) * vec2(1.2, 1.))));
+    float l = dot(c, vec3(.2126,.7152,.0722));
+    c = mix(vec3(l), c, 1.18 - uNight * .35);
+    // split toning: cool teal shadows / warm highlights by day, rose shadows and gold light at dusk,
+    // and a moonlit blue at night with the blacks lifted so shapes never sink into pure black
+    float sh = 1. - smoothstep(.0, .45, l), hl = smoothstep(.35, 1., l);
+    vec3 shT = mix(mix(vec3(.94, 1., 1.06), vec3(1.06, .94, 1.04), uDusk), vec3(.82, .92, 1.25), uNight);
+    vec3 hlT = mix(mix(vec3(1.05, 1.01, .93), vec3(1.12, .98, .82), uDusk), vec3(1.05, .98, .9), uNight);
+    c *= mix(vec3(1.), shT, sh) * mix(vec3(1.), hlT, hl);
+    c += vec3(.008, .014, .03) * uNight * (1. - l);
+    c *= mix(.6 - uNight * .08, 1., smoothstep(.95, .3, length((vUv - .5) * vec2(1.2, 1.))));
     gl_FragColor = vec4(c, 1.);
   }`;
 
@@ -134,7 +141,8 @@ export function createStage(container: HTMLElement): Stage {
     vertexShader: QUAD_VERT, fragmentShader: TILT_FRAG,
   });
   composer.addPass(tilt);
-  composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: QUAD_VERT, fragmentShader: GRADE_FRAG }));
+  const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uDusk: { value: 0 } }, vertexShader: QUAD_VERT, fragmentShader: GRADE_FRAG });
+  composer.addPass(grade);
   composer.addPass(new OutputPass());
 
   addEventListener('resize', () => {
@@ -171,6 +179,7 @@ export function createStage(container: HTMLElement): Stage {
       hemi.groundColor.copy(GND_DAY).lerp(GND_GOLD, gold * 0.6).lerp(GND_NIGHT, dark);
       hemi.intensity = 1.1 * (0.25 + 0.75 * day) * (1 - dark * 0.8) * (1 - gold * 0.25);
       skyU.uNight.value = dark; skyU.uDusk.value = gold;
+      grade.uniforms.uNight.value = dark; grade.uniforms.uDusk.value = gold;
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(FOG_DAY).lerp(FOG_GOLD, gold).lerp(FOG_NIGHT, dark);
       fog.density = 0.011 + dark * 0.006 + gloom * 0.03;

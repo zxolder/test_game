@@ -170,6 +170,8 @@ export class Explore {
     return this.revealed.has(cy * 512 + cx);
   }
 
+  /** Map markers supplied by the world (the ruins). */
+  markers: () => { x: number; z: number; lit: boolean }[] = () => [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -192,6 +194,14 @@ export class Explore {
       const q = w.c.root.position; if (!this.seen(q.x, q.z)) continue;
       const [x, z] = at(q.x, q.z); c.fillStyle = ELEMENT_INFO[w.c.species.element].color;
       c.beginPath(); c.arc(x, z, 3.2, 0, 7); c.fill(); c.strokeStyle = '#000a'; c.lineWidth = 1; c.stroke();
+    }
+    // ruin beacons: shown even before you find them; pinned to the rim when far away
+    for (const m of this.markers()) {
+      let [x, z] = at(m.x, m.z); const d = Math.hypot(x, z), R = W / 2 - 9;
+      if (d > R) { x *= R / d; z *= R / d; }
+      c.save(); c.translate(x, z); c.rotate(-yaw + Math.PI / 4);
+      c.fillStyle = m.lit ? '#ffd27a' : '#b89cff'; c.strokeStyle = '#000c'; c.lineWidth = 1.5;
+      c.fillRect(-4, -4, 8, 8); c.strokeRect(-4, -4, 8, 8); c.restore();
     }
     c.restore();
     // player, always centred and pointing up (the map turns with the camera)

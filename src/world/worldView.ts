@@ -21,7 +21,7 @@ const dotTex = (() => {
 /** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
-  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 跳躍 · Z 挑戰 · F 互動 · B 建造 · G 派駐 · N 開始守夜 · R 睡覺 · T 火把 · H 歸巢羽 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 跳躍 · Z 挑戰 · F 互動 · B 建造 · G 派駐 · N 開始守夜 · R 睡覺 · I 背包 · T 火把 · H 歸巢羽 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
 
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
   const terrain = new Terrain(scene);
@@ -32,6 +32,9 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const battle = new Battle(scene, wild, explore, player); battle.cam = camera;
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
+  explore.markers = () => ruins.sites;
+  camp.bossReady = () => ruins.count >= ruins.sites.length;
+  battle.isNight = () => camp.hour >= 19 || camp.hour < 6;
   const stam = Object.assign(document.createElement('div'), { className: 'stamina' }); stam.innerHTML = '<i></i>'; document.body.appendChild(stam);
   terrain.update(player.p.x, player.p.z);
 

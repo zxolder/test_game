@@ -25,7 +25,7 @@ const START_R = 34, CHOKE_R = 11, HIGH_R = 12.5, FENCE_R = 14.5, FIRE_R = 2.2, H
 
 interface Slot { id: string; route: Route; kind: 'choke' | 'high'; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh }
 interface Fence { route: Route; x: number; z: number; hp: number; g?: THREE.Group }
-interface Foe { c: Creature; route: Route; d: number; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean }
+interface Foe { c: Creature; route: Route; d: number; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean }
 interface Shot { m: THREE.Mesh; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 
 const pt = (r: Route, d: number, off = 0) => {
@@ -44,7 +44,9 @@ export class Defense {
   wave = -1;
   active = false;
   private waveT = 0;
-  private queue: { route: Route; lv: number; t: number }[] = [];
+  private queue: { route: Route; lv: number; t: number; boss?: boolean }[] = [];
+  /** Called when the chapter boss falls. */
+  onBoss?: () => void;
   private shots: Shot[] = [];
   private layer = document.createElement('div');
   private prompt = document.createElement('div');
@@ -137,7 +139,7 @@ export class Defense {
 
   // ------------------------------------------------------------------ night
   /** Pick tonight's routes so the player can prepare. */
-  planNight(day: number, wallLv: number) {
+  planNight(day: number, wallLv: number, bossNight = false) {
     // more waves as the days pass; from the second wave on, two routes can come at once
     const rng = new Rng(day * 131 + 7), waves = Math.min(5, 3 + Math.floor(day / 2));
     this.plan = []; this.fenceHp = wallLv >= 3 ? 225 : 150;
@@ -147,7 +149,8 @@ export class Defense {
       const n = Math.max(1, 2 + Math.floor(day / 2) + (i === waves - 1 ? 1 : 0) - (wallLv >= 2 ? 1 : 0));
       this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(7, 1 + Math.floor(day / 2) + (i >= 2 ? 1 : 0)), boss: i === waves - 1 });
     }
-    return `${waves} 波（${[...new Set(this.plan.flatMap(w => w.routes.map(r => r.name)))].join('、')}）`;
+    if (bossNight) { const last = this.plan[this.plan.length - 1]; last.routes = [...ROUTES]; last.n += 2; (last as { chief?: boolean }).chief = true; }
+    return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}${waves} 波（${[...new Set(this.plan.flatMap(w => w.routes.map(r => r.name)))].join('、')}）`;
   }
   start() { this.active = true; this.wave = -1; this.waveT = 2; }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
@@ -159,14 +162,15 @@ export class Defense {
     this.foes = []; this.queue = []; this.active = false; this.wave = -1;
   }
 
-  private spawn(route: Route, lv: number) {
-    const sp = SPECIES[Math.floor(Math.random() * SPECIES.length)];
-    const c = new Creature(sp, { level: lv, seed: Math.floor(Math.random() * 1e6) });
+  private spawn(route: Route, lv: number, boss = false) {
+    const pool = SPECIES.filter(s => (s.rarity ?? 0) < 2), sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
+    const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6) });
+    if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
     const q = pt(route, START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
-    const s = statsOf(sp, lv), bar = document.createElement('div');
-    bar.className = 'ubar foe'; bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
+    const s0 = statsOf(sp, lv), s = boss ? { ...s0, max: s0.max * 4, atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
+    bar.className = 'ubar foe' + (boss ? ' boss' : ''); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
     this.layer.appendChild(bar);
-    this.foes.push({ c, route, d: START_R, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true });
+    this.foes.push({ c, route, d: START_R, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true, boss });
   }
   private removeFoe(f: Foe) { f.alive = false; f.bar.remove(); f.c.dispose(); }
 
@@ -178,6 +182,7 @@ export class Defense {
     this.float(f.c.root.position, f.c.height, `${dmg}${m > 1 ? '!' : ''}`, m > 1 ? '#ffd23a' : '#fff');
     if (f.hp <= 0) {
       this.removeFoe(f);
+      if (f.boss) { this.explore.give('crystal', 12); this.onBoss?.(); }
       const loot: Res = Math.random() < 0.3 ? 'crystal' : Math.random() < 0.5 ? 'wood' : 'stone';
       this.explore.give(loot, 1);
       this.float(f.c.root.position, f.c.height + 0.4, `${from} 擊退`, '#9ff0a0');
@@ -248,13 +253,15 @@ export class Defense {
     // waves
     if (this.queue.length) {
       this.queue[0].t -= dt;
-      if (this.queue[0].t <= 0) { const q = this.queue.shift()!; this.spawn(q.route, q.lv); }
+      if (this.queue[0].t <= 0) { const q = this.queue.shift()!; this.spawn(q.route, q.lv, q.boss); }
     } else if (!this.foes.some(f => f.alive) && this.wave < this.plan.length - 1) {
       this.waveT -= dt;
       if (this.waveT <= 0) {
         const w = this.plan[++this.wave];
+        const chief = (w as { chief?: boolean }).chief;
         for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.lv + (w.boss && i === 0 ? 2 : 0), t: i ? 1.4 : 0 });
-        this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${w.boss ? ' · 頭目' : ''}`, `${w.n} 隻從${w.routes.map(r => r.name).join('和')}爬上來了`);
+        if (chief) this.queue.push({ route: w.routes[0], lv: 8, t: 3, boss: true });
+        this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，它的根壁會擋住整條路！' : `${w.n} 隻從${w.routes.map(r => r.name).join('和')}爬上來了`);
         this.waveT = 10;
       }
     }

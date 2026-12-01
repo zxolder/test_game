@@ -3,11 +3,11 @@ import { Rng } from '../core/rng';
 import { Stage, U } from '../core/stage';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
-import { ELEMENT_INFO, LEVELS, SPECIES } from '../creatures/species';
+import { ELEMENT_INFO, LEVELS, RARITY, SPECIES } from '../creatures/species';
 import { Terrain } from '../world/terrain';
 
 type Mode = 'single' | 'species' | 'levels' | 'variants';
-const MODES: [Mode, string][] = [['single', '單隻'], ['species', '三物種並排'], ['levels', 'Lv1–4 成長'], ['variants', '同物種 6 隻']];
+const MODES: [Mode, string][] = [['single', '單隻'], ['species', '全物種並排'], ['levels', 'Lv1–4 成長'], ['variants', '同物種 6 隻']];
 
 /** 圖鑑: look at generated creatures up close, compare silhouettes, levels and individual variation. */
 export function startBestiary(stage: Stage, hud: HTMLElement) {
@@ -95,7 +95,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
     const info = document.createElement('div'); info.className = 'info';
     const el = ELEMENT_INFO[sp.element];
     info.innerHTML = `<div class="name">${sp.name} <span class="arrow">→</span> ${sp.evoName}</div>
-      <div class="el" style="--el:${el.color}">${el.name}屬性</div><p>${sp.blurb}</p>
+      <div class="el" style="--el:${el.color}">${el.name}屬性</div> <div class="el" style="--el:${RARITY[sp.rarity ?? 0].color}">${RARITY[sp.rarity ?? 0].name}</div><p class="note">出沒：${sp.habitat ?? '—'}</p><p>${sp.blurb}</p>
       <p class="note">Lv1、Lv2 是幼體，Lv3 進化換外型，Lv4 加光環。每隻個體的體型、毛色、花紋、耳朵與尾巴長度都略有不同。</p>`;
     panel.appendChild(info);
   }

@@ -52,8 +52,8 @@ canvas { display: block; }
 .banner.show { animation: banner 3s ease forwards; }
 @keyframes banner { 0% { opacity: 0; } 15%, 75% { opacity: 1; } 100% { opacity: 0; } }
 .toast { position: fixed; top: 42%; left: 50%; transform: translateX(-50%); font-weight: 700; font-size: 18px; pointer-events: none;
-  text-shadow: 0 2px 6px #000; animation: toast 1.2s ease forwards; }
-@keyframes toast { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -40px; } }
+  text-shadow: 0 2px 6px #000; animation: toast 2.4s ease forwards; z-index: 40; }
+@keyframes toast { 0% { opacity: 0; margin-top: 10px; } 10%, 70% { opacity: 1; margin-top: 0; } 100% { opacity: 0; margin-top: -40px; } }
 @media (max-width: 640px) { .explore { width: 120px; } .explore .mini { width: 120px; height: 120px; } .explore .inv { grid-template-columns: 1fr; } }
 /* battle */
 .party { position: fixed; left: 12px; bottom: 84px; width: 190px; background: var(--panel); border-radius: 8px; padding: 6px 10px; font-size: 13px; pointer-events: none; }
@@ -101,7 +101,7 @@ canvas { display: block; }
 .stamina i { display: block; height: 100%; background: #ffd27a; }
 .stamina.winded i { background: #ff7a5a; }
 
-.menu { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 10px; padding: 14px 18px; min-width: 340px; max-width: 92vw; font-size: 14px; z-index: 20; }
+.menu { position: fixed; right: 18px; top: 50%; transform: translateY(-38%); background: var(--panel); border-radius: 10px; padding: 14px 18px; min-width: 340px; max-width: 92vw; font-size: 14px; z-index: 20; }
 .menu h3 { margin: 0 0 8px; font-size: 16px; color: #ffe7a0; }
 .menu p { margin: 6px 0; color: var(--muted); font-size: 12px; }
 .menu .opt { padding: 6px 4px; border-top: 1px solid rgba(255,255,255,.08); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
@@ -109,3 +109,26 @@ canvas { display: block; }
 .menu .opt.off { opacity: .4; }
 .menu kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 6px; }
 .menu .short { color: #ff8a7a; }
+
+.menu .have { color: #d8cdb8; border-top: 1px solid rgba(255,255,255,.08); padding-top: 6px; }
+.menu .done { color: #9ff0a0; font-size: 14px; font-weight: 700; }
+.menu.flash { animation: menuflash .5s ease; }
+@keyframes menuflash { 0% { box-shadow: 0 0 0 3px #ffe7a0; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.bag { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 10px; padding: 14px 18px; width: 380px; max-width: 92vw; font-size: 14px; z-index: 25; }
+.bag h3 { margin: 0 0 6px; font-size: 16px; color: #ffe7a0; }
+.bag .sec { margin: 10px 0 4px; color: var(--muted); font-size: 12px; }
+.bag .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.bag .cell { background: rgba(255,255,255,.06); border-radius: 6px; padding: 6px 8px; display: flex; align-items: center; gap: 6px; }
+.bag .cell i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.bag .cell b { margin-left: auto; }
+.bag .opt { padding: 6px 4px; border-top: 1px solid rgba(255,255,255,.08); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.bag .opt small { width: 100%; padding-left: 30px; color: var(--muted); }
+.bag .opt.off { opacity: .4; }
+.bag p { margin: 6px 0; color: var(--muted); font-size: 12px; }
+.bag kbd, .bag-btn kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 6px; }
+.bag-btn { position: fixed; left: 236px; bottom: 76px; background: var(--panel); color: #f4ead8; border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; z-index: 6; }
+.bag-btn.pop { animation: bagpop .6s ease; }
+@keyframes bagpop { 0% { transform: scale(1); } 30% { transform: scale(1.25); background: #6a5a2a; } 100% { transform: scale(1); } }
+.ubar.foe.boss b { color: #ffc04a; }
+.ubar.foe.boss .hp { width: 140px; height: 7px; }
+.banner.long { animation-duration: 8s; }
