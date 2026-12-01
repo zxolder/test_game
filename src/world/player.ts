@@ -48,7 +48,7 @@ function drawFrame(f: number) {
   rect(12, 7, 11, 1, C.h); rect(22, 9, 2, 7, C.h); set(23, 16, C.h); rect(12, 10, 2, 9, C.h); set(12, 19, C.hD);
   // eyes
   rect(19, 13, 3, 1, C.lash); rect(19, 14, 2, 3, C.eye); set(19, 14, '#ffffff'); set(20, 16, C.eyeL); set(21, 14, C.lash);
-  rect(15, 13, 2, 1, C.lash); rect(15, 14, 1, 3, C.eye); set(15, 14, '#ffffff');
+  rect(15, 13, 2, 1, C.lash); rect(15, 14, 2, 3, C.eye); set(15, 14, '#ffffff'); set(16, 16, C.eyeL);
   set(21, 18, '#ff9a90'); set(16, 18, '#ffb0a0'); set(19, 18, '#a03a34');
   // sword (glowing) from the hand to upper right
   const fl = ['#fff0a0', '#ffc040', '#ff7020', '#e03010'];
@@ -93,8 +93,15 @@ export class Player {
 
   constructor(scene: THREE.Scene) {
     const mat = new THREE.MeshLambertMaterial({ map: this.sheet.map, emissiveMap: this.sheet.emi, emissive: 0xffffff, emissiveIntensity: 1.7, alphaTest: .5, side: THREE.DoubleSide });
+    // Light the flat sprite like the ground around it: its normals point straight up (same as the
+    // terrain), and the back face is not flipped dark when the camera swings behind it.
+    mat.onBeforeCompile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+    };
     const geo = new THREE.PlaneGeometry(SW * PX, SH * PX); geo.translate(0, SH * PX / 2 - 2 * PX, 0);
-    this.sprite = new THREE.Mesh(geo, mat); this.sprite.castShadow = true; scene.add(this.sprite);
+    const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+    this.sprite = new THREE.Mesh(geo, mat); this.sprite.castShadow = true; this.sprite.receiveShadow = true; scene.add(this.sprite);
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!;
     const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, .6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));

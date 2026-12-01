@@ -58,7 +58,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
     const width = Math.max(2.4, (shown.length - 1) * gap + 1.8);
     shown.forEach((s, i) => {
       s.c.root.position.set(CENTER.x + (i - (shown.length - 1) / 2) * gap, 0.16, CENTER.z);
-      s.c.root.rotation.y = 1.15;
+      s.c.root.rotation.y = s.c.species.form.plan === 'quad' ? 1.15 : 0.35;
     });
     buildDais(width);
     orbit.dist = state.mode === 'single' ? 2.6 + LEVELS[lv - 1].scale * 1.2 : 1.8 + width * 0.85;

@@ -60,6 +60,9 @@ export class Creature {
   private head = new THREE.Group();
   private eyes = new THREE.Group();
   private legs: THREE.Group[] = [];
+  private arms: THREE.Group[] = [];
+  private wings: THREE.Group[] = [];
+  private plan: Form['plan'] = 'quad';
   private tails: THREE.Group[][] = [];
   private ears: THREE.Group[] = [];
   private emitters: Emitter[] = [];
@@ -89,8 +92,10 @@ export class Creature {
     this.name = lv.evolved ? sp.evoName : sp.name;
 
     this.root.add(this.body);
-    const legLen = f.legs.len, hipY = legLen + 0.02;
-    this.bodyBaseY = hipY + f.body.ry * 0.35;
+    this.plan = f.plan;
+    const upright = f.plan !== 'quad';
+    const legLen = f.legs.len, hipY = legLen + 0.02 + f.hover;
+    this.bodyBaseY = hipY + f.body.ry * (upright ? 0.85 : 0.35);
     this.body.position.y = this.bodyBaseY;
 
     this.buildBody(f, pal, patternSeed);
@@ -98,9 +103,13 @@ export class Creature {
     this.buildHead(f, pal);
     this.buildTail(f, pal);
     this.buildBack(f, pal, patternSeed);
+    if (upright) this.buildUpright(f, pal);
 
-    this.root.scale.setScalar(lv.scale * sizeVar);
-    this.height = (this.bodyBaseY + f.body.ry + Math.max(f.back.size * (f.back.type === 'shell' ? 1 : 1.2), f.head.ry + f.ears.size + f.head.neckY) + (f.back.tree ? 0.55 : 0)) * lv.scale * sizeVar;
+    const plan = upright ? 1.45 : 1;
+    this.root.scale.setScalar(lv.scale * sizeVar * plan);
+    this.height = upright
+      ? (this.bodyBaseY + f.head.neckY + f.head.ry * 1.3 + f.cap.size * 0.6 + f.ears.size * 0.8) * lv.scale * sizeVar * plan
+      : (this.bodyBaseY + f.body.ry + Math.max(f.back.size * (f.back.type === 'shell' ? 1 : 1.2), f.head.ry + f.ears.size + f.head.neckY) + (f.back.tree ? 0.55 : 0)) * lv.scale * sizeVar;
     this.fx = new ElementFx(this, pal, lv.aura, !!o.light);
   }
 
@@ -109,6 +118,7 @@ export class Creature {
     const b = f.body, vb = new VoxelBuilder(this.rng);
     const glowMarks = f.glowMarks;
     blob(vb, 0, 0, 0, b.rx, b.ry, b.rz, b.square, (nx, ny, nz, x, y, z) => {
+      if (f.plan !== 'quad') return nz > 0.35 && ny < 0.5 ? (f.plan === 'flyer' ? pal.belly : pal.soft) : (ny < -0.6 ? shade(pal.base, 0.85) : pal.base);
       if (ny < -0.45 || (nz > 0.55 && ny < 0.15 && f.mane.fur)) return pal.belly;
       const ix = vi(x), iy = vi(y), iz = vi(z);
       if (f.pattern === 'bolts' && ny > -0.35 && ny < 0.75 && Math.abs(nx) > 0.45) {
@@ -136,23 +146,25 @@ export class Creature {
   private buildLegs(f: Form, pal: Palette, hipY: number) {
     const L = f.legs, b = f.body;
     const xs = b.rx * 0.62 + L.splay;
-    const spots: [number, number][] = [[xs, L.front], [-xs, L.front], [xs, L.back], [-xs, L.back]];
+    const upright = f.plan !== 'quad';
+    const spots: [number, number][] = upright ? [[b.rx * 0.5, 0], [-b.rx * 0.5, 0]] : [[xs, L.front], [-xs, L.front], [xs, L.back], [-xs, L.back]];
     for (const [x, z] of spots) {
       const pivot = new THREE.Group();
-      pivot.position.set(x, hipY, z * (b.rz / 0.27) * 0.95);
+      pivot.position.set(x, hipY, upright ? 0 : z * (b.rz / 0.27) * 0.95);
       const vb = new VoxelBuilder(this.rng);
       const t = L.thick;
       for (let y = -S / 2; y > -L.len - 0.001; y -= S) {
         const k = -y / L.len; // 0 at hip, 1 at foot
         const w = t * (1.15 - k * 0.3);
-        const sock = f.pattern === 'socks' && k > 0.55;
+        const sock = (f.pattern === 'socks' && k > 0.55) || (f.plan === 'biped' && k > 0.45);
+        const col = f.plan === 'flyer' ? pal.hard : sock ? pal.dark : (k < 0.25 ? pal.base : shade(pal.base, 0.94));
         for (let ix = -w / 2 + S / 2; ix < w / 2; ix += S) for (let iz = -w / 2 + S / 2; iz < w / 2; iz += S)
-          vb.add(ix, y, iz, S, sock ? pal.dark : (k < 0.25 ? pal.base : shade(pal.base, 0.94)));
+          vb.add(ix, y, iz, S, col);
       }
       const fy = -L.len + S / 2;
-      if (L.feet === 'paw') for (let ix = -t / 2; ix < t / 2; ix += S) vb.add(ix + S / 2, fy, t / 2 + S / 2, S, pal.dark);
+      if (L.feet === 'paw') for (let ix = -t / 2; ix < t / 2; ix += S) vb.add(ix + S / 2, fy, t / 2 + S / 2, S, f.plan === 'flyer' ? pal.hard : pal.dark);
       if (L.feet === 'hoof') for (let ix = -t / 2 - S / 2; ix < t / 2 + S / 2; ix += S) for (let iz = -t / 2; iz < t / 2 + S; iz += S) vb.add(ix + S / 2, fy, iz, S, pal.dark);
-      if (L.feet === 'stump') blob(vb, 0, fy + S, 0, t * 0.75, S * 1.5, t * 0.75, 2, () => shade(pal.base, 0.85));
+      if (L.feet === 'stump') blob(vb, 0, fy + S, upright ? S * 0.6 : 0, t * 0.75, S * 1.5, t * (upright ? 0.95 : 0.75), 2, () => upright ? pal.dark : shade(pal.base, 0.85));
       vb.build(pivot);
       this.root.add(pivot);
       this.legs.push(pivot);
@@ -166,6 +178,11 @@ export class Creature {
     const vb = new VoxelBuilder(this.rng);
     const hy = h.ry * 0.2, hz = h.rz * 0.3;
     blob(vb, 0, hy, hz, h.rx, h.ry, h.rz, h.square, (nx, ny, nz) => {
+      if (f.plan !== 'quad') {
+        // chibi face: skin in front, hair everywhere else, a fringe across the forehead
+        if (nz > 0.25 && ny < 0.32 && Math.abs(nx) < 0.82) return pal.belly;
+        return ny > 0.6 && f.glowMarks && Math.abs(nx) < 0.15 ? [pal.glow, 1.8] : pal.base;
+      }
       if (ny < -0.45 && f.mane.fur) return pal.belly;
       if (f.glowMarks && ny > 0.7 && Math.abs(nx) < 0.2 && nz > 0.1) return [pal.glow, 2.2];
       return pal.base;
@@ -232,7 +249,7 @@ export class Creature {
   private buildTail(f: Form, pal: Palette) {
     const t = f.tail, b = f.body;
     const n = t.type === 'stub' ? 1 : 4;
-    const radii = t.type === 'bushy' ? [0.55, 0.95, 1.1, 0.75] : t.type === 'thin' ? [1, 0.9, 0.8, 1.6] : [1];
+    const radii = t.type === 'bushy' ? [0.55, 0.95, 1.1, 0.75] : t.type === 'thin' ? [1, 0.9, 0.8, 1.6] : t.type === 'plume' ? [0.7, 0.9, 0.8, 0.55] : [1];
     for (let c = 0; c < t.count; c++) {
       const yaw = t.count > 1 ? (c - (t.count - 1) / 2) * 0.55 : 0;
       let parent: THREE.Object3D = this.body;
@@ -242,10 +259,10 @@ export class Creature {
         const seg = new THREE.Group();
         if (i === 0) {
           seg.position.set(0, b.ry * 0.35, -b.rz * 0.92);
-          seg.rotation.set(t.type === 'bushy' ? 0.75 : 0.35, yaw, 0);
+          seg.rotation.set(t.type === 'bushy' ? 0.75 : t.type === 'plume' ? -0.55 : 0.35, yaw, 0);
         } else {
           seg.position.set(0, 0, -segLen);
-          seg.rotation.x = t.type === 'bushy' ? -0.18 : 0.12;
+          seg.rotation.x = t.type === 'bushy' ? -0.18 : t.type === 'plume' ? 0.18 : 0.12;
         }
         const vb = new VoxelBuilder(this.rng);
         const r = t.thick * radii[i];
@@ -253,6 +270,7 @@ export class Creature {
         const tip = t.type === 'bushy' && i >= n - 2;
         blob(vb, 0, 0, -segLen / 2, Math.max(r, S * 0.6), Math.max(r, S * 0.6), segLen * 0.62 + S * 0.5, 2, (nx, ny, nz) => {
           if (t.type === 'thin' && last) return pal.dark;
+          if (t.type === 'plume') return last ? (f.glowMarks ? [pal.glow, 2] : pal.accent) : i === 0 ? pal.base : pal.soft;
           if (tip && t.flame && (last || nz < -0.2)) return [last ? pal.accent : pal.glow, last ? 2.6 : 1.8];
           if (tip) return pal.belly;
           return pal.base;
@@ -323,17 +341,80 @@ export class Creature {
     }
   }
 
+  /** Arms, wings and mushroom caps for the upright (slightly humanoid) body plans. */
+  private buildUpright(f: Form, pal: Palette) {
+    const b = f.body, h = f.head;
+    if (f.arms.len > 0) for (const sx of [-1, 1]) {
+      const arm = new THREE.Group();
+      arm.position.set(sx * (b.rx + S * 0.4), b.ry * 0.45, 0);
+      arm.rotation.z = sx * 0.18;
+      const vb = new VoxelBuilder(this.rng), t = f.arms.thick;
+      for (let y = -S / 2; y > -f.arms.len; y -= S) for (let ix = -t / 2 + S / 2; ix < t / 2; ix += S) for (let iz = -t / 2 + S / 2; iz < t / 2; iz += S)
+        vb.add(ix, y, iz, S, pal.base);
+      blob(vb, 0, -f.arms.len - S * 0.3, 0, t * 0.6, t * 0.6, t * 0.6, 2, () => pal.belly);
+      vb.build(arm); this.body.add(arm); this.arms.push(arm);
+    }
+    if (f.wings.span > 0) for (const sx of [-1, 1]) {
+      const wing = new THREE.Group();
+      wing.position.set(sx * b.rx * 0.45, b.ry * 0.85, -b.rz * 0.75);
+      wing.rotation.y = -sx * 0.45;
+      const vb = new VoxelBuilder(this.rng), span = f.wings.span, ht = f.wings.height;
+      for (let u = S / 2; u < span; u += S) {
+        const k = u / span, top = k * ht * 0.45, len = ht * (1 - 0.5 * k) + (Math.round(u / S) % 2 ? S : 0);
+        for (let v = 0; v < len; v += S) {
+          const tipRow = v > len - S * 2.2;
+          let c: Paint = k < 0.3 ? pal.base : pal.soft;
+          if (tipRow || k > 0.86) c = f.glowMarks && tipRow ? [pal.glow, 1.35] : pal.accent;
+          if (k < 0.3 && tipRow) c = pal.soft;
+          if (Array.isArray(c)) vb.add(sx * u, top - v, 0, S, c[0], { glow: c[1] });
+          else vb.add(sx * u, top - v, 0, S, c);
+        }
+      }
+      vb.build(wing); this.body.add(wing); this.wings.push(wing);
+      this.emitters.push({ obj: wing, local: new THREE.Vector3(sx * span, span * 0.2, 0) });
+    }
+    if (f.cap.size > 0) {
+      const vb = new VoxelBuilder(this.rng), r = f.cap.size;
+      const hy = h.ry * 0.2, hz = h.rz * 0.3, cy = hy + h.ry * 0.82;
+      blob(vb, 0, cy, hz - 0.01, r, r * 0.62, r, 2.1, (nx, ny, nz, x, y, z) => {
+        if (ny < 0.12) return shade(pal.soft, 0.82); // gills under the rim
+        const spot = hash2(Math.round(x / (S * 2.2)) + 7, Math.round(z / (S * 2.2)) * 3.1 + Math.round(y / (S * 2.2))) > 0.78;
+        if (spot) return f.glowMarks ? [pal.glow, 2] : pal.soft;
+        return ny > 0.7 ? shade(pal.hard, 1.08) : pal.hard;
+      }, { half: 'top' });
+      // a stubby stem knob on top and fringe of hair under the rim
+      blob(vb, 0, cy - S * 0.5, hz - 0.01, h.rx * 1.05, S * 1.2, h.rz * 1.05, 2, (nx, ny, nz) => (nz > 0.6 ? null : pal.base));
+      vb.build(this.head);
+      this.emitters.push({ obj: this.head, local: new THREE.Vector3(0, cy + r * 0.62, hz) });
+      // little mushrooms growing on the shoulders and back (evolved)
+      if (f.back.flowers > 0) {
+        const sv = new VoxelBuilder(this.rng);
+        const spots: [number, number, number][] = [[-b.rx * 0.9, b.ry * 0.75, 0], [b.rx * 0.85, b.ry * 0.8, -b.rz * 0.3], [0, b.ry * 0.4, -b.rz * 1.0]];
+        spots.slice(0, f.back.flowers).forEach(([x, y, z], i) => {
+          sv.add(x, y + S, z, S, pal.soft);
+          blob(sv, x, y + S * 2.2, z, S * (1.8 + i * 0.3), S * 1.2, S * (1.8 + i * 0.3), 2, (nx, ny) => ny > 0.5 && i % 2 ? [pal.glow, 1.8] : pal.hard, { half: 'top' });
+        });
+        sv.build(this.body);
+      }
+    }
+    // rosy cheeks on the chibi face
+    const cv = new VoxelBuilder(this.rng);
+    for (const sx of [-1, 1]) cv.add(sx * h.rx * 0.62, h.ry * 0.2 - h.ry * 0.32, h.rz * 0.3 + h.rz * 0.86, S * 0.9, 0xff9a9a, { sz: S * 0.4 });
+    cv.build(this.head);
+  }
+
   // ---------------------------------------------------------------- per-frame
   /** speed: 0 idle, ~1 walking, ~2 running. */
   update(dt: number, time: number, speed: number) {
     const gait = this.species.gait;
-    const freq = gait === 'trot' ? 9 : gait === 'plod' ? 4.5 : 6;
+    const freq = gait === 'trot' ? 9 : gait === 'plod' ? 4.5 : gait === 'hop' ? 7 : 6;
     const amp = gait === 'trot' ? 0.6 : gait === 'plod' ? 0.38 : 0.42;
     const moving = speed > 0.05;
     this.phase += dt * freq * (moving ? Math.min(2, speed) : 0);
     const ph = this.phase;
     const a = moving ? amp * Math.min(1, speed) : 0;
     const sw = Math.sin(ph) * a;
+    if (this.plan !== 'quad') { this.updateUpright(dt, time, speed, moving); return; }
     this.legs.forEach((leg, i) => {
       const diag = i === 0 || i === 3 ? 1 : -1;
       leg.rotation.x += (sw * diag - leg.rotation.x) * Math.min(1, dt * 20);
@@ -358,6 +439,35 @@ export class Creature {
     // blink
     this.blinkT -= dt;
     if (this.blinkT < 0) { this.blinkT = this.rng.range(2, 5); }
+    this.eyes.scale.y = this.blinkT < 0.12 ? 0.15 : 1;
+    this.fx.update(dt, time);
+  }
+
+  private updateUpright(dt: number, time: number, speed: number, moving: boolean) {
+    const ph = this.phase, a = moving ? Math.min(1, speed) : 0;
+    const breathe = Math.sin(time * 2.2) * 0.006;
+    if (this.plan === 'flyer') {
+      this.body.position.y = this.bodyBaseY + Math.sin(time * 2.6) * 0.03;
+      const flap = Math.sin(time * (moving ? 13 : 7.5));
+      this.wings.forEach((w, i) => { const sx = i === 0 ? -1 : 1; w.rotation.z = sx * (flap * 0.45 + 0.38); });
+      this.body.rotation.x += ((moving ? 0.25 : 0.04) - this.body.rotation.x) * Math.min(1, dt * 4);
+      this.legs.forEach((l, i) => { l.rotation.x = 0.35 + Math.sin(time * 2.6 + i) * 0.12; l.position.y = this.body.position.y - this.bodyBaseY + (l.userData.y0 ??= l.position.y); });
+    } else {
+      const sw = Math.sin(ph) * 0.6 * a;
+      this.legs.forEach((l, i) => { l.rotation.x += ((i === 0 ? sw : -sw) - l.rotation.x) * Math.min(1, dt * 20); });
+      this.arms.forEach((r, i) => { r.rotation.x = moving ? (i === 0 ? -sw : sw) * 0.9 : Math.sin(time * 2 + i) * 0.08; });
+      this.body.position.y = this.bodyBaseY + Math.abs(Math.sin(ph)) * 0.05 * a + breathe;
+      this.body.rotation.z = Math.sin(ph) * 0.07 * a + (moving ? 0 : Math.sin(time * 1.3) * 0.03);
+    }
+    this.lookT -= dt;
+    if (!moving && this.lookT < 0) { this.lookT = this.rng.range(1.5, 4); this.head.userData.yawT = this.rng.range(-0.5, 0.5); this.head.userData.pitchT = this.rng.range(-0.12, 0.15); }
+    this.head.rotation.y += ((moving ? 0 : this.head.userData.yawT ?? 0) - this.head.rotation.y) * Math.min(1, dt * 4);
+    this.head.rotation.x += ((moving ? 0 : this.head.userData.pitchT ?? 0) - this.head.rotation.x) * Math.min(1, dt * 6);
+    this.head.rotation.z = this.plan === 'biped' ? Math.sin(time * 1.1) * 0.05 : 0;
+    this.tails.forEach((chain, c) => chain.forEach((seg, i) => { if (i) seg.rotation.y = Math.sin(time * 3 - i * 0.7 + c * 1.3) * 0.2; }));
+    this.ears.forEach((e, i) => { e.rotation.x = Math.sin(time * 13 + i * 2) > 0.985 ? -0.35 : e.rotation.x * 0.85; });
+    this.blinkT -= dt;
+    if (this.blinkT < 0) this.blinkT = this.rng.range(2, 5);
     this.eyes.scale.y = this.blinkT < 0.12 ? 0.15 : 1;
     this.fx.update(dt, time);
   }
@@ -424,7 +534,7 @@ class ElementFx {
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     const el = c.species.element;
-    this.pts = new THREE.Points(g, new THREE.PointsMaterial({ map: dotTex, size: el === 'plant' ? 0.07 : 0.06, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.pts = new THREE.Points(g, new THREE.PointsMaterial({ map: dotTex, size: el === 'fire' || el === 'thunder' ? 0.06 : 0.07, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.pts.frustumCulled = false;
     c.root.add(this.pts);
     this.color = new THREE.Color(pal.glow);
@@ -437,7 +547,7 @@ class ElementFx {
       this.arcs.frustumCulled = false;
       c.root.add(this.arcs);
     }
-    if (withLight && el !== 'plant') {
+    if (withLight && (el === 'fire' || el === 'thunder')) {
       this.light = new THREE.PointLight(pal.glow, 1.2, 2.5, 1.6);
       c.root.add(this.light);
     }
@@ -463,6 +573,16 @@ class ElementFx {
         this.localOf(e, tmp).add(new THREE.Vector3((r() - 0.5) * 0.08, (r() - 0.5) * 0.05, (r() - 0.5) * 0.08));
         this.spawn(tmp, new THREE.Vector3((r() - 0.5) * 0.15, 0.5 + r() * 0.5, (r() - 0.5) * 0.15), 0.4 + r() * 0.5);
       }
+    } else if (el === 'dark') {
+      for (const e of em) if (r() < dt * 6) {
+        this.localOf(e, tmp).add(new THREE.Vector3((r() - 0.5) * 0.35, 0, (r() - 0.5) * 0.35));
+        this.spawn(tmp, new THREE.Vector3((r() - 0.5) * 0.08, 0.1 + r() * 0.1, (r() - 0.5) * 0.08), 2 + r() * 1.5);
+      }
+    } else if (el === 'light') {
+      for (const e of em) if (r() < dt * 7) {
+        this.localOf(e, tmp).add(new THREE.Vector3((r() - 0.5) * 0.1, (r() - 0.5) * 0.1, (r() - 0.5) * 0.1));
+        this.spawn(tmp, new THREE.Vector3((r() - 0.5) * 0.12, -0.15 - r() * 0.1, (r() - 0.5) * 0.12), 1.2 + r());
+      }
     } else if (el === 'plant') {
       for (const e of em) if (r() < dt * 3) {
         this.localOf(e, tmp).add(new THREE.Vector3((r() - 0.5) * 0.4, 0, (r() - 0.5) * 0.4));
@@ -484,12 +604,12 @@ class ElementFx {
     this.parts.forEach((p, i) => {
       if (p.life > 0) {
         p.life -= dt; p.p.addScaledVector(p.v, dt);
-        if (el === 'plant') { p.v.x += Math.sin(time * 2 + i) * dt * 0.1; }
+        if (el === 'plant' || el === 'dark' || el === 'light') { p.v.x += Math.sin(time * 2 + i) * dt * 0.1; }
         if (el === 'fire') { p.v.x += Math.sin(time * 9 + i) * dt * 0.4; }
       }
       const k = Math.max(0, p.life / p.max);
       this.pos.set([p.p.x, p.p.y, p.p.z], i * 3);
-      const fade = el === 'plant' ? Math.sin(k * Math.PI) : k;
+      const fade = el === 'plant' || el === 'dark' ? Math.sin(k * Math.PI) : el === 'light' ? Math.sin(k * Math.PI) * (0.6 + 0.4 * Math.sin(time * 14 + i)) : k;
       const c = el === 'fire' ? [3 * fade, (0.6 + 0.9 * k) * fade, 0.25 * k * k * fade] : [this.color.r * 2.2 * fade, this.color.g * 2.2 * fade, this.color.b * 2.2 * fade];
       if (el === 'fire') { const g = this.color; c[0] = (g.r * 1.2 + 1.6 * k) * fade; c[1] = (g.g * 1.6) * fade * (0.5 + k); c[2] = g.b * 2 * fade * k; }
       this.col.set(c, i * 3);

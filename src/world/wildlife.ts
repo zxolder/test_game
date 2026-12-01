@@ -12,9 +12,10 @@ interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | '
 
 function speciesFor(x: number, z: number, rng: Rng): Species {
   const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30);
-  const w = [0.5 + (0.5 - f), 0.3 + Math.max(0, f - 0.45) * 3, 0.2 + Math.max(0, 0.45 - dry) * 3]; // fox, turtle, rhino
-  let r = rng.next() * (w[0] + w[1] + w[2]);
-  for (let i = 0; i < 3; i++) { if ((r -= w[i]) < 0) return SPECIES[i]; }
+  // fox, turtle, rhino, mushroom folk, dawn bird
+  const w = [0.5 + (0.5 - f), 0.3 + Math.max(0, f - 0.45) * 3, 0.2 + Math.max(0, 0.45 - dry) * 3, 0.15 + Math.max(0, f - 0.5) * 4, 0.35 + Math.max(0, 0.5 - f)];
+  let r = rng.next() * w.reduce((x, y) => x + y, 0);
+  for (let i = 0; i < w.length; i++) { if ((r -= w[i]) < 0) return SPECIES[i]; }
   return SPECIES[0];
 }
 
