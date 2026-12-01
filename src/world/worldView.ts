@@ -17,7 +17,7 @@ const dotTex = (() => {
 /** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
-  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 挑戰 · B 建造 · R 睡覺 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 挑戰 · B 建造 · G 派駐 · N 開始守夜 · R 睡覺 · T 火把 · H 歸巢羽 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
 
   const terrain = new Terrain(scene);
   const house = buildHouse(scene);

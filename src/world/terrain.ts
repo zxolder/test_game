@@ -12,7 +12,7 @@ export const CHUNK = 16;
 const PROP_RADIUS = 3;  // chunks of ground + trees kept around the player
 const GRASS_RADIUS = 1; // chunks that also get grass blades (the expensive part)
 /** Area around the camp kept clear of trees. */
-const CAMP_CLEAR = (x: number, z: number) => Math.hypot(x - 6, z - 6) < 11;
+const CAMP_CLEAR = (x: number, z: number) => Math.hypot(x - 6, z - 6) < 16;
 
 const LEAF = [0x9ccb4c, 0x7fb83e, 0x5f9a30, 0x447a26, 0x325f20];
 
@@ -129,7 +129,7 @@ export class Terrain {
     const vb = new VoxelBuilder(rng), trees: Tree[] = [];
     for (let gz = 0; gz < CHUNK; gz += 4) for (let gx = 0; gx < CHUNK; gx += 4) {
       const x = x0 + gx + rng.range(0.6, 3.4), z = z0 + gz + rng.range(0.6, 3.4);
-      if (CAMP_CLEAR(x, z)) { rng.next(); continue; }
+      if (CAMP_CLEAR(x, z) || this.cleared(x, z)) { rng.next(); continue; }
       const f = forestness(x, z), roll = rng.next();
       if (roll < (f - 0.38) * 1.6) { this.tree(vb, rng, x, z, rng.range(0.8, 1.3), key); trees.push({ x, z }); }
       else if (roll > 0.93) leafBlob(vb, rng, x, 0.5, z, 0.9, 0.4, ny => rng.pick(ny > 0 ? [0x6fa83a, 0x5c9632] : [0x3e6e26, 0x4a7a2a]), 0.05);

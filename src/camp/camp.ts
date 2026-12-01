@@ -10,6 +10,8 @@ import type { Terrain } from '../world/terrain';
 import type { Wildlife } from '../world/wildlife';
 import { CAMP } from '../world/zones';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
+import { WildNight } from './wildnight';
+import { Defense } from './defense';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
 // fixed plots around the campfire, and every night wild creatures raid the camp. After night five the
@@ -32,7 +34,7 @@ const EFFECT: Record<string, string[]> = {
   forge: ['締約成功率 +8%', '締約成功率 +16%', '締約成功率 +24%'],
   tower: ['小地圖視野變大', '視野再變大', '視野最大，夜襲提早預警'],
   farm: ['每天早上收成 2 漿果', '每天 4 漿果', '每天 7 漿果'],
-  wall: ['夜襲少 1 隻', '夜襲少 2 隻', '夜襲少 3 隻'],
+  wall: ['營火旁多一道矮牆', '每波夜襲少 1 隻', '每波少 1 隻，柵欄耐久 +50%'],
 };
 // plots around the campfire; buildings face the fire
 const PLOTS: Record<string, [number, number]> = {
@@ -40,7 +42,8 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forge: 1.5, tower: 1.1, farm: 0, wall: 1.4 };
-const DAYS = 5, DAY_SEC = 240, NIGHT_SEC = 120;
+// 06–18:30 daytime, 18:30 dusk prep (time holds while you are in camp), 18–20 sunset, 20–06 night
+const DAYS = 5, DAY_SEC = 540, SUNSET_SEC = 25, NIGHT_SEC = 180, PREP_H = 18.5, CAMP_R = 14;
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -61,6 +64,12 @@ export class Camp {
   private fade = document.createElement('div');
   private near: Plot | null = null;
   private stats = { raidsBeaten: 0, stolen: 0 };
+  private watch = false; // the player pressed N: let the sun go down
+  night: WildNight;
+  defense: Defense;
+  private planDay = 0;
+  private planText = '';
+  private cheered = false;
 
   constructor(private stage: Stage, terrain: Terrain, private explore: Explore, private battle: Battle, private wild: Wildlife, private player: { p: THREE.Vector3 }) {
     const saved = store.get('bf.camp', { lv: { campfire: 1 } as Record<string, number>, day: 1, hour: 7, stats: this.stats });
@@ -76,6 +85,14 @@ export class Camp {
     addEventListener('keydown', e => {
       if (e.code === 'KeyB') this.upgrade();
       if (e.code === 'KeyR') this.sleep();
+      if (e.code === 'KeyN') this.beginWatch();
+    });
+    this.defense = new Defense(stage.scene, terrain, battle, explore, player, {
+      toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), stolen: () => { this.stats.stolen++; },
+    });
+    this.night = new WildNight(stage.scene, wild, explore, battle, player, {
+      toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s),
+      fadeTo: fn => { this.fade.classList.add('on'); setTimeout(() => { fn(); this.fade.classList.remove('on'); }, 600); },
     });
     this.apply();
   }
@@ -133,38 +150,44 @@ export class Camp {
 
   // ------------------------------------------------------------------ day and night
   private get isNight() { return this.hour >= 20 || this.hour < 6; }
-  private raiders() { return this.wild.list.filter(w => w.raid); }
+  private raiders() { return this.wild.list.filter(w => w.raid && !w.shadow); }
+  private get foesLeft() { return this.defense.active ? this.defense.left + (this.defense.done ? 0 : 1) : 0; }
+  private get inCamp() { return Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < CAMP_R; }
+  /** Dusk prep: at 18:00 the clock waits for you while you are in camp. */
+  private get holding() { return !this.watch && !this.nightStarted && this.hour >= PREP_H && this.hour < 20 && this.inCamp; }
+
+  private beginWatch() {
+    if (this.over || !this.inCamp || this.hour < PREP_H - 0.01 || this.hour >= 20 || this.watch) return;
+    this.watch = true;
+    this.toast('太陽下山了，準備守夜', '#ffd27a');
+  }
 
   private startNight() {
-    this.nightStarted = true;
-    const wallLv = this.lv.wall ?? 0, n = Math.max(1, this.day + 1 - wallLv);
-    const rng = new Rng(this.day * 977 + 3), a0 = rng.range(0, 6.28);
-    for (let i = 0; i < n; i++) {
-      const a = a0 + (i - n / 2) * 0.35, r = 24 + rng.range(0, 4);
-      const lo = this.day <= 2 ? 1 : this.day <= 4 ? 1 : 2, lv = Math.min(4, lo + (rng.next() < 0.4 ? 1 : 0) + (this.day === DAYS && i === 0 ? 1 : 0));
-      const w = this.wild.spawn(rng.pick(SPECIES), lv, CAMP.x + Math.cos(a) * r, CAMP.z + Math.sin(a) * r);
-      w.tx = CAMP.x + Math.cos(a) * 1.5; w.tz = CAMP.z + Math.sin(a) * 1.5;
-    }
-    const dir = ['東', '東南', '南', '西南', '西', '西北', '北', '東北'][Math.round(((a0 % 6.283) / 6.283) * 8) % 8];
-    this.banner(`第 ${this.day} 天 · 夜晚`, `${n} 隻野生契獸從${(this.lv.tower ?? 0) >= 3 ? dir + '方' : '黑暗中'}靠近營地，回營地守住營火`);
+    this.nightStarted = true; this.cheered = false;
+    if (this.planDay !== this.day) this.makePlan();
+    this.defense.start();
+    this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Space 丟石頭）`);
   }
+  private makePlan() { this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.lv.wall ?? 0); }
 
   private sleep() {
     if (this.over) return;
     const atFire = Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < 3;
     if (!atFire) return;
-    if (this.hour < 18 && this.hour >= 6) return this.toast('天黑一點再休息（18:00 以後）', '#ffd27a');
-    if (this.raiders().length) return this.toast('還有夜襲者在附近，先擊退牠們', '#ff8a7a');
+    if (!this.isNight) return this.toast('入夜後才能睡（黃昏按 N 開始守夜）', '#ffd27a');
+    if (this.raiders().length || this.foesLeft) return this.toast('還有夜襲者，先守住這一波', '#ff8a7a');
     this.fade.classList.add('on');
-    setTimeout(() => { this.morning(); this.fade.classList.remove('on'); }, 900);
+    // wake just before dawn so the sunrise plays out
+    setTimeout(() => { if (this.hour >= 20 || this.hour < 5) this.hour = 5; this.fade.classList.remove('on'); }, 900);
   }
 
   private morning() {
     for (const w of this.raiders()) { this.wild.release(w); w.c.dispose(); }
     if (this.nightStarted) this.stats.raidsBeaten++;
-    this.nightStarted = false;
+    this.nightStarted = false; this.watch = false;
+    this.night.morning(); this.defense.morning();
     if (this.day >= DAYS) { this.day++; this.hour = 7; this.save(); this.summary(); return; }
-    this.day++; this.hour = 6.5;
+    this.day++;
     const berries = [0, 2, 4, 7][this.lv.farm ?? 0];
     if (berries) this.explore.give('berry', berries);
     const heal = [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1];
@@ -195,20 +218,25 @@ export class Camp {
 
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, camera: THREE.Camera) {
-    if (!this.over && !this.battle.active) {
-      const was = this.hour;
-      this.hour += dt * (this.isNight ? 10 / NIGHT_SEC : 14 / DAY_SEC);
+    if (!this.over && !this.battle.active && !this.holding) {
+      const was = this.hour, h0 = this.hour;
+      const rate = this.isNight ? 10 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12.5 / DAY_SEC;
+      this.hour += dt * rate;
       if (this.hour >= 24) this.hour -= 24;
       if (!this.nightStarted && was < 20 && this.hour >= 20 && (this.day <= DAYS || this.freeMode)) this.startNight();
-      if (this.isNight === false && was < 6 && this.hour >= 6) this.morning();
+      if (was < 6 && this.hour >= 6) this.morning();
+      if (was < 16 && this.hour >= 16 && !this.inCamp) this.toast('噹——16:00，太陽快下山了，該回營地了', '#ffd27a');
       if (Math.floor(was * 4) !== Math.floor(this.hour * 4)) this.save();
     }
-    // light: dusk 17–20, night 19.5–21 in, 5–6.5 out
     const h = this.hour;
-    const night = h >= 19.5 ? Math.min(1, (h - 19.5) / 1.5) : h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : 0;
-    const dusk = h >= 17 && h < 21 ? Math.sin(((h - 17) / 4) * Math.PI) : h >= 5 && h < 7 ? Math.sin(((h - 5) / 2) * Math.PI) * 0.6 : 0;
-    this.stage.setDaylight(night, dusk);
-    for (const p of this.plots) for (const o of p.lights) o.l.intensity = o.p * (0.35 + night * 1.4) * (0.9 + Math.sin(time * 13 + p.x) * 0.1);
+    const dark = this.stage.setTime(h);
+    this.night.update(dt, time, dark, this.isNight || h >= 19.6);
+    this.stage.setGloom(this.night.inWild ? 1 : 0);
+    if (h >= 16 && !this.isNight && this.planDay !== this.day) this.makePlan();
+    this.defense.playerHome = this.inCamp;
+    this.defense.update(dt, time, camera, !this.over && (h >= PREP_H || this.isNight));
+    if (this.defense.done && !this.cheered) { this.cheered = true; this.toast('守住了！回營火按 R 睡覺', '#9ff0a0'); }
+    for (const p of this.plots) for (const o of p.lights) o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1);
 
     // raiders reaching the fire steal supplies
     for (const w of this.raiders()) {
@@ -231,7 +259,7 @@ export class Camp {
       const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
       if (lv < 3) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
-      if (best.id === 'campfire') lines.push(`<kbd>R</kbd> 睡覺到隔天早上${this.hour >= 6 && this.hour < 18 ? '（18:00 以後）' : ''}`);
+      if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.holding ? '<kbd>N</kbd> 開始守夜（太陽下山）' : '<small>18:30 黃昏可以整備，按 N 開始守夜</small>');
       const v = new THREE.Vector3(best.x, 2.4, best.z).project(camera);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
@@ -239,9 +267,13 @@ export class Camp {
     } else this.prompt.style.display = 'none';
 
     const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10;
-    const left = this.raiders().length;
-    const goal = this.over ? '' : this.isNight ? (left ? `夜襲 ${left} 隻 · 守住營火` : '可以回營火按 R 睡覺') : h >= 17 ? '快天黑了，回營地準備' : '白天：探索、採集、蓋建築';
-    this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : '☀'}<span>${goal}</span>`;
+    const left = this.raiders().length + (this.defense.active ? this.defense.left : 0);
+    const far = Math.round(Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z));
+    const goal = this.over ? '' : this.night.inWild ? '荒夜：T 點火把（木材 2）· H 歸巢羽回營（晶石 1）'
+      : this.isNight ? (left ? `夜襲 ${left} 隻 · 守住營火` : '可以回營火按 R 睡覺')
+      : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），好了按 N`
+      : h >= 16 ? (this.watch ? '太陽下山了，準備守夜' : this.inCamp ? `今晚 ${this.planText}，18:30 開始整備` : `太陽快下山了，回營地（還有 ${far} 公尺）`) : '白天：探索、採集、蓋建築';
+    this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : '☀'}<span>${goal}</span>`;
   }
 
   private banner(title: string, sub: string) {

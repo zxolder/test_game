@@ -11,7 +11,7 @@ import { CAMP, zoneAt } from '../world/zones';
 
 // ------------------------------------------------------------------ rules
 interface Base { hp: number; atk: number; def: number; rate: number; move: number; range: number; skill: string }
-const BASE: Record<string, Base> = {
+export const BASE: Record<string, Base> = {
   emberfox: { hp: 60, atk: 12, def: 3, rate: 1.25, move: 3.4, range: 1.0, skill: '焰尾爆' },
   mossshell: { hp: 100, atk: 8, def: 7, rate: 0.8, move: 1.8, range: 1.0, skill: '苔癒' },
   voltrhino: { hp: 85, atk: 14, def: 5, rate: 0.75, move: 2.2, range: 1.2, skill: '雷鳴衝' },
@@ -20,8 +20,8 @@ const BASE: Record<string, Base> = {
 };
 /** fire → plant → thunder → fire; light and dark hurt each other. */
 const BEATS: Partial<Record<Element, Element[]>> = { fire: ['plant'], plant: ['thunder'], thunder: ['fire'], light: ['dark'], dark: ['light'] };
-const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
-const statsOf = (sp: Species, lv: number) => {
+export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
+export const statsOf = (sp: Species, lv: number) => {
   const b = BASE[sp.id], k = 1 + (lv - 1) * 0.45;
   return { max: Math.round(b.hp * k), atk: b.atk * k, def: b.def * k, rate: b.rate, move: b.move, range: b.range, skill: b.skill };
 };
@@ -34,14 +34,14 @@ const store = {
 
 // ------------------------------------------------------------------ party
 interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number }
-interface Member extends MemberData { c: Creature; speed: number }
+export interface Member extends MemberData { c: Creature; speed: number; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
   { sp: 'mossshell', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1 },
   { sp: 'dawnwing', lv: 1, xp: 0, seed: 13, shiny: false, hp: -1 },
 ];
 const SLOTS: [number, number][] = [[-1.2, 1.1], [1.2, 1.1], [0, 2.1], [-2.1, 2.4], [2.1, 2.4]];
-const spById = (id: string) => SPECIES.find(s => s.id === id)!;
+export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 
 interface Unit {
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
@@ -67,6 +67,10 @@ export class Battle {
   /** Set by the camp: beast den raises the party size, the forge makes contracts easier. */
   maxParty = 4;
   contractBonus = 0;
+  /** Out in the dark wild the party does not recover on its own. */
+  noRegen = false;
+  /** Dusk and night: members with a post stand guard there instead of following. */
+  posting = false;
   private units: Unit[] = [];
   private center = new THREE.Vector3();
   private R = 6;
@@ -123,7 +127,7 @@ export class Battle {
     this.center.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
     const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && o.c.root.position.distanceTo(q) < 5)].slice(0, 3);
     this.units = [];
-    this.party.forEach(m => { if (m.hp > 0) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
+    this.party.forEach(m => { if (m.hp > 0 && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
     this.active = true; this.outcome = ''; this.log = [];
     this.arena.visible = true; this.arena.position.set(this.center.x, 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
@@ -179,7 +183,7 @@ export class Battle {
       let changed = false;
       for (const m of this.party) {
         const max = statsOf(spById(m.sp), m.lv).max, before = m.hp;
-        m.hp = Math.min(max, m.hp + dt * (atCamp ? max * 0.25 : m.hp > 0 ? max * 0.01 : 0));
+        m.hp = Math.min(max, m.hp + dt * (atCamp ? max * 0.25 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
         if (Math.round(m.hp) !== Math.round(before)) changed = true;
         m.c.root.rotation.z = m.hp > 0 ? 0 : 1.4;
       }
@@ -194,8 +198,17 @@ export class Battle {
     if (mv.lengthSq() > 1e-5) this.lastDir.lerp(mv.normalize(), Math.min(1, dt * 4)).normalize();
     this.lastPos = p.clone();
     const back = this.lastDir, side = new THREE.Vector3(back.z, 0, -back.x);
-    this.party.forEach((m, i) => {
-      const [sx, sz] = SLOTS[i], g = m.c.root.position;
+    let slot = 0;
+    this.party.forEach(m => {
+      const g = m.c.root.position, post = this.posting ? m.post : undefined;
+      if (post) {
+        // guarding: hop onto the post, face outward
+        if (Math.hypot(post.x - g.x, post.z - g.z) > 0.3) g.set(post.x, post.y, post.z);
+        g.y = post.y; turnTo(m.c.root, Math.atan2(post.x - CAMP.x, post.z - CAMP.z), dt * 4);
+        m.c.update(dt, time, 0); return;
+      }
+      if (g.y > 0) g.y = 0;
+      const [sx, sz] = SLOTS[slot++ % SLOTS.length];
       const tx = p.x + side.x * sx - back.x * sz, tz = p.z + side.z * sx - back.z * sz;
       const dx = tx - g.x, dz = tz - g.z, d = Math.hypot(dx, dz);
       let speed = 0;

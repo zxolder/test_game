@@ -9,7 +9,7 @@ import { zoneAt } from './zones';
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; tx: number; tz: number; speed: number }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number }
 
 function speciesFor(x: number, z: number, rng: Rng): Species {
   const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30);
