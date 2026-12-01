@@ -2,9 +2,10 @@ import './style.css';
 import { createStage } from './core/stage';
 import { startWorld } from './world/worldView';
 import { startBestiary } from './bestiary/bestiaryView';
+import { startGallery } from './camp/galleryView';
 
-// Two views share one page: #world (explore) and #bestiary (圖鑑). Switching reloads the page.
-const view = location.hash === '#world' ? 'world' : 'bestiary';
+// Three views share one page: #world (explore), #bestiary (圖鑑) and #camp (建築). Switching reloads the page.
+const view = location.hash === '#world' ? 'world' : location.hash === '#camp' ? 'camp' : 'bestiary';
 const nav = document.getElementById('nav')!;
 nav.querySelectorAll('a').forEach(a => {
   if (a.getAttribute('href') === `#${view}`) a.classList.add('on');
@@ -12,5 +13,5 @@ nav.querySelectorAll('a').forEach(a => {
 });
 const stage = createStage(document.getElementById('app')!);
 const hud = document.getElementById('hud')!;
-if (view === 'world') startWorld(stage, hud); else startBestiary(stage, hud);
+if (view === 'world') startWorld(stage, hud); else if (view === 'camp') startGallery(stage, hud); else startBestiary(stage, hud);
 document.getElementById('loading')?.remove();
