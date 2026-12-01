@@ -78,7 +78,7 @@ export function startGallery(stage: Stage, hud: HTMLElement) {
       row('比較', ...MODES.map(([m, n]) => btn(n, m === state.mode, () => { state.mode = m; rebuild(); }))),
     );
     const info = document.createElement('div'); info.className = 'info';
-    info.innerHTML = `<div class="name">${b.name}</div><p>${b.desc}</p><p class="note">每棟建築有三個等級（簡陋 → 完整），風格只換材質顏色，形狀相同。</p>`;
+    info.innerHTML = `<div class="name">${b.name}</div><p>${b.desc}</p><p class="note">風格「${STYLES[state.style].name}」：${STYLES[state.style].blurb}</p><p class="note">每棟建築有三個等級（簡陋 → 完整）。</p>`;
     panel.appendChild(info);
   }
 

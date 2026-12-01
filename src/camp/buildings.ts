@@ -5,32 +5,47 @@ import { VoxelBuilder } from '../core/voxel';
 // Every building has three levels (makeshift → built → finished) and takes a style palette,
 // so one shape can be tried in timber, stone or forest materials.
 
+export type Kind = 'fairy' | 'crystal' | 'mushroom';
 export interface Style {
-  id: string; name: string;
-  wall: number[]; frame: number; wood: number[]; roof: number[]; stone: number[]; cloth: number; metal: number; plant: number[];
+  id: Kind; name: string; blurb: string;
+  wall: number[]; frame: number; wood: number[]; roof: number[]; stone: number[]; cloth: number; metal: number; plant: number[]; glow: number;
 }
+// Styles change the shapes, not only the colours: roofs, posts, wall outline and the decorations around each building.
 export const STYLES: Style[] = [
-  { id: 'timber', name: '原木', wall: [0xeee4cc, 0xe6dcc2], frame: 0x5a3a22, wood: [0x8a5a34, 0x7a4e2c, 0x96643a], roof: [0xa04a2c, 0x8e3f26, 0xb0573a], stone: [0x8c8a84, 0x7c7a74, 0x9c9a92], cloth: 0xd8a050, metal: 0x4a4e56, plant: [0x5f9a30, 0x447a26] },
-  { id: 'stone', name: '石砌', wall: [0xb8b4aa, 0xa8a49a, 0xc4c0b4], frame: 0x4a4a50, wood: [0x6a4a30, 0x5a3e28, 0x74523a], roof: [0x4a5668, 0x3e4858, 0x56627a], stone: [0x7a7870, 0x6a6862, 0x8a887e], cloth: 0x4a7ab8, metal: 0x3a3e46, plant: [0x5f9a30, 0x447a26] },
-  { id: 'forest', name: '林居', wall: [0x8a6a44, 0x7e603c, 0x94744a], frame: 0x4a3420, wood: [0x6e5232, 0x5e442a, 0x7a5c38], roof: [0x5e8a34, 0x4e7a2c, 0x6c9a3c], stone: [0x7e8a72, 0x6e7a64, 0x8a9480], cloth: 0xc86a8a, metal: 0x5a5040, plant: [0x6fa83a, 0x4a7a2a] },
+  { id: 'fairy', name: '童話木屋', blurb: '陡峭歪斜的尖屋頂、捲起的屋簷、扭曲的木柱、窗台花箱和掛燈。',
+    wall: [0xf2e6c8, 0xeadcbc], frame: 0x5a3a22, wood: [0x8a5a34, 0x7a4e2c, 0x96643a], roof: [0x3e6a9a, 0x335a86, 0x4a78aa], stone: [0x8c8a84, 0x7c7a74, 0x9c9a92], cloth: 0xd8604a, metal: 0x4a4e56, plant: [0x5f9a30, 0x447a26], glow: 0xffc46a },
+  { id: 'crystal', name: '晶石遺跡', blurb: '石砌尖塔屋頂、粗石柱、牆上發光符文帶，屋頂上漂浮著晶石。',
+    wall: [0xd6d2c6, 0xc8c4b8, 0xe0dcd0], frame: 0x6a6a74, wood: [0x6a4a30, 0x5a3e28], roof: [0x8a8aa0, 0x7a7a92, 0x9a9ab0], stone: [0xa8a49a, 0x98948a, 0xb4b0a6], cloth: 0x5a7ad8, metal: 0x3a3e46, plant: [0x5f9a30, 0x447a26], glow: 0x8ae8ff },
+  { id: 'mushroom', name: '菇菇村', blurb: '圓滾滾的牆、巨大蘑菇傘屋頂、菇柄當柱子，地上長著會發光的小蘑菇。',
+    wall: [0xf0e2c0, 0xe8d8b2], frame: 0x8a6a4a, wood: [0x9a7a50, 0x8a6a44], roof: [0xd8403a, 0xc8362e, 0xe24a42], stone: [0x9a9080, 0x8a8070], cloth: 0x7ac4a0, metal: 0x5a5040, plant: [0x6fa83a, 0x4a7a2a], glow: 0x7af0c8 },
 ];
 
 export interface Built { lights: { x: number; y: number; z: number; color: number; power: number }[]; height: number }
 type Col = number | number[] | null;
 interface Kit {
-  vb: VoxelBuilder; rng: Rng; st: Style; s: number;
+  vb: VoxelBuilder; rng: Rng; st: Style; s: number; kind: Kind;
   c(col: number | number[]): number;
   fill(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, col: (x: number, y: number, z: number) => Col, shell?: boolean): void;
+  /** House walls: rounded for mushrooms, rune band for crystal, timber frame for fairy. */
+  walls(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, col: (x: number, y: number, z: number) => Col): void;
   gable(x0: number, x1: number, z0: number, z1: number, y: number, rise: number, eave?: number): void;
+  canopy(x0: number, x1: number, z0: number, z1: number, y: number, slope: number, hole?: (x: number, z: number) => boolean): void;
+  peak(cx: number, cz: number, r: number, y: number, h: number): void;
   post(x: number, z: number, h: number, col?: number, w?: number): void;
   glow(x: number, y: number, z: number, size: number, col: number, k?: number): void;
+  decor(r: number, top: number): void;
   lights: Built['lights'];
 }
 
 function kit(vb: VoxelBuilder, rng: Rng, st: Style): Kit {
-  const s = 0.25;
+  const s = 0.25, kind = st.id;
+  const roofC = (row: number) => (row % 2 ? st.roof[0] : st.roof[1]);
+  const spot = (x: number, z: number) => kind === 'mushroom' && Math.sin(x * 5.3 + z * 2.1) * Math.sin(z * 4.7 - x * 1.3) > 0.55;
+  const crystalShard = (x: number, y: number, z: number, h: number, tilt = 0) => {
+    for (let t = 0; t < h; t += 0.1) { const w = 0.16 * (1 - t / h * 0.8); k.glow(x + tilt * t, y + t, z, w, t > h * 0.6 ? 0xe8faff : st.glow, 2); }
+  };
   const k: Kit = {
-    vb, rng, st, s, lights: [],
+    vb, rng, st, s, kind, lights: [],
     c: col => Array.isArray(col) ? rng.pick(col) : col,
     fill(x0, x1, y0, y1, z0, z1, col, shell = true) {
       for (let x = x0 + s / 2; x < x1; x += s) for (let y = y0 + s / 2; y < y1; y += s) for (let z = z0 + s / 2; z < z1; z += s) {
@@ -38,25 +53,112 @@ function kit(vb: VoxelBuilder, rng: Rng, st: Style): Kit {
         const cc = col(x, y, z); if (cc != null) vb.add(x, y, z, s, k.c(cc));
       }
     },
-    /** Gable roof running along x, ridge at z centre. */
-    gable(x0, x1, z0, z1, y, rise, eave = 0.25) {
-      const zc = (z0 + z1) / 2, half = (z1 - z0) / 2 + eave;
-      for (let z = zc - half + s / 2; z < zc + half; z += s) {
-        const t = 1 - Math.abs(z - zc) / half, yy = y + t * rise;
-        const row = Math.round((z - zc) / s);
-        for (let x = x0 - eave + s / 2; x < x1 + eave; x += s)
-          vb.add(x, yy, z, s, row % 2 ? st.roof[0] : st.roof[1], { sy: s * 1.3 });
+    walls(x0, x1, y0, y1, z0, z1, col) {
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
+      for (let x = x0 + s / 2; x < x1; x += s) for (let y = y0 + s / 2; y < y1; y += s) for (let z = z0 + s / 2; z < z1; z += s) {
+        const nx = (x - cx) / hx, nz = (z - cz) / hz;
+        if (kind === 'mushroom') {
+          // rounded, slightly bulging walls
+          const bulge = 1 + Math.sin((y - y0) / (y1 - y0) * Math.PI) * 0.08, e = Math.abs(nx / bulge) ** 2.6 + Math.abs(nz / bulge) ** 2.6;
+          const inner = Math.abs(nx / bulge * hx / (hx - s * 1.1)) ** 2.6 + Math.abs(nz / bulge * hz / (hz - s * 1.1)) ** 2.6;
+          if (e > 1 || (inner < 1 && y > y0 + s)) continue;
+        } else if (x > x0 + s && x < x1 - s && z > z0 + s && z < z1 - s && y > y0 + s) continue;
+        let cc = col(x, y, z); if (cc == null) continue;
+        if (kind === 'crystal' && Math.abs(y - (y0 + (y1 - y0) * 0.86)) < s * 0.5 && (Math.round(x / s) + Math.round(z / s)) % 3 !== 0) { k.glow(x, y, z, s, st.glow, 1.6); continue; }
+        if (kind === 'crystal' && Math.abs(nx) > 0.82 && Math.abs(nz) > 0.7) cc = st.stone;
+        vb.add(x, y, z, s, k.c(cc));
       }
-      // gable ends
-      for (const x of [x0 + s / 2, x1 - s / 2]) for (let z = z0 + s / 2; z < z1; z += s) {
-        const top = y + (1 - Math.abs(z - zc) / half) * rise;
-        for (let yy = y + s / 2; yy < top - s * 0.3; yy += s) vb.add(x, yy, z, s, k.c(st.wall));
+      if (kind === 'crystal') for (const [px, pz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { k.post(px, pz, y1 + 0.3, k.c(st.stone), 0.45); crystalShard(px, y1 + 0.35, pz, 0.5); }
+      if (kind === 'fairy') for (const zz of [z1 + 0.15]) for (const xx of [x0 + 0.6, x1 - 0.6]) {
+        vb.add(xx, y0 + 1.1, zz, 0.2, st.frame, { sx: 0.6, sy: 0.15, sz: 0.25 });
+        for (let i = 0; i < 4; i++) vb.add(xx - 0.22 + i * 0.15, y0 + 1.25, zz, 0.12, i % 2 ? 0xe85a8a : 0xffd04a, { glow: 1.1 });
       }
-      // ridge beam
-      vb.add((x0 + x1) / 2, y + rise + s * 0.6, zc, s, st.frame, { sx: x1 - x0 + eave * 2 + s });
     },
-    post(x, z, h, col = st.frame, w = s) { vb.add(x, h / 2, z, s, col, { sx: w, sy: h, sz: w }); },
+    gable(x0, x1, z0, z1, y, rise, eave = 0.25) {
+      if (kind === 'crystal') { // stepped stone pyramid with a crystal spire
+        const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+        let hx = (x1 - x0) / 2 + 0.2, hz = (z1 - z0) / 2 + 0.2, yy = y;
+        while (hx > 0.2 && hz > 0.2) { k.fill(cx - hx, cx + hx, yy, yy + s, cz - hz, cz + hz, () => st.roof, false); hx -= 0.3; hz -= 0.3; yy += s; }
+        crystalShard(cx, yy, cz, 1.1); k.lights.push({ x: cx, y: yy + 0.6, z: cz, color: st.glow, power: 1.2 });
+        return;
+      }
+      if (kind === 'mushroom') { // a big spotted cap
+        const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, rx = (x1 - x0) / 2 + 0.7, rz = (z1 - z0) / 2 + 0.7, H = rise * 1.5 + 0.4;
+        for (let x = -rx; x <= rx; x += s) for (let z = -rz; z <= rz; z += s) {
+          const r = Math.hypot(x / rx, z / rz); if (r > 1) continue;
+          const top = y - 0.2 + Math.sqrt(1 - r * r) * H;
+          for (let yy = Math.max(y - 0.25, top - s * 2); yy <= top; yy += s) vb.add(cx + x, yy, cz + z, s, yy > top - s && spot(x, z) ? 0xfaf2e4 : k.c(st.roof));
+          if (r > 0.86) vb.add(cx + x, y - 0.35, cz + z, s, 0xe8d0a8); // gills under the rim
+        }
+        return;
+      }
+      // fairy: steep, crooked, with eaves that curl up at both ends
+      const zc = (z0 + z1) / 2 + 0.12, half = (z1 - z0) / 2 + eave + 0.1, R = rise * 1.5, xe0 = x0 - eave - 0.2, xe1 = x1 + eave + 0.2;
+      for (let z = zc - half + s / 2; z < zc + half; z += s) {
+        const t = 1 - Math.abs(z - zc) / half;
+        for (let x = xe0 + s / 2; x < xe1; x += s) {
+          const u = (x - xe0) / (xe1 - xe0), curl = Math.pow(Math.abs(u - 0.5) * 2, 4) * 0.45 + Math.pow(1 - t, 5) * 0.35, sag = Math.sin(u * Math.PI) * -0.12 * t;
+          vb.add(x, y + t * R + curl + sag, z, s, roofC(Math.round((z - zc) / s)), { sy: s * 1.4 });
+        }
+      }
+      for (const x of [x0 + s / 2, x1 - s / 2]) for (let z = z0 + s / 2; z < z1; z += s) {
+        const top = y + (1 - Math.abs(z - zc) / half) * R;
+        for (let yy = y + s / 2; yy < top - s * 0.3; yy += s) vb.add(x, yy, z, s, Math.abs(z - zc) < 0.2 && Math.abs(yy - y - R * 0.45) < 0.2 ? st.glow : k.c(st.wall), Math.abs(z - zc) < 0.2 && Math.abs(yy - y - R * 0.45) < 0.2 ? { glow: 1.6 } : {});
+      }
+      // leaning chimney
+      for (let i = 0; i < 6; i++) vb.add(x1 - 0.5 + i * 0.04, y + R * 0.55 + i * s, zc - half * 0.45, s * 1.6, k.c(st.stone));
+    },
+    canopy(x0, x1, z0, z1, y, slope, hole) {
+      if (kind === 'mushroom') {
+        const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, rx = (x1 - x0) / 2 + 0.4, rz = (z1 - z0) / 2 + 0.4;
+        for (let x = -rx; x <= rx; x += s) for (let z = -rz; z <= rz; z += s) {
+          const r = Math.hypot(x / rx, z / rz); if (r > 1 || hole?.(cx + x, cz + z)) continue;
+          vb.add(cx + x, y + Math.sqrt(1 - r * r) * 0.7, cz + z, s, spot(x, z) ? 0xfaf2e4 : k.c(st.roof), { sy: s * 1.5 });
+        }
+        return;
+      }
+      for (let x = x0 + s / 2; x < x1; x += s) for (let z = z0 + s / 2; z < z1; z += s) {
+        if (hole?.(x, z)) continue;
+        const u = Math.abs((x - (x0 + x1) / 2) / ((x1 - x0) / 2));
+        const curl = kind === 'fairy' ? Math.pow(u, 5) * 0.4 : 0;
+        vb.add(x, y + (z - z0) * slope + curl, z, s, kind === 'crystal' ? k.c(st.stone) : k.c(st.roof), { sy: kind === 'crystal' ? s * 1.2 : s * 0.5 });
+      }
+      if (kind === 'crystal') crystalShard((x0 + x1) / 2, y + (z1 - z0) * slope + 0.25, (z0 + z1) / 2, 0.7, 0.15);
+    },
+    peak(cx, cz, r, y, h) {
+      if (kind === 'mushroom') { k.canopy(cx - r, cx + r, cz - r, cz + r, y, 0); return; }
+      const H = kind === 'fairy' ? h * 2.2 : h * 1.6;
+      for (let yy = 0; yy < H; yy += s) {
+        const t = yy / H, w = r * (1 - t) + 0.08, bend = kind === 'fairy' ? Math.pow(t, 3) * 0.6 : 0;
+        for (let x = -w; x <= w; x += s) for (let z = -w; z <= w; z += s) {
+          if (Math.max(Math.abs(x), Math.abs(z)) < w - s * 1.2) continue;
+          vb.add(cx + x + bend, y + yy, cz + z, s, kind === 'crystal' ? k.c(st.stone) : roofC(Math.round(yy / s)));
+        }
+      }
+      if (kind === 'crystal') crystalShard(cx, y + H, cz, 0.9);
+      else k.glow(cx + 0.6, y + H + 0.1, cz, 0.18, 0xffe08a, 2.2);
+    },
+    post(x, z, h, col = st.frame, w = s) {
+      if (kind === 'fairy') { for (let y = 0; y < h; y += s) vb.add(x + Math.sin(y * 3 + x) * 0.05, y + s / 2, z + Math.cos(y * 3 + z) * 0.05, s, col, { sx: w, sz: w }); return; }
+      if (kind === 'mushroom') { vb.add(x, h / 2, z, s, 0xeee2c8, { sx: w * 1.6, sy: h, sz: w * 1.6 }); vb.add(x, h * 0.7, z, s, 0xe0d0b0, { sx: w * 2.2, sy: 0.08, sz: w * 2.2 }); return; }
+      vb.add(x, h / 2, z, s, k.c(st.stone), { sx: Math.max(w, 0.3), sy: h, sz: Math.max(w, 0.3) });
+      vb.add(x, h + 0.04, z, s, st.glow, { sx: Math.max(w, 0.3) + 0.06, sy: 0.08, sz: Math.max(w, 0.3) + 0.06, glow: 1.4 });
+    },
     glow(x, y, z, size, col, kk = 2.2) { vb.add(x, y, z, size, col, { glow: kk, jitter: 0.25 }); },
+    decor(r, top) {
+      if (kind === 'mushroom') for (let i = 0; i < 7; i++) {
+        const a = rng.range(0, 6.28), d = r + rng.range(0.2, 0.8), x = Math.cos(a) * d, z = Math.sin(a) * d, h = rng.range(0.15, 0.4);
+        vb.add(x, h / 2, z, 0.06, 0xeee2c8, { sy: h }); k.glow(x, h + 0.04, z, 0.18, i % 2 ? st.glow : 0xffa0d8, 1.5);
+      }
+      if (kind === 'crystal') {
+        for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.5; crystalShard(Math.cos(a) * (r * 0.6), top + 0.5 + i * 0.25, Math.sin(a) * (r * 0.6), 0.45); }
+        for (let i = 0; i < 4; i++) { const a = rng.range(0, 6.28), d = r + rng.range(0.2, 0.6); crystalShard(Math.cos(a) * d, 0, Math.sin(a) * d, rng.range(0.25, 0.55), 0.3); }
+      }
+      if (kind === 'fairy') for (let i = 0; i < 5; i++) {
+        const a = rng.range(0, 6.28), d = r + rng.range(0.2, 0.7), x = Math.cos(a) * d, z = Math.sin(a) * d;
+        vb.add(x, 0.12, z, 0.2, 0x9a5a3a, { sy: 0.24 }); for (let j = 0; j < 3; j++) vb.add(x + (j - 1) * 0.07, 0.3, z, 0.08, rng.pick([0xe85a8a, 0xffd04a, 0xa070e0]), { glow: 1.05 });
+      }
+    },
   };
   return k;
 }
@@ -104,6 +206,7 @@ const campfire: Maker = (k, lv) => {
     for (const [x, z] of [[-1.6, 1.4], [1.6, 1.4]]) { k.post(x, z, 1.6); lantern(k, x, 1.5, z + 0.12); }
     for (let a = 0; a < 6.28; a += 0.3) k.vb.add(Math.cos(a) * 2.1, 0.03, Math.sin(a) * 2.1, 0.25, k.c(k.st.stone), { sy: 0.06 });
   }
+  if (lv >= 2) k.decor(2.2, 0.5);
   return lv >= 3 ? 1.7 : 1;
 };
 
@@ -112,26 +215,27 @@ const den: Maker = (k, lv) => {
   if (lv === 1) {
     // lean-to on four posts with a hay bed
     for (const [x, z, h] of [[-1, -0.8, 1.6], [1, -0.8, 1.6], [-1, 0.8, 0.9], [1, 0.8, 0.9]] as const) k.post(x, z, h, k.c(st.wood));
-    for (let z = -1.05; z < 1.1; z += 0.25) for (let x = -1.25; x < 1.3; x += 0.25) k.vb.add(x, 1.62 - (z + 0.8) * 0.44, z, 0.25, k.c(st.roof), { sy: 0.1 });
+    k.canopy(-1.25, 1.3, -1.05, 1.1, 1.62 - 0.11, -0.44);
     for (let x = -0.7; x < 0.75; x += 0.2) for (let z = -0.5; z < 0.4; z += 0.2) k.vb.add(x, 0.08 + k.rng.next() * 0.06, z, 0.2, k.rng.next() < 0.5 ? 0xd8b85a : 0xc4a24a, { sy: 0.16 });
     return 1.7;
   }
   const w = lv >= 3 ? 1.75 : 1.25, d = 1.25, h = lv >= 3 ? 1.75 : 1.5;
-  k.fill(-w, w, 0, h, -d, d, (x, y, z) => {
-    const doorX = lv >= 3 ? [-0.8, 0.8] : [0];
-    if (z > d - 0.3 && y < 1.05 && doorX.some(dx => Math.hypot(x - dx, (y - 0.15) * 0.7) < 0.42)) return null;
+  k.walls(-w, w, 0, h, -d, d, (x, y, z) => {
+    const doorX = [0];
+    if (z > d - 0.3 && y < 1.05 && doorX.some(dx => Math.hypot(x - dx, (y - 0.15) * 0.7) < (lv >= 3 ? 0.55 : 0.42))) return null;
     if (y < 0.3) return st.stone;
     if (Math.abs(x) > w - 0.3 || y > h - 0.3) return st.frame;
     return st.wall;
   });
   k.gable(-w, w, -d, d, h, 1.0, 0.3);
   // round door frame & paw sign
-  for (const dx of lv >= 3 ? [-0.8, 0.8] : [0]) for (let a = 0; a <= Math.PI; a += 0.3) k.vb.add(dx + Math.cos(a) * 0.45, 0.6 + Math.sin(a) * 0.45, d + 0.05, 0.12, st.frame);
+  for (const dx of [0]) for (let a = 0; a <= Math.PI; a += 0.3) k.vb.add(dx + Math.cos(a) * 0.45, 0.6 + Math.sin(a) * 0.45, d + 0.05, 0.12, st.frame);
   const sign = (x: number) => { k.vb.add(x, h - 0.15, d + 0.15, 0.4, k.c(st.wood), { sz: 0.08, sy: 0.32 }); k.glow(x, h - 0.15, d + 0.2, 0.08, st.cloth, lv >= 3 ? 2 : 1.1); for (const [ox, oy] of [[-0.09, 0.08], [0, 0.11], [0.09, 0.08]]) k.glow(x + ox, h - 0.15 + oy, d + 0.2, 0.05, st.cloth, lv >= 3 ? 2 : 1.1); };
   sign(0);
   // hay bales
   for (const x of [-w - 0.45, w + 0.45]) k.vb.add(x, 0.22, 0.6, 0.45, 0xd8b85a, { sx: 0.5, sz: 0.7 });
   if (lv >= 3) { k.fill(1, 1.5, h, h + 1.6, -0.6, -0.1, () => st.stone, false); lantern(k, -w - 0.1, 1.3, d + 0.2); }
+  k.decor(w + 0.3, h + 1);
   return h + 1.2;
 };
 
@@ -152,9 +256,10 @@ const storage: Maker = (k, lv) => {
     k.gable(-w, w, -d, d, h, 0.8, 0.3);
     for (const x of [-1.2, -0.6, 0.6]) crate(k, x, 0.12, -0.6, 0.45);
     crate(k, -0.9, 0.57, -0.6, 0.4); barrel(k, 1.2, 0.5); barrel(k, 1.2, -0.3);
+    k.decor(w + 0.3, h + 1);
     return h + 1;
   }
-  k.fill(-w, w, 0, h + 0.5, -d, d, (x, y, z) => {
+  k.walls(-w, w, 0, h + 0.5, -d, d, (x, y, z) => {
     if (z > d - 0.3 && Math.abs(x) < 0.7 && y < 1.6) return null;
     if (y < 0.3) return st.stone;
     if (Math.abs(x) > w - 0.3 || Math.abs(y - 1.1) < 0.1 || y > h + 0.2) return st.frame;
@@ -166,6 +271,7 @@ const storage: Maker = (k, lv) => {
   crate(k, -0.3, 0, 0.6, 0.45); barrel(k, 0.3, 0.6);
   for (let y = 0; y < 0.5; y += 0.25) for (let z = 0.4; z < 1.2; z += 0.25) k.vb.add(w + 0.3, y + 0.125, z, 0.25, k.c(st.wood), { sx: 0.9 });
   lantern(k, 0, h + 0.1, d + 0.2);
+  k.decor(w + 0.3, h + 1.7);
   return h + 1.8;
 };
 
@@ -183,7 +289,7 @@ const forge: Maker = (k, lv) => {
   k.vb.add(0.7, 0.58, 0.2, 0.2, st.metal, { sx: 0.55, sy: 0.12, sz: 0.25 }); k.vb.add(0.98, 0.6, 0.2, 0.1, st.metal);
   if (lv >= 2) {
     for (const [x, z] of [[-1.75, -1.25], [1.6, -1.25], [-1.75, 1.25], [1.6, 1.25]]) k.post(x, z, 2.1, k.c(st.wood));
-    for (let x = -1.9; x < 1.8; x += 0.25) for (let z = -1.4; z < 1.45; z += 0.25) { if (x > -1.05 && x < -0.55 && Math.abs(z) < 0.25) continue; k.vb.add(x, 2.12 + (z + 1.4) * 0.12, z, 0.25, k.c(st.roof), { sy: 0.1 }); }
+    k.canopy(-1.9, 1.8, -1.4, 1.45, 2.12, 0.12, (x, z) => x > -1.05 && x < -0.55 && Math.abs(z) < 0.25);
     // tool rack
     k.vb.add(1.6, 1.1, 0, 0.1, k.c(st.wood), { sz: 1.6 });
     for (const z of [-0.5, 0, 0.5]) k.vb.add(1.55, 0.85, z, 0.06, st.metal, { sy: 0.5 });
@@ -194,6 +300,7 @@ const forge: Maker = (k, lv) => {
     for (let i = 0; i < 5; i++) k.glow(0.2 + (i % 2) * 0.12, 0.15 + i * 0.1, -0.7, 0.1, 0xb49cff, 2);
     lantern(k, 1.6, 1.9, 1.35);
   }
+  if (lv >= 2) k.decor(2, 2.6);
   return lv >= 2 ? 2.6 : 1.6;
 };
 
@@ -216,14 +323,13 @@ const tower: Maker = (k, lv) => {
   if (lv >= 2) {
     for (let a = -pr; a <= pr; a += 0.25) for (const [x, z] of [[a, -pr], [a, pr], [-pr, a], [pr, a]]) k.vb.add(x, H + 0.35, z, 0.1, st.frame, { sy: 0.4 });
     for (const [x, z] of [[-pr, -pr], [pr, -pr], [-pr, pr], [pr, pr]]) k.vb.add(x, H + 0.9, z, 0.15, st.frame, { sy: 1.5 });
-    for (let x = -pr - 0.3; x <= pr + 0.3; x += 0.25) for (let z = -pr - 0.3; z <= pr + 0.3; z += 0.25) {
-      const t = Math.max(Math.abs(x), Math.abs(z)) / (pr + 0.3); k.vb.add(x, H + 1.65 + (1 - t) * 0.6, z, 0.25, k.c(st.roof), { sy: 0.1 });
-    }
+    k.peak(0, 0, pr + 0.3, H + 1.65, 0.8);
   }
   if (lv >= 3) { k.vb.add(0, H + 0.4, 0, 0.3, st.metal, { sy: 0.3 }); flame(k, 0, H + 0.55, 0, 0.9); }
   else if (lv === 2) lantern(k, pr - 0.1, H + 1.3, pr - 0.1);
   // banner
   k.vb.add(pr + 0.05, H - 0.4, 0, 0.1, st.cloth, { sx: 0.05, sy: 0.7, sz: 0.4 });
+  if (lv >= 2) k.decor(1.3, 0.2);
   return H + (lv >= 2 ? 2.4 : 0.6);
 };
 
@@ -254,6 +360,7 @@ const farm: Maker = (k, lv) => {
     for (const x of [-0.45, 0.45]) k.vb.add(x, 0.8, fr, 0.1, k.c(st.wood), { sy: 1.6 });
     for (let a = 0; a <= Math.PI; a += 0.25) { k.vb.add(Math.cos(a) * 0.45, 1.6 + Math.sin(a) * 0.25, fr, 0.1, k.c(st.wood)); k.vb.add(Math.cos(a) * 0.45, 1.62 + Math.sin(a) * 0.28, fr + 0.05, 0.12, k.c(st.plant)); }
   }
+  if (lv >= 2) k.decor(2.4, 0.5);
   return lv >= 3 ? 2 : 1;
 };
 
