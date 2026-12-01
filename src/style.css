@@ -79,3 +79,20 @@ canvas { display: block; }
 @keyframes dmg { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -36px; } }
 .banner.big b { font-size: 36px; }
 @media (max-width: 640px) { .party { width: 150px; bottom: 96px; } }
+/* camp and the day loop */
+.clock { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 4px 14px; border-radius: 8px; text-align: center; pointer-events: none; font-size: 14px; }
+.clock span { display: block; font-size: 12px; color: var(--muted); }
+.prompt small { color: var(--muted); }
+.prompt .short { color: #ff8a7a; }
+.prompt { line-height: 1.7; text-align: center; }
+.fade { position: fixed; inset: 0; background: #05070c; opacity: 0; pointer-events: none; transition: opacity .8s; }
+.fade.on { opacity: 1; }
+.summary { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: rgba(8, 10, 16, .78); backdrop-filter: blur(4px); padding: 16px; }
+.summary h2 { margin: 0 0 12px; font-size: 30px; letter-spacing: .15em; color: var(--accent); }
+.summary .sgrid { display: grid; grid-template-columns: repeat(4, minmax(90px, 1fr)); gap: 8px; }
+.summary .sgrid div { background: var(--panel); border-radius: 8px; padding: 8px; font-size: 12px; color: var(--muted); }
+.summary .sgrid b { display: block; font-size: 22px; color: var(--fg); }
+.summary .score { font-size: 22px; font-weight: 700; margin: 10px 0; }
+.summary .btns { justify-content: center; }
+.summary button { font: inherit; color: var(--fg); background: rgba(255,180,90,.25); border: 1px solid rgba(255,180,90,.6); border-radius: 6px; padding: 6px 16px; cursor: pointer; pointer-events: auto; }
+@media (max-width: 640px) { .summary .sgrid { grid-template-columns: repeat(2, 1fr); } .clock { top: auto; bottom: 140px; } }

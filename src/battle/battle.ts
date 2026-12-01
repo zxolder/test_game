@@ -41,7 +41,6 @@ const START: MemberData[] = [
   { sp: 'dawnwing', lv: 1, xp: 0, seed: 13, shiny: false, hp: -1 },
 ];
 const SLOTS: [number, number][] = [[-1.2, 1.1], [1.2, 1.1], [0, 2.1], [-2.1, 2.4], [2.1, 2.4]];
-const MAX_PARTY = 5;
 const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 
 interface Unit {
@@ -65,6 +64,9 @@ const fadeTex = (() => {
 export class Battle {
   party: Member[] = [];
   active = false;
+  /** Set by the camp: beast den raises the party size, the forge makes contracts easier. */
+  maxParty = 4;
+  contractBonus = 0;
   private units: Unit[] = [];
   private center = new THREE.Vector3();
   private R = 6;
@@ -140,11 +142,11 @@ export class Battle {
   private contract() {
     const foes = this.units.filter(u => u.side === 1 && u.alive).sort((a, b) => a.hp / a.max - b.hp / b.max);
     const u = foes[0]; if (!u || !u.wild) return;
-    if (this.party.length >= MAX_PARTY) return this.toast('隊伍已滿（最多 5 隻）', '#ff8a7a');
+    if (this.party.length >= this.maxParty) return this.toast(`隊伍已滿（最多 ${this.maxParty} 隻，升級契獸小屋可以多帶）`, '#ff8a7a');
     if (this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (u.hp / u.max > 0.4) return this.toast(`${u.c.name} 還太有精神，先打到血量 40% 以下`, '#ffd27a');
     this.explore.spend('berry', 1);
-    const chance = Math.min(0.92, 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
+    const chance = Math.min(0.95, this.contractBonus + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
     this.beam(u);
     if (Math.random() < chance) {
       u.alive = false; u.bar.remove();
@@ -167,7 +169,7 @@ export class Battle {
       // tougher regions: creatures come at you
       if (this.cool < 0) {
         const w = this.nearestWild(3.2);
-        if (w && (w.c.species.gait === 'stomp' || zoneAt(w.c.root.position.x, w.c.root.position.z).tier >= 2)) this.challenge(w);
+        if (w && (w.raid || w.c.species.gait === 'stomp' || zoneAt(w.c.root.position.x, w.c.root.position.z).tier >= 2)) this.challenge(w);
       }
       const near = this.nearestWild(6);
       this.hint.style.display = near ? '' : 'none';
@@ -390,6 +392,12 @@ export class Battle {
       for (const m of this.party) { m.hp = Math.round(statsOf(spById(m.sp), m.lv).max * 0.3); m.c.root.position.set(CAMP.x - 3 + Math.random() * 2, 0, CAMP.z + 1.5); }
     } else for (const m of this.party) if (m.hp <= 0) m.hp = 1;
     this.units = []; this.active = false; this.arena.visible = false; this.cool = 6;
+    this.renderParty(); this.save();
+  }
+
+  /** Morning at camp: everyone gets back a share of their health (fainted ones too). */
+  healAll(frac: number) {
+    for (const m of this.party) { const max = statsOf(spById(m.sp), m.lv).max; m.hp = Math.min(max, Math.max(m.hp, 0) + max * frac); }
     this.renderParty(); this.save();
   }
 

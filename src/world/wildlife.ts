@@ -9,7 +9,7 @@ import { zoneAt } from './zones';
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; tx: number; tz: number; speed: number }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; tx: number; tz: number; speed: number }
 
 function speciesFor(x: number, z: number, rng: Rng): Species {
   const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30);
@@ -46,10 +46,18 @@ export class Wildlife {
       }
     }
     // despawn far chunks
-    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
+    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
     for (const key of [...this.seen]) if (!near(key)) this.seen.delete(key);
 
     for (const w of this.list) if (!w.battle) this.think(w, dt, time, player);
+  }
+
+  /** Night raiders: they walk straight at the camp instead of wandering. */
+  spawn(sp: Species, level: number, x: number, z: number): Wild {
+    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6) });
+    c.root.position.set(x, 0, z); this.scene.add(c.root);
+    const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'move', t: 0, tx: x, tz: z, speed: 0, raid: true };
+    this.list.push(w); return w;
   }
 
   /** Take a creature out of the wild (defeated or contracted); the caller owns its Creature now. */
@@ -58,6 +66,12 @@ export class Wildlife {
   private think(w: Wild, dt: number, time: number, player: THREE.Vector3) {
     const g = w.c.root, p = g.position, sp = w.c.species;
     const dx = p.x - player.x, dz = p.z - player.z, dd = Math.hypot(dx, dz);
+    if (w.raid) {
+      const mx = w.tx - p.x, mz = w.tz - p.z, d = Math.hypot(mx, mz);
+      let speed = 0;
+      if (d > 0.6) { turnTo(g, Math.atan2(mx, mz), dt * 5); const st = Math.min(d, dt * 1.3); p.x += mx / d * st; p.z += mz / d * st; speed = 1; }
+      w.speed += (speed - w.speed) * Math.min(1, dt * 6); w.c.update(dt, time, w.speed); return;
+    }
     const shy = sp.gait === 'trot';
     if (dd < (shy ? 3.2 : 2.2) && w.state !== 'flee' && player.y < 0.5) {
       if (sp.gait === 'stomp') { w.state = 'watch'; w.t = 1.5; }

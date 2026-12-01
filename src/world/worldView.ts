@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
 import { Battle } from '../battle/battle';
+import { Camp } from '../camp/camp';
 import { Explore } from './explore';
 import { buildHouse } from './house';
 import { Player } from './player';
@@ -16,15 +17,16 @@ const dotTex = (() => {
 /** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
-  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 挑戰 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 挑戰 · B 建造 · R 睡覺 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
 
   const terrain = new Terrain(scene);
   const house = buildHouse(scene);
   const player = new Player(scene);
   const wild = new Wildlife(scene, terrain);
-  terrain.update(player.p.x, player.p.z);
   const explore = new Explore(scene, terrain, wild);
   const battle = new Battle(scene, wild, explore, player); battle.cam = camera;
+  const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
+  terrain.update(player.p.x, player.p.z);
 
   // pollen that drifts around the player
   const POLLEN = 420, pollenPos = new Float32Array(POLLEN * 3), seeds: number[][] = [];
@@ -67,6 +69,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     house.update(dt, p);
     explore.update(dt, time, p, cam.yaw, camera);
     battle.update(dt, time, player.moving);
+    camp.update(dt, time, camera);
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, dt * 6);
     const fc = battle.focus; // during a fight, frame the whole ring instead of just the player
     cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, dt * (fc ? 2.5 : 5)));
@@ -100,6 +103,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle };
+  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp };
   frame();
 }

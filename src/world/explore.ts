@@ -68,6 +68,9 @@ export class Explore {
   private taken = new Set<string>(store.get<string[]>('bf.taken', []));
   readonly inv: Record<Res, number> = { wood: 0, stone: 0, berry: 0, crystal: 0, ...store.get('bf.inv', {}) };
   private near: Node | null = null;
+  /** Set by camp buildings: watchtower widens the revealed circle, storage adds to every gather. */
+  revealR = 7;
+  gatherBonus = 0;
   // fog of war: 1 px = 2 m, centred on the camp
   private mapC = document.createElement('canvas');
   private mapX = this.mapC.getContext('2d')!;
@@ -119,11 +122,11 @@ export class Explore {
   private gather() {
     const nd = this.near; if (!nd || nd.pop) return;
     nd.pop = 0.001;
-    this.inv[nd.type] += nd.amount;
+    const got = nd.amount + this.gatherBonus; this.inv[nd.type] += got;
     this.taken.add(nd.id);
     store.set('bf.taken', [...this.taken]); store.set('bf.inv', this.inv);
     this.renderInv(nd.type);
-    this.toast(`+${nd.amount} ${RES_INFO[nd.type].name}`, RES_INFO[nd.type].color);
+    this.toast(`+${got} ${RES_INFO[nd.type].name}`, RES_INFO[nd.type].color);
   }
 
   give(r: Res, n: number) { this.inv[r] += n; store.set('bf.inv', this.inv); this.renderInv(r); }
@@ -151,7 +154,7 @@ export class Explore {
   }
 
   private reveal(px: number, pz: number) {
-    const R = 7, ccx = Math.round((px - CAMP.x) / 2) + 256, ccy = Math.round((pz - CAMP.z) / 2) + 256;
+    const R = this.revealR, ccx = Math.round((px - CAMP.x) / 2) + 256, ccy = Math.round((pz - CAMP.z) / 2) + 256;
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       if (dx * dx + dy * dy > R * R) continue;
       const cx = ccx + dx, cy = ccy + dy; if (cx < 0 || cy < 0 || cx > 511 || cy > 511) continue;
