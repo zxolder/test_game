@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Rng, hash2 } from '../core/rng';
-import { VoxelBuilder } from '../core/voxel';
+import { VoxelBuilder, boxGeo } from '../core/voxel';
 import { LEVELS, Palette, Species, resolveForm, Form } from './species';
 
 /** Voxel edge length before the level scale is applied. */
@@ -59,6 +59,7 @@ export class Creature {
   private body = new THREE.Group();
   private head = new THREE.Group();
   private eyes = new THREE.Group();
+  private face?: THREE.Mesh;
   private legs: THREE.Group[] = [];
   private arms: THREE.Group[] = [];
   private wings: THREE.Group[] = [];
@@ -180,7 +181,7 @@ export class Creature {
     blob(vb, 0, hy, hz, h.rx, h.ry, h.rz, h.square, (nx, ny, nz) => {
       if (f.plan !== 'quad') {
         // chibi face: skin in front, hair everywhere else, a fringe across the forehead
-        if (nz > 0.25 && ny < 0.32 && Math.abs(nx) < 0.82) return pal.belly;
+        if (nz > 0.5 && ny < 0.45 && Math.abs(nx) < 0.9) return pal.belly;
         return ny > 0.6 && f.glowMarks && Math.abs(nx) < 0.15 ? [pal.glow, 1.8] : pal.base;
       }
       if (ny < -0.45 && f.mane.fur) return pal.belly;
@@ -211,9 +212,18 @@ export class Creature {
       cone(0, hy + h.ry * 0.55, front, f.horn.size, 0.35, S * 3);
       if (f.horn.type === 'nosePair') cone(0, hy + h.ry * 0.85, hz + h.rz * 0.05, f.horn.size * 0.55, 0.2, S * 2);
     }
-    // eyes
+    // eyes: animals get voxel eyes; upright (humanoid) forms get the protagonist's pixel-art face
+    if (f.plan !== 'quad') {
+      const w = h.rx * 1.7, ht = w * 0.75;
+      const mat = new THREE.MeshLambertMaterial({ map: faceTexture(pal.eye, false), transparent: true, alphaTest: 0.5, emissive: 0xffffff, emissiveIntensity: 0.25, emissiveMap: faceTexture(pal.eye, false) });
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, ht), mat);
+      face.position.set(0, hy - h.ry * 0.08, hz + h.rz + S * 0.55);
+      face.userData.open = mat.map; face.userData.closed = faceTexture(pal.eye, true);
+      this.face = face;
+      this.head.add(face);
+    }
     const es = S * 1.45 * h.eye;
-    for (const sx of [-1, 1]) {
+    if (f.plan === 'quad') for (const sx of [-1, 1]) {
       const ex = sx * h.rx * 0.62, ey = hy + h.ry * 0.12, ez = hz + h.rz * 0.72;
       this.eyes.add(eyeMesh(ex, ey, ez, es, sx, pal.eye));
     }
@@ -397,10 +407,6 @@ export class Creature {
         sv.build(this.body);
       }
     }
-    // rosy cheeks on the chibi face
-    const cv = new VoxelBuilder(this.rng);
-    for (const sx of [-1, 1]) cv.add(sx * h.rx * 0.62, h.ry * 0.2 - h.ry * 0.32, h.rz * 0.3 + h.rz * 0.86, S * 0.9, 0xff9a9a, { sz: S * 0.4 });
-    cv.build(this.head);
   }
 
   // ---------------------------------------------------------------- per-frame
@@ -440,6 +446,7 @@ export class Creature {
     this.blinkT -= dt;
     if (this.blinkT < 0) { this.blinkT = this.rng.range(2, 5); }
     this.eyes.scale.y = this.blinkT < 0.12 ? 0.15 : 1;
+    if (this.face) { const m = this.face.material as THREE.MeshLambertMaterial; const t = this.blinkT < 0.12 ? this.face.userData.closed : this.face.userData.open; if (m.map !== t) { m.map = t; m.emissiveMap = t; } }
     this.fx.update(dt, time);
   }
 
@@ -469,6 +476,7 @@ export class Creature {
     this.blinkT -= dt;
     if (this.blinkT < 0) this.blinkT = this.rng.range(2, 5);
     this.eyes.scale.y = this.blinkT < 0.12 ? 0.15 : 1;
+    if (this.face) { const m = this.face.material as THREE.MeshLambertMaterial; const t = this.blinkT < 0.12 ? this.face.userData.closed : this.face.userData.open; if (m.map !== t) { m.map = t; m.emissiveMap = t; } }
     this.fx.update(dt, time);
   }
 
@@ -481,10 +489,37 @@ export class Creature {
       const m = o as THREE.Mesh;
       const mat = m.material as THREE.Material | THREE.Material[] | undefined;
       if (mat) (Array.isArray(mat) ? mat : [mat]).forEach(x => x.dispose());
-      if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine) m.geometry.dispose();
+      if (m.geometry && m.geometry !== boxGeo) m.geometry.dispose();
     });
     this.root.removeFromParent();
   }
+}
+
+/** Protagonist-style pixel face (same drawing rules as the swordswoman's sprite). */
+const faceCache = new Map<string, THREE.CanvasTexture>();
+function faceTexture(eyeHex: number, closed: boolean): THREE.CanvasTexture {
+  const key = eyeHex + ':' + closed;
+  const hit = faceCache.get(key); if (hit) return hit;
+  const W = 16, H = 12, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d')!;
+  const px = (col: string, i: number, j: number, w = 1, h = 1) => { x.fillStyle = col; x.fillRect(i, j, w, h); };
+  const eye = '#' + new THREE.Color(eyeHex).getHexString();
+  const eyeL = '#' + new THREE.Color(eyeHex).lerp(new THREE.Color(0xffd0a0), 0.55).getHexString();
+  const lash = '#2a0c0c';
+  if (closed) {
+    px(lash, 3, 6, 3); px(lash, 10, 6, 3); px(lash, 2, 5); px(lash, 13, 5);
+  } else {
+    // left eye: lash row, 2×3 iris, highlight top-left, light bottom-right, outer lash tick
+    px(lash, 3, 4, 3); px(eye, 4, 5, 2, 3); px('#ffffff', 4, 5); px(eyeL, 5, 7); px(lash, 3, 5);
+    // right eye mirrored
+    px(lash, 10, 4, 3); px(eye, 10, 5, 2, 3); px('#ffffff', 10, 5); px(eyeL, 11, 7); px(lash, 12, 5);
+  }
+  px('#ff9a90', 2, 8, 2); px('#ff9a90', 12, 8, 2);
+  px('#a03a34', 7, 9, 2);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
+  faceCache.set(key, t);
+  return t;
 }
 
 function eyeMesh(x: number, y: number, z: number, s: number, side: number, pupil: number): THREE.Group {

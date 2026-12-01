@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Rng } from './rng';
+import { U } from './stage';
 
 export const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
@@ -18,7 +19,7 @@ export class VoxelBuilder {
     (o.glow ? this.glow : this.lit).push({ x, y, z, sx: o.sx ?? s, sy: o.sy ?? s, sz: o.sz ?? s, c, glow: o.glow, j: o.jitter ?? 0.12 });
   }
 
-  build(parent: THREE.Object3D, { cast = true } = {}): THREE.Group {
+  build(parent: THREE.Object3D, { cast = true, cutout = false } = {}): THREE.Group {
     const grp = new THREE.Group();
     const mats: THREE.Material[] = [];
     const mk = (list: Vox[], mat: THREE.Material) => {
@@ -32,7 +33,9 @@ export class VoxelBuilder {
       mats.push(mat); grp.add(m); return m;
     };
     if (this.lit.length) {
-      const m = mk(this.lit, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0 }));
+      const mat = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0 });
+      if (cutout) applyCutout(mat);
+      const m = mk(this.lit, mat);
       m.castShadow = cast; m.receiveShadow = true;
     }
     if (this.glow.length) mk(this.glow, new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -60,4 +63,33 @@ export function disposeGroup(g: THREE.Object3D) {
     if (mat) (Array.isArray(mat) ? mat : [mat]).forEach(x => x.dispose());
   });
   g.removeFromParent();
+}
+
+/**
+ * See-through for scenery: fragments sitting between the camera and the player are dithered away,
+ * so trees and rocks never hide the character. Shadows are untouched (the depth pass is not patched).
+ */
+export function applyCutout(mat: THREE.Material) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uPlayer = U.uPlayer;
+    sh.vertexShader = 'varying vec3 vCutW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 cutW = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        cutW = instanceMatrix * cutW;
+      #endif
+      vCutW = (modelMatrix * cutW).xyz;`);
+    sh.fragmentShader = 'uniform vec3 uPlayer; varying vec3 vCutW;\n' + sh.fragmentShader.replace('void main() {', `void main() {
+      vec3 cutP = uPlayer + vec3(0., .9, 0.);
+      vec3 cutAB = cutP - cameraPosition;
+      float cutT = dot(vCutW - cameraPosition, cutAB) / dot(cutAB, cutAB);
+      if (cutT > 0. && cutT < .96) {
+        float cutD = length(vCutW - (cameraPosition + cutAB * cutT));
+        float cutR = 1.1 + cutT * 1.3;
+        float cutK = smoothstep(cutR, cutR * .55, cutD);
+        vec2 q = floor(gl_FragCoord.xy);
+        float bayer = fract(q.x * .5 + q.y * .75 + fract(q.y * .5) * .5 + fract(q.x * .25) * .25);
+        if (cutK > bayer) discard;
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'cutout';
 }

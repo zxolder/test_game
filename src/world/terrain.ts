@@ -137,7 +137,7 @@ export class Terrain {
         trees.push({ x, z });
       }
     }
-    const props = vb.build(this.scene);
+    const props = vb.build(this.scene, { cutout: true });
     return { key, cx, cz, ground, props, trees };
   }
 
