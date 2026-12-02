@@ -37,7 +37,7 @@ export function startGallery(stage: Stage, hud: HTMLElement) {
     items.forEach((it, i) => {
       const vb = new VoxelBuilder(new Rng(3)), b = BUILDINGS[it.bi];
       const built = buildInto(vb, b, it.lv, STYLES[it.si], 7 + it.bi);
-      const g = vb.build(scene);
+      const g = vb.build(scene, { tex: true });
       const r = Math.floor(i / cols), c = i % cols, rowN = Math.min(cols, items.length - r * cols);
       g.position.set(CENTER.x + (c - (rowN - 1) / 2) * gap, 0, CENTER.z + (r - (Math.ceil(items.length / cols) - 1) / 2) * gap * 1.3);
       g.rotation.y = -0.35;

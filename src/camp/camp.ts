@@ -143,7 +143,7 @@ export class Camp {
         vb.add((x0 + x1) / 2, 0.5, (z0 + z1) / 2, 0.04, 0xe8d8a0, { sx: Math.abs(x1 - x0) + 0.04, sz: Math.abs(z1 - z0) + 0.04 });
       vb.add(0, 0.05, 0, 0.25, 0xffd27a, { glow: 1.3, sx: 0.5, sz: 0.5, sy: 0.05 });
     }
-    p.g = vb.build(this.stage.scene, { cutout: true });
+    p.g = vb.build(this.stage.scene, { cutout: true, tex: true });
     p.g.position.set(p.x, 0, p.z); p.g.rotation.y = p.rot;
     for (const L of lights.slice(0, 2)) {
       const l = new THREE.PointLight(L.color, L.power, 6, 1.4); l.position.set(L.x, L.y, L.z); p.g.add(l);
