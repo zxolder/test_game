@@ -29,6 +29,7 @@ function speciesFor(x: number, z: number, rng: Rng): Species {
     ['shardcrab', rim * 1.2],
     ['glowmoth', 0.06 + Math.max(0, f - 0.6) * 1.2],
     ['mossdeer', lit.includes('苔語古門') ? Math.max(0, f - 0.4) * 1.2 : 0],
+    ['seraph', lit.includes('碎空之眼') && rim > 0.3 ? 0.08 : 0],
     ['stonehound', Math.hypot(x - TOWER.x, z - TOWER.z) < 22 ? 0.9 : 0],
   ];
   let r = rng.next() * w.reduce((s, [, v]) => s + v, 0);

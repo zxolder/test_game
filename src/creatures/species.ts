@@ -36,6 +36,8 @@ export interface Form {
   pattern: Pattern;
   /** Glowing markings (evolved forms). */
   glowMarks: boolean;
+  /** Humanoid beasts: skin, armour, cloth, long hair and a weapon. */
+  human?: { skin: number; armor: number; armorD: number; cloth: number; hairLen: number; sword: number };
 }
 
 export interface Species {
@@ -65,7 +67,7 @@ export const RARITY = [
   { name: '神話', color: '#ffc04a', mult: 1.6, contract: -0.35, cost: 5 },
 ];
 
-type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
+type DeepPartial<T> = { [K in keyof T]?: NonNullable<T[K]> extends object ? DeepPartial<NonNullable<T[K]>> : T[K] };
 
 export const ELEMENT_INFO: Record<Element, { name: string; color: string }> = {
   fire: { name: '火', color: '#ff7a3a' },
@@ -314,6 +316,22 @@ export const SPECIES: Species[] = [
       back: { type: 'spikes', count: 2, size: 0.1, tree: false, flowers: 0, glow: true },
       mane: { flame: false, fur: false }, pattern: 'bolts', glowMarks: false },
     evo: { body: { rx: 0.2, ry: 0.17, rz: 0.3 }, horn: { type: 'pair', size: 0.18, glow: true }, back: { count: 3 }, glowMarks: true },
+  },
+  {
+    id: 'seraph', rarity: 3, habitat: '碎空之眼點亮後，黎明的雲瀑', name: '焰翼天使', evoName: '熾天焰使', element: 'fire', gait: 'fly',
+    blurb: '人形的傳說契獸。粉色長髮、金色胸甲，一邊翅膀燃著火、一邊是白羽，手握燃燒的大劍。進化後雙翼變大、劍身更長、羽尖發光。',
+    palette: { base: 0xe07c8c, belly: 0xffe2cc, dark: 0x7a1418, accent: 0xffa040, glow: 0xffb040, eye: 0xa8202a, hard: 0xf0b848, soft: 0xfff6ec },
+    shiny: { base: 0xe8e4f0, belly: 0xffe8dc, dark: 0x2a3a7a, accent: 0x6ab0ff, glow: 0x80d0ff, eye: 0x2050c0, hard: 0xc8d4ff, soft: 0xffffff },
+    form: { plan: 'flyer', hover: 0.12, arms: { len: 0.13, thick: 0.045 }, wings: { span: 0.36, height: 0.26 }, cap: { size: 0 },
+      body: { rx: 0.085, ry: 0.11, rz: 0.07, square: 2.4, hipY: 0, frontBias: 0 },
+      legs: { len: 0.11, thick: 0.04, splay: 0, front: 0, back: 0, feet: 'paw' },
+      head: { rx: 0.13, ry: 0.12, rz: 0.12, square: 3.2, neckY: 0.18, neckZ: 0.01, snout: 0, eye: 1.3 },
+      ears: { type: 'none', size: 0, tilt: 0 }, horn: { type: 'none', size: 0, glow: false },
+      tail: { type: 'stub', len: 0, thick: 0, count: 0, flame: false },
+      back: { type: 'none', count: 0, size: 0, tree: false, flowers: 0, glow: false },
+      mane: { flame: false, fur: false }, pattern: 'none', glowMarks: false,
+      human: { skin: 0xffe2cc, armor: 0xf0b848, armorD: 0xa8681e, cloth: 0xfff6ec, hairLen: 0.26, sword: 0.32 } },
+    evo: { wings: { span: 0.48, height: 0.32 }, human: { hairLen: 0.32, sword: 0.42 }, glowMarks: true },
   },
 ];
 

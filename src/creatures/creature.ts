@@ -122,6 +122,7 @@ export class Creature {
     const b = f.body, vb = new VoxelBuilder(this.rng);
     const glowMarks = f.glowMarks;
     blob(vb, 0, 0, 0, b.rx, b.ry, b.rz, b.square, (nx, ny, nz, x, y, z) => {
+      if (f.human) { const H = f.human; return ny < -0.35 ? H.cloth : ny > 0.55 ? H.armor : nz > 0.3 ? (Math.abs(nx) < 0.2 && ny > 0 && ny < 0.35 ? [pal.glow, 2.4] : H.armor) : H.armorD; }
       if (f.plan !== 'quad') return nz > 0.35 && ny < 0.5 ? (f.plan === 'flyer' ? pal.belly : pal.soft) : (ny < -0.6 ? shade(pal.base, 0.85) : pal.base);
       if (ny < -0.45 || (nz > 0.55 && ny < 0.15 && f.mane.fur)) return pal.belly;
       const ix = vi(x), iy = vi(y), iz = vi(z);
@@ -377,14 +378,26 @@ export class Creature {
       arm.rotation.z = sx * 0.18;
       const vb = new VoxelBuilder(this.rng), t = f.arms.thick;
       for (let y = -S / 2; y > -f.arms.len; y -= S) for (let ix = -t / 2 + S / 2; ix < t / 2; ix += S) for (let iz = -t / 2 + S / 2; iz < t / 2; iz += S)
-        vb.add(ix, y, iz, S, pal.base);
-      blob(vb, 0, -f.arms.len - S * 0.3, 0, t * 0.6, t * 0.6, t * 0.6, 2, () => pal.belly);
+        vb.add(ix, y, iz, S, f.human ? (y < -f.arms.len * 0.55 ? f.human.armor : f.human.skin) : pal.base);
+      blob(vb, 0, -f.arms.len - S * 0.3, 0, t * 0.6, t * 0.6, t * 0.6, 2, () => f.human ? f.human.skin : pal.belly);
+      // humanoids carry a flaming greatsword in the right hand
+      if (f.human && sx > 0) {
+        const L = f.human.sword, hy = -f.arms.len - S * 0.3;
+        for (let i = -1; i <= 1; i++) vb.add(i * S, hy + S * 0.4, S, S, f.human.armorD);          // cross-guard
+        for (let y = 0; y < L; y += S) {
+          const k = y / L, z = S * 2 + y * 0.9;
+          vb.add(0, hy - S * 0.2 + y * 0.35, z, S, k < 0.12 ? 0xc8c0b8 : 0xfff4c8, k < 0.12 ? {} : { glow: 1.6 });
+          if (k >= 0.12) for (const side of [-1, 1]) vb.add(side * S, hy - S * 0.2 + y * 0.35, z, S, k > 0.7 ? 0xd02810 : 0xff7a20, { glow: 2.2 });
+        }
+        this.emitters.push({ obj: arm, local: new THREE.Vector3(0, hy + L * 0.3, S * 2 + L * 0.7) });
+        this.emitters.push({ obj: arm, local: new THREE.Vector3(0, hy + L * 0.15, S * 2 + L * 0.4) });
+      }
       vb.build(arm); this.body.add(arm); this.arms.push(arm);
     }
     if (f.wings.span > 0) for (const sx of [-1, 1]) {
       const wing = new THREE.Group();
       wing.position.set(sx * b.rx * 0.45, b.ry * 0.85, -b.rz * 0.75);
-      wing.rotation.y = -sx * 0.45;
+      wing.rotation.y = f.human ? sx * 0.55 : -sx * 0.45;
       const vb = new VoxelBuilder(this.rng), span = f.wings.span, ht = f.wings.height;
       for (let u = S / 2; u < span; u += S) {
         const k = u / span, top = k * ht * 0.45, len = ht * (1 - 0.5 * k) + (Math.round(u / S) % 2 ? S : 0);
@@ -393,12 +406,36 @@ export class Creature {
           let c: Paint = k < 0.3 ? pal.base : pal.soft;
           if (tipRow || k > 0.86) c = f.glowMarks && tipRow ? [pal.glow, 1.35] : pal.accent;
           if (k < 0.3 && tipRow) c = pal.soft;
+          if (f.human) c = sx < 0
+            ? (tipRow || k > 0.75 ? [k > 0.86 ? 0xc02810 : 0xe86a20, f.glowMarks ? 1.5 : 1.15] : k > 0.4 ? 0xe89a3a : 0xf0c890)
+            : (tipRow ? (f.glowMarks ? [pal.glow, 1.4] : pal.hard) : k < 0.35 ? 0xe4e0ea : 0xc8cee0);
           if (Array.isArray(c)) vb.add(sx * u, top - v, 0, S, c[0], { glow: c[1] });
           else vb.add(sx * u, top - v, 0, S, c);
         }
       }
       vb.build(wing); this.body.add(wing); this.wings.push(wing);
       this.emitters.push({ obj: wing, local: new THREE.Vector3(sx * span, span * 0.2, 0) });
+    }
+    if (f.human) {
+      // long hair falling down the back (built on the head so it follows it), with a fringe and side locks
+      const H = f.human, hv = new VoxelBuilder(this.rng), hy = h.ry * 0.2, hz = h.rz * 0.3;
+      for (let y = hy; y > hy - h.ry - H.hairLen; y -= S) {
+        const k = (hy - y) / (h.ry + H.hairLen), w = h.rx * (1.05 - k * 0.25);
+        for (let x = -w; x <= w; x += S) for (let z = hz - h.rz * 0.95; z < hz - h.rz * 0.35; z += S)
+          hv.add(x, y, z, S, k > 0.85 ? shade(pal.base, 0.8) : hash2(x * 40, y * 30) > 0.8 ? shade(pal.base, 1.12) : pal.base);
+      }
+      for (const sx of [-1, 1]) for (let y = hy; y > hy - h.ry * 1.6; y -= S) hv.add(sx * (h.rx + S * 0.3), y, hz + h.rz * 0.25, S, pal.base);
+      for (let x = -h.rx * 0.9; x <= h.rx * 0.9; x += S) {
+        const d = (Math.round(x / S) % 3 === 0 ? 2 : 1) * S;
+        for (let y = 0; y < d; y += S) hv.add(x, hy + h.ry * 0.9 - y, hz + h.rz * 0.8, S, pal.base);
+      }
+      hv.add(0, hy + h.ry + S, hz, S, pal.base); hv.add(S * 0.6, hy + h.ry + S * 2, hz, S, pal.base);   // ahoge
+      hv.add(h.rx * 0.7, hy + h.ry * 0.7, hz + h.rz * 0.3, S * 1.3, H.armor, { glow: 1.3 });          // hair ornament
+      hv.build(this.head);
+      // skirt with a gold hem
+      const sv = new VoxelBuilder(this.rng);
+      for (let y = 0; y < 0.09; y += S) { const r = b.rx * (1.05 + y * 4); for (let a = 0; a < Math.PI * 2; a += S / r) sv.add(Math.cos(a) * r, -b.ry * 0.55 - y, Math.sin(a) * r * 0.9, S, y > 0.07 ? H.armor : H.cloth); }
+      sv.build(this.body);
     }
     if (f.cap.size > 0) {
       const vb = new VoxelBuilder(this.rng), r = f.cap.size;

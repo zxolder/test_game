@@ -24,11 +24,12 @@ export const BASE: Record<string, Base> = {
   shadecat: { hp: 58, atk: 15, def: 3, rate: 1.35, move: 4.0, range: 1.0, skill: '影襲' },
   mossdeer: { hp: 80, atk: 9, def: 5, rate: 0.9, move: 3.2, range: 3.0, skill: '森之歌' },
   stonehound: { hp: 120, atk: 11, def: 10, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
+  seraph: { hp: 90, atk: 16, def: 6, rate: 1.0, move: 3.2, range: 1.3, skill: '焰翼斬' },
 };
 /** How each species' skill works. */
 const KIND: Record<string, string> = {
   emberfox: 'burst', mossshell: 'heal', voltrhino: 'chain', mushkin: 'drain', dawnwing: 'teamheal',
-  bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar',
+  bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar', seraph: 'flamewing',
 };
 /** fire → plant → thunder → fire; light and dark hurt each other. */
 const BEATS: Partial<Record<Element, Element[]>> = {
@@ -405,6 +406,12 @@ export class Battle {
       this.damage(u, v, u.atk * 3.5, true);
     } else if (kind === 'song') {
       this.ring(at(u), col, 3); for (const a of allies) a.regen = 5; this.float(u, '全隊回復', '#7cff8a');
+    } else if (kind === 'flamewing') {
+      // a sweeping flaming slash around her, and the team is fired up for a while
+      this.ring(at(u), col, 2.8);
+      for (const o of foes) if (at(o).distanceTo(at(u)) < 2.8) this.damage(u, o, u.atk * 2, true);
+      for (const a of allies) a.weak = 0;
+      this.float(u, '全隊鼓舞', col);
     } else if (kind === 'roar') {
       this.ring(at(u), col, 2.6); u.guard = 4;
       for (const o of foes) if (at(o).distanceTo(at(u)) < 2.6) { o.stun = 1; this.float(o, '暈眩', col); }
