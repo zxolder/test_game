@@ -69,11 +69,11 @@ const SPECS={
       for(const e of P.ears){const v=sdRC(x,y,z,e[0],e[1],3.4,.5);if(v<best){best=v;m=y>hy+9.6?2:0}d=smin(d,v,1.2)}
       for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=y<2.9?1:0}d=smin(d,v,1.5)}
       const tp=P.tail,tr=P.tr;
-      for(let i=0;i<3;i++){let v=noiseBump(sdRC(x,y,z,tp[i],tp[i+1],tr[i],tr[i+1]),x,y,z,.55,2,3);if(v<best){best=v;m=(i===2&&y>19.5)?3:0}d=smin(d,v,2)}
+      for(let i=0;i<3;i++){let v=noiseBump(sdRC(x,y,z,tp[i],tp[i+1],tr[i],tr[i+1]),x,y,z,.55,2,3);if(v<best){best=v;m=(i===2&&y>21.5)?3:0}d=smin(d,v,2)}
       MAT=m; return d;},
     eyes(P){return [-1,1].map(s=>{const n=[.7,.05,s*.71];return {p:[8.5+7.4*n[0],P.hy+7*n[1],7.6*n[2]],n,w:2,blush:true}})},
     nose(P){return [18,P.hy-1.6,0]},
-    fx(P){const t=P.tail[3];return [{p:[t[0],t[1]+3,t[2]],kind:'fire'}]}},
+    fx(P){const t=P.tail[3];return [{p:[t[0],t[1]+2,t[2]],kind:'ember'}]}},
 
   shadecat:{zs:1.55,keys:['base','belly','dark','accent'],eye:{5:[255,214,80],6:[255,255,230],7:[200,120,30]},eyeGlow:true,
     pose(f){const T=trot(f,2.2,1.3),hy=16.5+T.br*.3;
@@ -334,9 +334,14 @@ function renderBeast(spec,yaw,f){
   for(const E of spec.eyes(P)){
     const q=vis(E.p,E.n,.12);if(!q)continue;
     const [ex,ey,f]=q,w=f>.5?E.w:Math.max(1,E.w-1);
+    if(spec.fierce){ // evolved: narrower, slanted eyes under a dark brow that dips toward the nose
+      const c0=[E.p[0],E.p[1],0],out=dot(E.p,r)>dot(c0,r);
+      for(let i=0;i<w;i++){const inner=out?i===0:i===w-1;if(!inner)set(ex+i,ey-2,5);set(ex+i,ey-1,5);set(ex+i,ey,4);set(ex+i,ey+1,i===w-1||i===0?5:4)}
+      set(out?ex+w-1:ex,ey-1,6);
+    } else {
     for(let i=0;i<w;i++){set(ex+i,ey-2,5);set(ex+i,ey-1,5);set(ex+i,ey,5);set(ex+i,ey+1,7);if(w>2)set(ex+i,ey-3,5)}
-    if(w>=2)set(ex,ey-1,6);
-    if(E.blush){const c=[E.p[0],E.p[1],0],outward=dot(E.p,r)>dot(c,r)?w:-1; if(f>.3)set(ex+outward,ey+2,8);}
+    if(w>=2)set(ex,ey-1,6);}
+    if(E.blush&&!spec.fierce){const c=[E.p[0],E.p[1],0],outward=dot(E.p,r)>dot(c,r)?w:-1; if(f>.3)set(ex+outward,ey+2,8);}
   }
   const np=spec.nose(P); if(np){const nq=vis(np,[1,0,0],-.25); if(nq){const [x,y]=nq;mat[y*S+x]=9;if(dot([1,0,0],v)>.8&&x+1<S)mat[y*S+x+1]=9}}
   const fx=(spec.fx?spec.fx(P):[]).map(F=>{const q=proj(F.p),k=q[1]*S+q[0];
@@ -385,6 +390,7 @@ function bubble(ctx,gctx,x,y,t,seed,cols){const r=2+((seed+Math.floor(t*4))%2),y
   ctx.fillStyle=cols[0];ctx.fillRect(Math.round(x)-1,yy-1,1,1);gctx.fillStyle=cols[3];gctx.fillRect(Math.round(x)-1,yy-1,1,1);}
 function drawFx(ctx,gctx,F,t,seed){
   if(F.kind==='fire')flame(ctx,gctx,F.x,F.y,t,16,9,5,FIRE,seed);
+  else if(F.kind==='ember')flame(ctx,gctx,F.x,F.y,t,8,5,3,FIRE,seed);
   else if(F.kind==='violet')flame(ctx,gctx,F.x,F.y,t,10,6,3.5,VIOLET,seed);
   else if(F.kind==='spore')sparkle(ctx,gctx,F.x,F.y,t,7,12,16,SPORE,seed);
   else if(F.kind==='dust')sparkle(ctx,gctx,F.x,F.y+8,t,8,-10,14,DUST,seed);
@@ -434,20 +440,48 @@ const EVO: Record<string, { add?: (x: number, y: number, z: number, P: any) => E
   stonehound: { // a crystal ridge down the spine
     add(x, y, z) { return ([5, 1.5, -2, -5.5] as number[]).map((cx, i) => [sdRC(x, y, z, [cx, 14, 0], [cx - 1.2, 18.5 - i * .6, 0], 1.4, .2), 4, .2] as EvoShape); } },
 };
+/* adult proportions: [stretch x (length), y (height), z (width)] and the height above which accent markings run along the back */
+const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
+  emberfox: { w: [1.14, 1.1, .95], mark: 12 }, shadecat: { w: [1.16, 1.08, .92], mark: 11 }, windweasel: { w: [1.15, 1.08, .95], mark: 9 },
+  voltrhino: { w: [1.12, 1.06, 1.05], mark: 13.5 }, stonehound: { w: [1.1, 1.1, 1], mark: 13 }, mossdeer: { w: [1.08, 1.12, .95], mark: 16 },
+  mossshell: { w: [1.06, 1.12, 1.06] }, bubblefrog: { w: [1.08, 1.14, 1.04], mark: 8 }, mushkin: { w: [1, 1.14, 1] },
+  dawnwing: { w: [1, 1.1, 1.05] }, glowmoth: { w: [1, 1.06, 1.08] }, shardcrab: { w: [1.06, 1.1, 1.04], mark: 8 },
+};
+/* evolved face: a glowing crest on the forehead [x, y(+P.hy if rel), z offset from the head], and longer pointed ears */
+const CREST: Record<string, (P: any) => number[]> = {
+  emberfox: P => [13.4, P.hy + 5.6, 0], shadecat: P => [12.6, P.hy + 3.6, 0], windweasel: P => [13.5, P.hy + 3.2, 0], voltrhino: P => [16, P.hy + 3.6, 0],
+  stonehound: P => [14.2, P.hy + 3, 0], mossdeer: P => [13.6, P.hy + 2.6, 0], mossshell: P => [17.8, 13.6 + P.hb, 0], bubblefrog: P => [10.4, 10.5 * P.sq + P.jy, 0],
+  mushkin: P => [5.9, 13.6 * P.sq + P.jy, 0], dawnwing: P => [5.4, 24 + P.b, 0], glowmoth: P => [8.2, 18.6 + P.b, 0], shardcrab: P => [7.4, 9 + P.br * .3, 0],
+};
 function evolve(spec: any, id: string) {
-  const E = EVO[id] || {};
-  return { ...spec, zs: (spec.zs || 1.3) * (id === 'mossshell' ? .86 : id === 'shardcrab' ? .9 : 1), // size grows on the billboard (PixelBeast px), not in the sprite cell, so nothing gets cut off at the cell edge
-    map(x, y, z, P) { let d = spec.map(x, y, z, P), m = MAT;
+  const E = EVO[id] || {}, ES = EVO_SHAPE[id] || { w: [1, 1, 1] }, [WX, WY, WZ] = ES.w, k = Math.min(WX, WY, WZ);
+  const W = (p: number[] | null) => p && [p[0] * WX, p[1] * WY, p[2] * WZ];
+  return { ...spec, fierce: true, zs: (spec.zs || 1.3) * (id === 'mossshell' ? .8 : id === 'shardcrab' ? .86 : id === 'mossdeer' ? .92 : .95), // size grows on the billboard (PixelBeast px), not in the sprite cell
+    map(x, y, z, P) {
+      const xw = x / WX, yw = y / WY, zw = z / WZ;
+      let d = spec.map(xw, yw, zw, P) * k, m = MAT;
       if (E.glow != null && m === E.glow) m = 4;
-      if (E.add) for (const [v, mm, k] of E.add(x, y, z, P)) { if (v < d) m = mm; d = k > 0 ? smin(d, v, k) : Math.min(d, v); }
+      // adult markings: accent stripes running across the back
+      if (ES.mark != null && m === 0 && yw > ES.mark && xw < 5 && Math.sin(xw * 1.15 + Math.abs(zw) * .45) > .62) m = 10;
+      const cr = CREST[id]?.(P); if (cr) { const v = sdEll(xw - cr[0] - .5, yw - cr[1], zw, 1.5, 1.8, 1.4) * k; if (v < d) m = 4; d = Math.min(d, v); }
+      if (P.ears) for (const e of P.ears) { const t = e[1], v = sdRC(xw, yw, zw, [t[0] + .4, t[1] - 2, t[2]], [t[0] - 1.2, t[1] + 4.5, t[2] * 1.25], 1.6, .2) * k; if (v < d) m = 3; d = smin(d, v, .8); }
+      if (E.add) for (const [v0, mm, kk] of E.add(xw, yw, zw, P)) { const v = v0 * k; if (v < d) m = mm; d = kk > 0 ? smin(d, v, kk) : Math.min(d, v); }
       MAT = m; return d; },
-    fx(P) { return [...(spec.fx ? spec.fx(P) : []), ...(E.fx ? E.fx(P) : [])]; } };
+    eyes(P) { return spec.eyes(P).map(e => ({ ...e, p: W(e.p), w: Math.max(3, e.w + 1) })); },
+    nose(P) { return W(spec.nose(P)); },
+    fx(P) { return [...(spec.fx ? spec.fx(P).map(F => ({ ...F, kind: F.kind === 'ember' ? 'fire' : F.kind, p: W(F.p) })) : []), ...(E.fx ? E.fx(P).map(F => ({ ...F, p: W(F.p) })) : [])]; } };
+}
+/* evolved colours: deeper, more saturated body; brighter accent */
+function evoPal(pal: any) {
+  const adj = (hex, ds, dl) => { const [h, s, l] = rgbHsl(...hexRgb(hex)); return rgbHex(hslRgb(h, Math.min(1, s + ds), Math.max(.08, Math.min(.9, l + dl)))); };
+  const o = { ...pal }; for (const k of ['base', 'dark', 'hard']) if (o[k] != null) o[k] = adj(o[k], .12, -.06);
+  if (o.accent != null) o.accent = adj(o.accent, .15, .04); return o;
 }
 export const PIXEL_IDS = Object.keys(SPECS);
 function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atlas {
   const key = id + (shiny ? ':s' : '') + (fog ? ':f' + fog : '') + (evo ? ':e' : '');
   if (cache[key]) return cache[key];
-  const spec = evo ? evolve(SPECS[id], id) : SPECS[id];
+  const spec = evo ? evolve(SPECS[id], id) : SPECS[id]; if (evo) pal = evoPal(pal);
   const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
   const bx = base.getContext('2d'), gx = glow.getContext('2d');
   gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, glow.height);
