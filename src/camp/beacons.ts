@@ -44,7 +44,7 @@ export class Beacons {
     const list = this.candidates();
     if (!list.length) return this.ui.toast('身邊沒有可以派駐的契獸', '#ff8a7a');
     this.pending = { type: nd.type, amount: nd.amount, x: nd.x, z: nd.z };
-    this.menu.innerHTML = `<h3>派駐到${RES_INFO[nd.type].name}點</h3><p>每 60 秒採 ${nd.amount} 個，最多存 3 次。派駐中仍佔出營名額。</p>` +
+    this.menu.innerHTML = `<h3>派駐到${RES_INFO[nd.type].name}豐饒點</h3><p>每 60 秒採 ${nd.amount} 個，最多存 3 次。派駐中仍佔出營名額。</p>` +
       list.map((m, i) => `<div class="opt"><kbd>${i + 1}</kbd>${m.c.name} Lv${m.lv}</div>`).join('') + '<p><kbd>V</kbd> 取消</p>';
     document.body.appendChild(this.menu);
   }
@@ -90,7 +90,7 @@ export class Beacons {
   dusk() { for (const b of [...this.list]) this.collect(b, 1, false); }
   /** Remote recall from the roster: half the haul, the beast walks home to camp. */
   recall(m: Member) { const b = this.list.find(o => o.m === m); if (b) this.collect(b, 0.5, false); }
-  info(m: Member) { const b = this.list.find(o => o.m === m); return b ? `派駐在${RES_INFO[b.type].name}點，小倉 ${b.stock}/${MAX_STOCK}` : ''; }
+  info(m: Member) { const b = this.list.find(o => o.m === m); return b ? `派駐在${RES_INFO[b.type].name}豐饒點，小倉 ${b.stock}/${MAX_STOCK}` : ''; }
 
   update(dt: number, cam: THREE.Camera) {
     for (const b of this.list) if (!b.g && this.battle.party.length) this.attach(b);
