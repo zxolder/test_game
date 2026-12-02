@@ -40,7 +40,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
     shown.forEach(s => { s.c.dispose(); s.label.remove(); });
     shown = [];
     const make = (si: number, lv: number, seed: number, shiny: boolean) => {
-      const c = new Creature(SPECIES[si], { level: lv, seed, shiny, light: true });
+      const c = new Creature(SPECIES[si], { level: lv, stage: lv, seed, shiny, light: true });
       scene.add(c.root);
       const label = document.createElement('div');
       label.className = 'label';
@@ -96,7 +96,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
     const el = ELEMENT_INFO[sp.element];
     info.innerHTML = `<div class="name">${sp.name} <span class="arrow">→</span> ${sp.evoName}</div>
       <div class="el" style="--el:${el.color}">${el.name}屬性</div> <div class="el" style="--el:${RARITY[sp.rarity ?? 0].color}">${RARITY[sp.rarity ?? 0].name}</div><p class="note">出沒：${sp.habitat ?? '—'}</p><p>${sp.blurb}</p>
-      <p class="note">Lv1、Lv2 是幼體，Lv3 進化換外型，Lv4 加光環。每隻個體的體型、毛色、花紋、耳朵與尾巴長度都略有不同。</p>`;
+      <p class="note">圖鑑預覽四個外觀階段：幼體、成長、進化型、進化＋光環。遊戲裡幼體會隨等級長大到 Lv8、Lv6 起花紋發光；進化條件之後另外設計。每隻個體的體型、毛色、花紋、耳朵與尾巴長度都略有不同。</p>`;
     panel.appendChild(info);
   }
 

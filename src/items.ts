@@ -1,0 +1,43 @@
+// Loot dropped by beasts. Every knock-out drops 1–2 basic materials by body type; 30% drop an element
+// crystal; rarer species (少見 and up) have a 5% chance of their species core; the chapter boss drops
+// an island-heart shard. A successful contract drops nothing.
+
+import { ELEMENT_INFO, SPECIES, type Element, type Species } from './creatures/species';
+
+export interface ItemDef { name: string; icon: string; tint?: string; desc: string }
+
+const MAT: Record<string, string> = {
+  emberfox: 'fur', windweasel: 'fur', shadecat: 'fur', mossdeer: 'fur',
+  mossshell: 'scale', voltrhino: 'scale', bubblefrog: 'scale',
+  dawnwing: 'feather', glowmoth: 'feather', seraph: 'feather',
+  mushkin: 'spore',
+  shardcrab: 'shard', stonehound: 'shard',
+};
+const BASE: Record<string, ItemDef> = {
+  fur: { name: '獸毛', icon: 'fur', desc: '獸類契獸掉的柔軟毛皮。之後用來做護具和寢具。' },
+  scale: { name: '甲片', icon: 'scale', desc: '硬殼、鱗片類掉的甲片。之後用來強化柵欄和護甲。' },
+  feather: { name: '羽毛', icon: 'feather', desc: '飛行類掉的羽毛。之後用來做箭矢和歸巢羽。' },
+  spore: { name: '孢子', icon: 'spore', desc: '菌類掉的發光孢子。之後用來做藥和照明。' },
+  shard: { name: '晶屑', icon: 'shard', desc: '岩石類身上剝落的晶屑。之後用來打磨護符。' },
+  isleheart: { name: '島心碎片', icon: 'heart', desc: '首領守護的島心碎片。湊齊能修復島嶼的核心。' },
+};
+
+export function itemDef(id: string): ItemDef {
+  if (BASE[id]) return BASE[id];
+  if (id.startsWith('cr_')) {
+    const el = id.slice(3) as Element, info = ELEMENT_INFO[el];
+    return { name: `${info?.name ?? ''}之結晶`, icon: 'crystal', tint: info?.color, desc: `${info?.name ?? ''}屬性的結晶。之後用來進化和屬性強化。` };
+  }
+  if (id.startsWith('core_')) return { name: `${coreName(id.slice(5))}之核`, icon: 'core', desc: '只有少見以上的契獸才會留下的核心。之後是進化的關鍵素材。' };
+  return { name: id, icon: 'stone', desc: '' };
+}
+const coreName = (id: string) => SPECIES.find(s => s.id === id)?.name ?? id;
+
+/** What one knocked-out beast drops. */
+export function rollDrops(sp: Species, boss = false): [string, number][] {
+  const out: [string, number][] = [[MAT[sp.id] ?? 'fur', 1 + (Math.random() < 0.5 ? 1 : 0)]];
+  if (Math.random() < 0.3) out.push([`cr_${sp.element}`, 1]);
+  if ((sp.rarity ?? 0) >= 1 && Math.random() < 0.05) out.push([`core_${sp.id}`, 1]);
+  if (boss) out.push(['isleheart', 1], [`core_${sp.id}`, 1]);
+  return out;
+}

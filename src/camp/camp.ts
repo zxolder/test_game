@@ -1,3 +1,7 @@
+import { Beacons } from './beacons';
+import { Roster } from './roster';
+import { itemDef, rollDrops } from '../items';
+import type { Species } from '../creatures/species';
 import { iconURL } from './icons';
 import { Bag, DISH, Dish } from './bag';
 import * as THREE from 'three';
@@ -63,6 +67,8 @@ export class Camp {
   over = false;
   private plots: Plot[] = [];
   bag!: Bag;
+  beacons!: Beacons;
+  roster!: Roster;
   private style = STYLES[0];
   private nightStarted = false;
   private clock = document.createElement('div');
@@ -101,6 +107,19 @@ export class Camp {
     });
     this.defense.onBoss = () => this.clearChapter();
     this.bag = new Bag(explore, battle, (t, c) => this.toast(t, c));
+    // the storehouse sets how much of one thing you can carry
+    const cap = () => [20, 40, 60, 99][this.lv.storage ?? 0] ?? 99;
+    this.bag.cap = cap; explore.cap = cap;
+    const loot = (list: Species[], boss = false) => {
+      const got = new Map<string, number>(); let lost = 0;
+      for (const sp of list) for (const [id, n] of rollDrops(sp, boss)) { const k = this.bag.addLoot(id, n); lost += n - k; if (k) got.set(id, (got.get(id) ?? 0) + k); }
+      if (lost) this.toast('背包滿了，有些掉落物帶不走（升級倉庫可以多放）', '#ffb060');
+      return [...got].map(([id, n]) => `${itemDef(id).name} +${n}`);
+    };
+    battle.onDrops = list => loot(list);
+    this.beacons = new Beacons(stage.scene, explore, battle, player, { toast: (t, c) => this.toast(t, c), isNight: () => this.hour >= PREP_H || this.hour < 6 });
+    this.roster = new Roster(battle, this.beacons, this);
+    this.defense.onDrops = (list, boss) => { const t = loot(list, boss); if (t.length) this.toast(t.join('、'), '#c8e4ff'); };
     this.night = new WildNight(stage.scene, wild, explore, battle, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s),
       fadeTo: fn => { this.fade.classList.add('on'); setTimeout(() => { fn(); this.fade.classList.remove('on'); }, 600); },
@@ -163,7 +182,7 @@ export class Camp {
   private get isNight() { return this.hour >= NIGHT_H || this.hour < 6; }
   private raiders() { return this.wild.list.filter(w => w.raid && !w.shadow); }
   private get foesLeft() { return this.defense.active ? this.defense.left + (this.defense.done ? 0 : 1) : 0; }
-  private get inCamp() { return Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < CAMP_R; }
+  get inCamp() { return Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < CAMP_R; }
   /** Dusk prep: at 18:00 the clock waits for you while you are in camp. */
   private get holding() { return !this.watch && !this.nightStarted && this.hour >= PREP_H && this.hour < NIGHT_H && this.inCamp; }
 
@@ -243,7 +262,7 @@ export class Camp {
   private openMenu(id: string) {
     this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
   }
-  private outMax() { const d = this.lv.den ?? 0; return 3 + (d >= 1 ? 1 : 0) + (d >= 3 ? 1 : 0); }
+  outMax() { const d = this.lv.den ?? 0; return 3 + (d >= 1 ? 1 : 0) + (d >= 3 ? 1 : 0); }
   private renderMenu() {
     const party = this.battle.party, id = this.menuId;
     if (id === 'campfire') this.opts = (['soup', 'skewer', 'tea'] as Dish[]).map(d => ({
@@ -258,7 +277,7 @@ export class Camp {
     else if (id === 'den') {
       const out = party.filter(m => !m.stay).length;
       this.opts = party.map(m => ({
-        label: `${m.c.name} Lv${m.lv}：${m.stay ? '留守營地（回復快、可派駐）' : '出營跟隨'}`, ok: m.stay ? out < this.outMax() : out > 1,
+        label: `${m.c.name} Lv${m.lv}：${m.away ? '派駐中' : m.stay ? '留守營地（回復快、可派駐）' : '出營跟隨'}`, ok: m.away ? false : m.stay ? out < this.outMax() : out > 1,
         run: () => { m.stay = !m.stay; this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
       }));
     }
@@ -289,12 +308,14 @@ export class Camp {
       if (this.hour >= 24) this.hour -= 24;
       if (!this.nightStarted && was < NIGHT_H && this.hour >= NIGHT_H && (this.day <= DAYS || this.freeMode)) this.startNight();
       if (was < 6 && this.hour >= 6) this.morning();
+      if (was < PREP_H && this.hour >= PREP_H) this.beacons.dusk();
       if (was < 16 && this.hour >= 16 && !this.inCamp) this.toast('噹——16:00，太陽快下山了，該回營地了', '#ffd27a');
       if (Math.floor(was * 4) !== Math.floor(this.hour * 4)) this.save();
     }
     const h = this.hour;
     const dark = this.stage.setTime(h);
     this.night.update(dt, time, dark, this.isNight || h >= 19);
+    this.beacons.update(dt, camera);
     const far = Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z);
     this.stage.setGloom(dark * Math.min(1, Math.max(0, (far - 16) / 40)));
     if (h >= 16 && !this.isNight && this.planDay !== this.day) this.makePlan();
@@ -348,7 +369,7 @@ export class Camp {
     const b = document.createElement('div'); b.className = 'banner big show' + (long ? ' long' : ''); b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
     document.body.appendChild(b); setTimeout(() => b.remove(), long ? 8200 : 3200);
   }
-  private toast(text: string, color: string) {
+  toast(text: string, color: string) {
     const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
     t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
   }

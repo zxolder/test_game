@@ -1,6 +1,7 @@
 import type { Battle } from '../battle/battle';
 import { Explore, RES_INFO, Res } from '../world/explore';
 import { iconURL } from './icons';
+import { itemDef } from '../items';
 
 // The backpack (I): materials you carry and the dishes you cooked. Dishes are kept until you use them,
 // so you can cook in the evening and eat before a fight the next day.
@@ -15,8 +16,8 @@ const RES_DESC: Record<Res, string> = {
   wood: '蓋建築、做火把（2）和柵欄（4）。', stone: '升級建築、在鍛造爐打護符。',
   berry: '做料理的主材料，締約時也要用 1 顆當供品。', crystal: '打護符、泡晶光茶、做歸巢羽（1）。離營地越遠掉得越多。',
 };
-type Slot = { kind: 'res'; id: Res } | { kind: 'dish'; id: Dish };
-const SLOTS: Slot[] = [
+type Slot = { kind: 'res'; id: Res } | { kind: 'dish'; id: Dish } | { kind: 'loot'; id: string };
+const FIXED: Slot[] = [
   { kind: 'res', id: 'wood' }, { kind: 'res', id: 'stone' }, { kind: 'res', id: 'berry' }, { kind: 'res', id: 'crystal' },
   { kind: 'dish', id: 'soup' }, { kind: 'dish', id: 'skewer' }, { kind: 'dish', id: 'tea' },
 ];
@@ -24,17 +25,22 @@ const ORDER: Dish[] = ['soup', 'skewer', 'tea'];
 
 export class Bag {
   items: Record<Dish, number> = { soup: 0, skewer: 0, tea: 0 };
+  /** Materials dropped by beasts (fur, crystals, cores…). */
+  loot: Record<string, number> = {};
+  /** How many of one thing the bag holds; set by the camp from the storehouse level. */
+  cap: () => number = () => 20;
+  private get slots(): Slot[] { return [...FIXED, ...Object.keys(this.loot).filter(k => this.loot[k] > 0).map(id => ({ kind: 'loot' as const, id }))]; }
   private el = document.createElement('div');
   private btn = document.createElement('button');
   private sel = 0;
 
   constructor(private explore: Explore, private battle: Battle, private toast: (t: string, c: string) => void) {
-    try { Object.assign(this.items, JSON.parse(localStorage.getItem('bf.bag') ?? '{}')); } catch { /* ignore */ }
+    try { Object.assign(this.items, JSON.parse(localStorage.getItem('bf.bag') ?? '{}')); this.loot = JSON.parse(localStorage.getItem('bf.loot') ?? '{}'); } catch { /* ignore */ }
     this.el.className = 'bag';
     this.el.addEventListener('click', e => {
       const t = e.target as HTMLElement, slot = t.closest('[data-slot]') as HTMLElement | null;
       if (slot) { this.sel = +slot.dataset.slot!; this.render(); }
-      if (t.closest('[data-use]')) { const sl = SLOTS[this.sel]; if (sl.kind === 'dish') this.use(sl.id); }
+      if (t.closest('[data-use]')) { const sl = this.slots[this.sel]; if (sl?.kind === 'dish') this.use(sl.id); }
       if (t.closest('[data-close]')) this.toggle();
     });
     this.btn.className = 'bag-btn'; this.btn.innerHTML = `<img src="${iconURL('berry', 2)}" alt="">背包 <kbd>I</kbd>`;
@@ -47,16 +53,22 @@ export class Bag {
       else if (this.open && /^Arrow(Left|Right|Up|Down)$/.test(e.code)) {
         e.preventDefault(); e.stopImmediatePropagation();
         const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -5, ArrowDown: 5 }[e.code as 'ArrowLeft'] ?? 0;
-        this.sel = Math.max(0, Math.min(SLOTS.length - 1, this.sel + d)); this.render();
-      } else if (this.open && (e.code === 'Enter' || e.code === 'KeyE')) { e.stopImmediatePropagation(); const sl = SLOTS[this.sel]; if (sl.kind === 'dish') this.use(sl.id); }
+        this.sel = Math.max(0, Math.min(this.slots.length - 1, this.sel + d)); this.render();
+      } else if (this.open && (e.code === 'Enter' || e.code === 'KeyE')) { e.stopImmediatePropagation(); const sl = this.slots[this.sel]; if (sl?.kind === 'dish') this.use(sl.id); }
     }, true);
   }
 
   get open() { return this.el.isConnected; }
   toggle() { if (this.open) this.el.remove(); else { this.render(); document.body.appendChild(this.el); } }
 
-  add(d: Dish, n = 1) { this.items[d] += n; this.save(); if (this.open) this.render(); this.pop(); }
-  private save() { try { localStorage.setItem('bf.bag', JSON.stringify(this.items)); } catch { /* ignore */ } }
+  add(d: Dish, n = 1) { this.items[d] = Math.min(this.cap(), this.items[d] + n); this.save(); if (this.open) this.render(); this.pop(); }
+  /** Add dropped materials; returns how many actually fit. */
+  addLoot(id: string, n: number) {
+    const have = this.loot[id] ?? 0, got = Math.max(0, Math.min(n, this.cap() - have));
+    this.loot[id] = have + got; this.save(); if (this.open) this.render(); if (got) this.pop();
+    return got;
+  }
+  private save() { try { localStorage.setItem('bf.bag', JSON.stringify(this.items)); localStorage.setItem('bf.loot', JSON.stringify(this.loot)); } catch { /* ignore */ } }
   private pop() { this.btn.classList.remove('pop'); void this.btn.offsetWidth; this.btn.classList.add('pop'); }
 
   use(d: Dish) {
@@ -73,24 +85,26 @@ export class Bag {
   }
 
   render() {
-    const inv = this.explore.inv, b = this.battle;
-    const count = (sl: Slot) => sl.kind === 'res' ? inv[sl.id] : this.items[sl.id];
-    const cells = Array.from({ length: 10 }, (_, i) => {
-      const sl = SLOTS[i];
+    const inv = this.explore.inv, b = this.battle, slots = this.slots, cap = this.cap();
+    const count = (sl: Slot) => sl.kind === 'res' ? inv[sl.id] : sl.kind === 'dish' ? this.items[sl.id] : this.loot[sl.id] ?? 0;
+    const icon = (sl: Slot, sc = 4) => sl.kind === 'loot' ? iconURL(itemDef(sl.id).icon, sc, itemDef(sl.id).tint) : iconURL(sl.id, sc);
+    this.sel = Math.min(this.sel, slots.length - 1);
+    const cells = Array.from({ length: Math.max(15, Math.ceil(slots.length / 5) * 5) }, (_, i) => {
+      const sl = slots[i];
       if (!sl) return '<div class="slot empty"></div>';
       const n = count(sl);
-      return `<div class="slot ${i === this.sel ? 'on' : ''} ${n ? '' : 'zero'}" data-slot="${i}"><img src="${iconURL(sl.id)}" alt=""><b>${n}</b></div>`;
+      return `<div class="slot ${i === this.sel ? 'on' : ''} ${n ? '' : 'zero'} ${n >= cap ? 'full' : ''}" data-slot="${i}"><img src="${icon(sl)}" alt=""><b>${n}</b></div>`;
     }).join('');
-    const sl = SLOTS[this.sel], n = count(sl);
-    const name = sl.kind === 'res' ? RES_INFO[sl.id].name : DISH[sl.id].name;
-    const detail = sl.kind === 'res'
-      ? `<span class="tag">素材</span><p>${RES_DESC[sl.id]}</p>`
+    const sl = slots[this.sel], n = count(sl);
+    const name = sl.kind === 'res' ? RES_INFO[sl.id].name : sl.kind === 'dish' ? DISH[sl.id].name : itemDef(sl.id).name;
+    const detail = sl.kind === 'res' ? `<span class="tag">素材</span><p>${RES_DESC[sl.id]}</p>`
+      : sl.kind === 'loot' ? `<span class="tag drop">掉落物</span><p>${itemDef(sl.id).desc}</p>`
       : `<span class="tag dish">料理</span><p>${DISH[sl.id].desc}</p><div class="eff">${DISH[sl.id].effect}</div>
          <button class="use" data-use ${n ? '' : 'disabled'}>使用 <kbd>E</kbd></button>`;
     const buffs = [b.atkBuff > 1 ? '<span class="chip" style="--c:#ffb060">攻擊 +20%</span>' : '', b.tempContract > 0 ? '<span class="chip" style="--c:#a8c8ff">締約 +10%</span>' : ''].filter(Boolean).join('');
-    this.el.innerHTML = `<header><h3>背包</h3><span>${SLOTS.filter(s => count(s) > 0).length} 種道具</span><button class="x" data-close>✕</button></header>
+    this.el.innerHTML = `<header><h3>背包</h3><span>${slots.filter(s => count(s) > 0).length} 種道具 · 每種最多 ${cap} 個（倉庫升級可加）</span><button class="x" data-close>✕</button></header>
       <div class="body"><div class="slots">${cells}</div>
-        <div class="detail"><div class="big"><img src="${iconURL(sl.id, 6)}" alt=""><b>× ${n}</b></div><h4>${name}</h4>${detail}</div></div>
+        <div class="detail"><div class="big"><img src="${icon(sl, 6)}" alt=""><b>× ${n}</b></div><h4>${name}</h4>${detail}</div></div>
       <footer><span>今天生效：</span>${buffs || '<span class="none">沒有</span>'}<span class="keys"><kbd>←→↑↓</kbd> 選擇 · <kbd>E</kbd> 使用 · <kbd>I</kbd> 關閉</span></footer>`;
   }
 }

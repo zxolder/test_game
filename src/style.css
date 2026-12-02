@@ -157,3 +157,28 @@ canvas { display: block; }
 .lab .row { display: flex; flex-wrap: wrap; gap: 16px; } .lab .cell { text-align: center; font-size: 13px; color: var(--muted); }
 .lab canvas { display: block; image-rendering: pixelated; background: #1c2230; border-radius: 6px; max-width: 100%; }
 .menu .ico { width: 24px; height: 24px; image-rendering: pixelated; vertical-align: middle; margin-right: 2px; }
+.bag .tag.drop { background: #2a4a6a; color: #c8e4ff; }
+.bag .slot.full b { color: #ffb060; }
+.bag .slots { max-height: 300px; overflow-y: auto; }
+
+.roster { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 820px; max-width: calc(100vw - 32px); max-height: calc(100vh - 80px); overflow: auto; z-index: 25; font-size: 13px;
+  background: linear-gradient(180deg, rgba(46,36,28,.96), rgba(24,20,18,.96)); border: 2px solid #8a6a3e; border-radius: 12px; box-shadow: 0 0 0 4px rgba(20,14,10,.6), 0 18px 40px rgba(0,0,0,.5); }
+.roster header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: linear-gradient(180deg, #5a4128, #3e2c1c); border-bottom: 2px solid #8a6a3e; }
+.roster header h3 { margin: 0; font-size: 17px; color: #ffe7a0; letter-spacing: .15em; }
+.roster header span { color: #d8c4a0; font-size: 12px; }
+.roster header .x { margin-left: auto; background: none; border: 0; color: #d8c4a0; font-size: 16px; cursor: pointer; }
+.roster .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 12px; }
+@media (max-width: 700px) { .roster .cols { grid-template-columns: 1fr; } }
+.roster .col { background: rgba(0,0,0,.25); border: 1px dashed #5a4a34; border-radius: 8px; padding: 8px; min-height: 160px; }
+.roster .col h4 { margin: 0 0 6px; color: #ffe7a0; font-size: 14px; } .roster .col h4 small { color: #a89878; }
+.roster .empty { color: #7a6a50; text-align: center; margin-top: 30px; }
+.roster .card { display: flex; gap: 8px; align-items: center; background: #1e1812; border: 2px solid #4a3a28; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; cursor: grab; }
+.roster .card[draggable=false] { cursor: default; }
+.roster .card .dot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.roster .card .main { flex: 1; min-width: 0; } .roster .card b { color: #fff3dc; } .roster .card small { color: #c8b490; }
+.roster .card .el { font-size: 10px; padding: 0 5px; border-radius: 99px; border: 1px solid var(--c); color: var(--c); margin-left: 3px; }
+.roster .card .hp { height: 4px; background: #3a2a20; border-radius: 2px; margin: 4px 0 2px; } .roster .card .hp i { display: block; height: 100%; background: #7cff8a; border-radius: 2px; }
+.roster .card .st { color: #c8b490; font-size: 11px; }
+.roster .card button { flex: none; border: 1px solid #c8963e; background: #3e2c1c; color: #ffe7a0; border-radius: 5px; padding: 3px 8px; font: inherit; cursor: pointer; }
+.roster footer { padding: 6px 14px; color: #a89878; font-size: 12px; border-top: 1px solid #4a3a28; }
+.roster kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 5px; font-size: 11px; }

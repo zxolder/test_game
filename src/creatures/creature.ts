@@ -46,7 +46,8 @@ function varyPalette(p: Palette, rng: Rng): Palette {
 
 interface Emitter { obj: THREE.Object3D; local: THREE.Vector3 }
 
-export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean }
+/** stage: the codex's look preview (1 young … 3 evolved, 4 evolved with aura). In play the look follows the level. */
+export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean; stage?: number }
 
 const WHITE = new THREE.Color(1, 1, 1);
 export class Creature {
@@ -78,12 +79,16 @@ export class Creature {
 
   constructor(sp: Species, o: CreatureOptions = {}) {
     this.species = sp;
-    this.level = Math.max(1, Math.min(10, o.level ?? 1));
+    this.level = Math.max(1, Math.min(30, o.level ?? 1));
     this.shiny = !!o.shiny;
-    const lv = LEVELS[Math.min(4, this.level) - 1]; // looks stop changing after Lv4
+    // in play there is no automatic evolution: the young form grows a little every level up to Lv8
+    // and its markings start to glow from Lv6. Evolved looks are only previewed in the codex for now.
+    const lv = o.stage ? LEVELS[Math.min(4, o.stage) - 1]
+      : { lv: this.level, scale: 0.78 + 0.05 * (Math.min(8, this.level) - 1), evolved: false, aura: false };
     this.rng = new Rng(o.seed ?? 1);
     const rng = this.rng;
     const f = resolveForm(sp, lv.evolved);
+    if (!o.stage && this.level >= 6) f.glowMarks = true;
     // individual variation
     const sizeVar = rng.range(0.94, 1.06);
     f.ears.size *= rng.range(0.9, 1.1);

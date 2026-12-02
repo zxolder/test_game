@@ -120,17 +120,27 @@ export class Explore {
     }
   }
 
+  /** The node you stand at, for posting a beacon there: removes it like gathering, without taking anything. */
+  takeNear(): { type: Res; amount: number; x: number; z: number } | null {
+    const nd = this.near; if (!nd || nd.pop) return null;
+    nd.pop = 0.001; this.taken.add(nd.id); store.set('bf.taken', [...this.taken]);
+    return { type: nd.type, amount: nd.amount, x: nd.x, z: nd.z };
+  }
+  get nearNode() { return this.near && !this.near.pop ? this.near : null; }
+
   private gather() {
     const nd = this.near; if (!nd || nd.pop) return;
     nd.pop = 0.001;
-    const got = nd.amount + this.gatherBonus; this.inv[nd.type] += got;
+    const got = nd.amount + this.gatherBonus; this.inv[nd.type] = Math.min(Math.max(this.cap(), this.inv[nd.type]), this.inv[nd.type] + got);
     this.taken.add(nd.id);
     store.set('bf.taken', [...this.taken]); store.set('bf.inv', this.inv);
     this.renderInv(nd.type);
     this.toast(`+${got} ${RES_INFO[nd.type].name}`, RES_INFO[nd.type].color);
   }
 
-  give(r: Res, n: number) { this.inv[r] += n; store.set('bf.inv', this.inv); this.renderInv(r); }
+  /** Most of one resource you can carry (the storehouse sets it). */
+  cap: () => number = () => 999;
+  give(r: Res, n: number) { this.inv[r] = Math.min(Math.max(this.cap(), this.inv[r]), this.inv[r] + n); store.set('bf.inv', this.inv); this.renderInv(r); }
   spend(r: Res, n: number) { this.inv[r] -= n; store.set('bf.inv', this.inv); this.renderInv(); }
 
   private renderInv(flash?: Res) {
@@ -171,7 +181,7 @@ export class Explore {
   }
 
   /** Map markers supplied by the world (the ruins). */
-  markers: () => { x: number; z: number; lit: boolean }[] = () => [];
+  markers: () => { x: number; z: number; lit: boolean; color?: string }[] = () => [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -200,7 +210,7 @@ export class Explore {
       let [x, z] = at(m.x, m.z); const d = Math.hypot(x, z), R = W / 2 - 9;
       if (d > R) { x *= R / d; z *= R / d; }
       c.save(); c.translate(x, z); c.rotate(-yaw + Math.PI / 4);
-      c.fillStyle = m.lit ? '#ffd27a' : '#b89cff'; c.strokeStyle = '#000c'; c.lineWidth = 1.5;
+      c.fillStyle = m.color ?? (m.lit ? '#ffd27a' : '#b89cff'); c.strokeStyle = '#000c'; c.lineWidth = 1.5;
       c.fillRect(-4, -4, 8, 8); c.strokeRect(-4, -4, 8, 8); c.restore();
     }
     c.restore();
@@ -235,7 +245,7 @@ export class Explore {
       v.set(best.x, 0.9, best.z).project(camera);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
-      this.prompt.innerHTML = `<kbd>F</kbd> 採集 ${RES_INFO[best.type].name} ×${best.amount}`;
+      this.prompt.innerHTML = `<kbd>F</kbd> 採集 ${RES_INFO[best.type].name} ×${best.amount} · <kbd>V</kbd> 派駐契獸`;
     } else this.prompt.style.display = 'none';
 
     // name plates on wild creatures within 7 m

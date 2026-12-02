@@ -36,14 +36,34 @@ const BEATS: Partial<Record<Element, Element[]>> = {
   fire: ['plant'], plant: ['thunder', 'water'], thunder: ['fire', 'water'], water: ['fire', 'rock'], wind: ['plant'], rock: ['thunder', 'wind'], light: ['dark'], dark: ['light'],
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
-export const statsOf = (sp: Species, lv: number) => {
-  const b = BASE[sp.id], k = (1 + (lv - 1) * 0.45) * RARITY[sp.rarity ?? 0].mult;
+/** Individual aptitude 0.9–1.1, fixed per beast by its seed. */
+export const aptitude = (seed: number) => 0.9 + 0.2 * ((Math.sin(seed * 12.9898) * 43758.5453) % 1 + 1) % 1;
+/** Ability = base × (1 + 0.12 × (Lv − 1)) × rarity × aptitude. */
+export const statsOf = (sp: Species, lv: number, apt = 1) => {
+  const b = BASE[sp.id], k = (1 + (lv - 1) * 0.12) * RARITY[sp.rarity ?? 0].mult * apt;
   return { max: Math.round(b.hp * k), atk: b.atk * k, def: b.def * k, rate: b.rate, move: b.move, range: b.range, skill: b.skill };
 };
-const xpNeed = (lv: number) => lv * 60;
+export const MAX_LV = 30;
+/** XP to go from Lv L to L+1. */
+export const xpNeed = (lv: number) => Math.round(30 * lv ** 1.6);
+/** XP one beast of level `mine` gets for knocking out a foe: 15 × foe Lv × rarity × level-gap factor. */
+export function xpFor(mine: number, foeLv: number, rarity = 0) {
+  const d = foeLv - mine;
+  if (d <= -3) return 1;
+  const gap = d >= 0 ? 1 + Math.min(0.5, d * 0.1) : d === -1 ? 0.5 : 0.1;
+  return Math.max(1, Math.round(15 * foeLv * RARITY[rarity].mult * gap));
+}
+/** Give XP to a member, levelling up as needed; returns the level-up lines. */
+export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: number) {
+  const lines: string[] = [];
+  m.xp += xp;
+  while (m.lv < MAX_LV && m.xp >= xpNeed(m.lv)) { m.xp -= xpNeed(m.lv); m.lv++; lines.push(`${m.c.name} 升到 Lv${m.lv}`); }
+  if (m.lv >= MAX_LV) m.xp = 0;
+  return lines;
+}
 /** A member's stats including forged charms (+10% health and attack each). */
-export const memberStats = (m: { sp: string; lv: number; charm?: number }) => {
-  const s = statsOf(spById(m.sp), m.lv), k = 1 + (m.charm ?? 0) * 0.1;
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number }) => {
+  const s = statsOf(spById(m.sp), m.lv, aptitude(m.seed)), k = 1 + (m.charm ?? 0) * 0.1;
   return { ...s, max: Math.round(s.max * k), atk: s.atk * k };
 };
 
@@ -54,7 +74,7 @@ const store = {
 
 // ------------------------------------------------------------------ party
 interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; charm?: number; stay?: boolean }
-export interface Member extends MemberData { c: Creature; speed: number; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
+export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
   { sp: 'mossshell', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1 },
@@ -158,7 +178,7 @@ export class Battle {
     this.center.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
     const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && o.c.root.position.distanceTo(q) < 5)].slice(0, 3);
     this.units = [];
-    this.party.forEach(m => { if (m.hp > 0 && !m.stay && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
+    this.party.forEach(m => { if (m.hp > 0 && !m.stay && !m.away && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
     this.active = true; this.outcome = ''; this.log = [];
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
@@ -242,6 +262,12 @@ export class Battle {
         m.c.update(dt, time, 0); return;
       }
       m.c.lift = 0;
+      if (m.away) {
+        // working a beacon: stay by it
+        const bx = m.away.x + 0.9, bz = m.away.z + 0.4;
+        if (Math.hypot(bx - g.x, bz - g.z) > 0.3) g.set(bx, 0, bz);
+        m.c.update(dt, time, 0); return;
+      }
       if (m.stay) {
         // staying at camp: wait by the beast den
         const i = this.party.filter(o => o.stay).indexOf(m), hx = this.home.x + (i % 3) * 1.3 - 1.3, hz = this.home.z + Math.floor(i / 3) * 1.3;
@@ -417,6 +443,8 @@ export class Battle {
       for (const o of foes) if (at(o).distanceTo(at(u)) < 2.6) { o.stun = 1; this.float(o, '暈眩', col); }
     }
   }
+  /** Set by the camp: puts loot from knocked-out beasts into the bag, returns summary text. */
+  onDrops?: (species: Species[]) => string[];
   /** Set by the world: night makes some skills stronger. */
   isNight?: () => boolean;
 
@@ -452,17 +480,20 @@ export class Battle {
     const members = this.units.filter(u => u.side === 0 && u.member);
     for (const u of members) u.member!.hp = Math.max(0, Math.round(u.hp));
     if (outcome === 'win') {
-      const foes = this.units.filter(u => u.side === 1 && !u.alive);
-      const xp = foes.reduce((s, u) => s + u.c.level * 25, 0);
+      // knocked out (not contracted: a contracted foe has no wild record any more)
+      const foes = this.units.filter(u => u.side === 1 && !u.alive && u.wild);
       const lines: string[] = [];
+      let xpShown = 0;
       for (const u of members) if (u.alive) {
-        const m = u.member!; m.xp += xp;
-        while (m.lv < 10 && m.xp >= xpNeed(m.lv)) { m.xp -= xpNeed(m.lv); m.lv++; lines.push(`${m.c.name} 升到 Lv${m.lv}${m.lv === 3 ? '，進化了！' : ''}`); }
-        if (m.lv === 4) m.xp = Math.min(m.xp, xpNeed(4));
+        const m = u.member!, xp = foes.reduce((s, f) => s + xpFor(m.lv, f.c.level, f.c.species.rarity ?? 0), 0);
+        xpShown = Math.max(xpShown, xp);
+        lines.push(...grantXp(m, xp));
       }
+      const xp = xpShown;
+      const dropLines = this.onDrops?.(foes.map(f => f.c.species)) ?? [];
       const berries = foes.length + Math.floor(Math.random() * 2), crystals = foes.filter(u => u.c.level >= 3 || Math.random() < 0.15).length;
       this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
-      this.show('勝利', [`經驗 +${xp}`, `漿果 +${berries}`, crystals ? `晶石 +${crystals}` : '', ...lines].filter(Boolean).join(' · '));
+      this.show('勝利', [`經驗最多 +${xp}`, `漿果 +${berries}`, crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
     } else if (outcome === 'lose') {
       this.show('全員倒下', '回到營地休息');
     } else this.toast('撤退了', '#c9bfae');
@@ -507,7 +538,7 @@ export class Battle {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
       return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.c.name} <small>Lv${m.lv}</small></div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
-        <div class="xp"><i style="width:${m.lv >= 10 ? 100 : (m.xp / xpNeed(m.lv)) * 100}%"></i></div></div>`;
+        <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv)) * 100}%"></i></div></div>`;
     }).join('');
   }
   private show(title: string, sub: string) {
