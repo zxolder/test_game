@@ -68,6 +68,8 @@ export class Bag {
     this.loot[id] = have + got; this.save(); if (this.open) this.render(); if (got) this.pop();
     return got;
   }
+  /** Use up one of something in the bag; false if there is none. */
+  takeLoot(id: string) { if (!(this.loot[id] ?? 0)) return false; this.loot[id]--; this.save(); if (this.open) this.render(); return true; }
   private save() { try { localStorage.setItem('bf.bag', JSON.stringify(this.items)); localStorage.setItem('bf.loot', JSON.stringify(this.loot)); } catch { /* ignore */ } }
   private pop() { this.btn.classList.remove('pop'); void this.btn.offsetWidth; this.btn.classList.add('pop'); }
 

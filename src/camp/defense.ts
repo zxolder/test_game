@@ -124,11 +124,15 @@ export class Defense {
       this.ui.toast(`${next.c.name} 派駐到${s.route.name}${s.kind === 'high' ? '制高點' : '路口'}：${fit}`, ranged === (s.kind === 'high') ? '#bfe6ff' : '#ffd27a');
     } else this.ui.toast(`${s.route.name}${s.kind === 'high' ? '制高點' : '路口'}空出來了`, '#c8c8c8');
   }
+  /** Set by the camp: spend one 紋石 if there is one. */
+  useFineStone?: () => boolean;
   private buildFence() {
     const f = this.near; if (!f || 'kind' in f || f.hp > 0) return;
     if (this.explore.inv.wood < 4) return this.ui.toast('柵欄要 4 木材', '#ff8a7a');
-    this.explore.spend('wood', 4); f.hp = this.fenceHp; this.buildFenceMesh(f);
-    this.ui.toast(`${f.route.name}立起柵欄（木材 -4）`, '#ffe7a0');
+    this.explore.spend('wood', 4);
+    const strong = this.useFineStone?.() ?? false;
+    f.hp = this.fenceHp * (strong ? 2 : 1); (f as { strong?: boolean }).strong = strong; this.buildFenceMesh(f);
+    this.ui.toast(`${f.route.name}立起柵欄（木材 -4${strong ? '、紋石 -1，耐久 ×2' : ''}）`, '#ffe7a0');
   }
   private buildFenceMesh(f: Fence) {
     const vb = new VoxelBuilder(new Rng(3)), [dx, dz] = f.route.dir, l = Math.hypot(dx, dz), px = -dz / l, pz = dx / l;
@@ -241,7 +245,7 @@ export class Defense {
       const isSlot = 'kind' in n;
       const lines = isSlot
         ? [`<b>${n.route.name} · ${n.kind === 'high' ? '制高點' : '路口'}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : '適合近戰和坦：擋住敵人前進'}</small>`, `<kbd>G</kbd> 派駐：${n.member ? `${n.member.c.name}（換下一隻）` : '空'}`]
-        : [`<b>${n.route.name} · 柵欄</b>`, n.hp > 0 ? `<small>耐久 ${Math.ceil(n.hp)} / ${this.fenceHp}</small>` : `<kbd>B</kbd> 立起柵欄：木材 4<br><small>擋住這條路，直到被打壞</small>`];
+        : [`<b>${n.route.name} · 柵欄</b>`, n.hp > 0 ? `<small>耐久 ${Math.ceil(n.hp)} / ${this.fenceHp * ((n as { strong?: boolean }).strong ? 2 : 1)}</small>` : `<kbd>B</kbd> 立起柵欄：木材 4<br><small>擋住這條路，直到被打壞</small>`];
       const v = new THREE.Vector3(n.x, ('y' in n ? n.y : 0) + 2.2, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;

@@ -56,10 +56,10 @@ export class Roster {
   private move(m: Member, to: Col) {
     const from = this.where(m);
     if (from === to) return;
-    if (to === 'away' || from === 'away') return this.camp.toast('派駐要在野外的採集點設定；要叫回來請按「召回」', '#ffd27a');
+    if (to === 'away' || from === 'away') return this.camp.toast('派駐要在野外的豐饒點按 V，從留守契獸裡選；要叫回來請按「叫回」', '#ffd27a');
     if (!this.camp.inCamp) return this.camp.toast('在營地裡才能調整出營名單，野外只能查看', '#ffd27a');
     const out = this.battle.party.filter(o => !o.stay).length;
-    if (to === 'out' && out >= this.camp.outMax()) return this.camp.toast(`出營最多 ${this.camp.outMax()} 隻（派駐中的也算）`, '#ff8a7a');
+    if (to === 'out' && out >= this.camp.outMax()) return this.camp.toast(`出營最多 ${this.camp.outMax()} 隻`, '#ff8a7a');
     if (to === 'stay' && out <= 1) return this.camp.toast('至少要帶 1 隻出營', '#ff8a7a');
     if (to === 'stay' && this.battle.party.filter(o => o.stay).length >= this.camp.stayMax()) return this.camp.toast(`留守最多 ${this.camp.stayMax()} 隻（升級契獸小屋可以多住）`, '#ff8a7a');
     m.stay = to === 'stay'; if (!m.stay) m.job = undefined; this.battle.save(); this.battle.renderParty(); this.render();
@@ -94,7 +94,7 @@ export class Roster {
         <i class="dot" style="background:${el.color}"></i>
         <div class="main"><b>${m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
           <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}</div></div>
-        ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫減半，牠自己走回營地">召回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}">${col === 'out' ? '留守' : '出營'}</button>`}
+        ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}">${col === 'out' ? '留守' : '出營'}</button>`}
       </div>`;
     };
     this.el.innerHTML = `<header><h3>契獸總覽</h3><span>出營 ${out} / ${this.camp.outMax()} 隻${lock ? ' · 野外只能查看' : ' · 拖曳或按按鈕換人'}</span><button class="x" data-close>✕</button></header>

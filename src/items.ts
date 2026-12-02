@@ -19,6 +19,10 @@ const BASE: Record<string, ItemDef> = {
   feather: { name: '羽毛', icon: 'feather', desc: '飛行類掉的羽毛。之後用來做箭矢和歸巢羽。' },
   spore: { name: '孢子', icon: 'spore', desc: '菌類掉的發光孢子。之後用來做藥和照明。' },
   shard: { name: '晶屑', icon: 'shard', desc: '岩石類身上剝落的晶屑。之後用來打磨護符。' },
+  fine_wood: { name: '香木', icon: 'wood', desc: '派駐契獸在木材豐饒點偶爾找到的香木。首領夜大餐的材料。' },
+  fine_stone: { name: '紋石', icon: 'stone', desc: '派駐契獸在石材豐饒點找到的紋石。立柵欄時自動用掉 1 個，柵欄耐久 ×2。' },
+  honeyberry: { name: '蜜漿果', icon: 'berry', desc: '派駐契獸在漿果豐饒點找到的上等漿果。締約時優先使用，成功率 +15%。' },
+  purecrystal: { name: '純晶', icon: 'crystal', tint: '#e8f4ff', desc: '派駐契獸在晶石豐饒點找到的純淨晶石。打第 2 枚護符時需要 1 個。' },
   isleheart: { name: '島心碎片', icon: 'heart', desc: '首領守護的島心碎片。湊齊能修復島嶼的核心。' },
 };
 

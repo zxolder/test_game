@@ -78,7 +78,7 @@ const store = {
 
 // ------------------------------------------------------------------ party
 interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number }
-export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
+export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
   { sp: 'mossshell', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1 },
@@ -176,6 +176,8 @@ export class Battle {
     m.c.dispose(); this.renderParty(); this.save();
   }
   onRelease?: (m: Member) => void;
+  /** Set by the camp: is there a honey berry (peek) / use one. Honey berries make a contract 15% likelier. */
+  useHoney?: (peek: boolean) => boolean;
   /** Rebuild any beast whose level changed (its size and markings follow the level). */
   rebuildLevels() {
     for (const m of this.party) if (m.c.level !== m.lv) {
@@ -235,10 +237,11 @@ export class Battle {
   private contract() {
     const foes = this.units.filter(u => u.side === 1 && u.alive).sort((a, b) => a.hp / a.max - b.hp / b.max);
     const u = foes[0]; if (!u || !u.wild) return;
-    if (this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
+    const honey = this.useHoney?.(true) ?? false;
+    if (!honey && this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (u.hp / u.max > 0.4) return this.toast(`${u.c.name} 還太有精神，先打到血量 40% 以下`, '#ffd27a');
-    this.explore.spend('berry', 1);
-    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
+    if (honey) this.useHoney?.(false); else this.explore.spend('berry', 1);
+    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + (honey ? 0.15 : 0) + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
     this.beam(u);
     if (Math.random() < chance) {
       if (this.party.length >= this.outMax() + this.stayMax()) return this.askRelease(u);
@@ -328,6 +331,7 @@ export class Battle {
         m.c.update(dt, time, 0); return;
       }
       m.c.lift = 0;
+      if (m.walking) { m.c.update(dt, time, 2); return; }
       if (m.away) {
         // working a beacon: stay by it
         const bx = m.away.x + 0.9, bz = m.away.z + 0.4;

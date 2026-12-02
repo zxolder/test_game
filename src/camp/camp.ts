@@ -125,7 +125,13 @@ export class Camp {
       return [...got].map(([id, n]) => `${itemDef(id).name} +${n}`);
     };
     battle.onDrops = list => loot(list);
-    this.beacons = new Beacons(stage.scene, explore, battle, player, { toast: (t, c) => this.toast(t, c), isNight: () => this.hour >= PREP_H || this.hour < 6 });
+    this.beacons = new Beacons(stage.scene, explore, battle, player, {
+      toast: (t, c) => this.toast(t, c), isNight: () => this.hour >= PREP_H || this.hour < 6,
+      denLv: () => this.lv.den ?? 0, addLoot: (id, n) => this.bag.addLoot(id, n), home: battle.home,
+    });
+    const spendLoot = (id: string, peek = false) => { if (!(this.bag.loot[id] ?? 0)) return false; if (!peek) this.bag.takeLoot(id); return true; };
+    battle.useHoney = peek => spendLoot('honeyberry', peek);
+    this.defense.useFineStone = () => spendLoot('fine_stone');
     this.roster = new Roster(battle, this.beacons, this);
     battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();
     battle.onRelease = m => {
@@ -260,7 +266,7 @@ export class Camp {
     this.battle.healAll(heal);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
-    for (const m of this.battle.party) if (!m.stay) addBond(m, 1);
+    for (const m of this.battle.party) { if (!m.stay || m.posted) addBond(m, 1); m.posted = false; }
     this.battle.save();
     this.banner(`第 ${this.day} 天`, [`昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();
@@ -310,7 +316,9 @@ export class Camp {
     }));
     else if (id === 'forge') this.opts = party.map(m => {
       const c = m.charm ?? 0, cost: Cost = { stone: Math.ceil((6 + c * 4) * (this.worker('forge') ? 0.75 : 1)), crystal: 2 + c * 2 };
-      return { label: `${m.c.name} 的護符 ${'◆'.repeat(c)}${'◇'.repeat(3 - c)}（生命、攻擊 +10%）`, cost, ok: c < 3, run: () => { m.charm = c + 1; this.battle.save(); this.battle.renderParty(); return `${m.c.name} 戴上了第 ${c + 1} 枚護符`; } };
+      // the second charm slot opens with a pure crystal (only dispatched beasts find them)
+      const needPure = c === 1, hasPure = (this.bag.loot.purecrystal ?? 0) > 0;
+      return { label: `${m.c.name} 的護符 ${'◆'.repeat(c)}${'◇'.repeat(3 - c)}（生命、攻擊 +10%）${needPure ? `<small>第 2 枚要純晶 1${hasPure ? '' : '（派駐晶石豐饒點取得）'}</small>` : ''}`, cost, ok: c < 3 && (!needPure || hasPure), run: () => { if (needPure) this.bag.takeLoot('purecrystal'); m.charm = c + 1; this.battle.save(); this.battle.renderParty(); return `${m.c.name} 戴上了第 ${c + 1} 枚護符`; } };
     });
     else if (id === 'den') {
       const out = party.filter(m => !m.stay).length;
