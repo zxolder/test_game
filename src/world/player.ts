@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { hash2 } from '../core/rng';
 import { blocked, supportAt } from './collision';
 import { heightAt } from './height';
+import { heroAtlas, HW, HH, HOX, HOY, HDIRS, HFR } from './heroSprite';
+const HPX = .023; // same pixel density as the beasts (art direction)
+function makeHeroSheet() {
+  const a = heroAtlas();
+  const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / HFR, 1 / HDIRS); return t; };
+  return { map: tex(a.base), emi: tex(a.glow), tips: a.tips as number[][][] };
+}
 
 // ================= pixel-art character: 火花劍士 (drawn in code) =================
 const SW = 32, SH = 40, NF = 6, PX = .046;
@@ -91,7 +98,8 @@ export class Player {
   winded = false;
   vy = 0; face = 1; walkT = 0; moving = false; running = false;
   readonly sprite: THREE.Mesh;
-  private sheet = makeSheet();
+  private sheet = makeHeroSheet();
+  private hx = 1; private hz = 0;
   private shadow: THREE.Mesh;
   readonly swordLight = new THREE.PointLight(0xff6a2a, 2.5, 4, 1.5);
   readonly tip = new THREE.Vector3();
@@ -104,7 +112,7 @@ export class Player {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
         THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
     };
-    const geo = new THREE.PlaneGeometry(SW * PX, SH * PX); geo.translate(0, SH * PX / 2 - 2 * PX, 0);
+    const geo = new THREE.PlaneGeometry(HW * HPX, HH * HPX); geo.translate(0, (HOY - HH / 2) * HPX, 0);
     const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
     this.sprite = new THREE.Mesh(geo, mat); this.sprite.castShadow = true; this.sprite.receiveShadow = true; scene.add(this.sprite);
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!;
@@ -136,6 +144,7 @@ export class Player {
       if (can(p.x + mx, p.z)) p.x += mx;
       if (can(p.x, p.z + mz)) p.z += mz;
       if (Math.abs(ix) > .1) this.face = ix > 0 ? 1 : -1;
+      const ml = Math.hypot(mx, mz) || 1; this.hx = mx / ml; this.hz = mz / ml;
       this.walkT += sp * 2.6;
     }
     const g = Math.max(supportAt(p.x, p.z, p.y), heightAt(p.x, p.z));
@@ -148,11 +157,14 @@ export class Player {
     } else { p.y += (g - p.y) * Math.min(1, dt * 18); this.vy = 0; this.grounded = true; }
 
     const fr = this.moving ? 2 + (Math.floor(this.walkT) % 4) : Math.floor(time * 1.7) % 2;
-    this.sheet.map.offset.x = this.sheet.emi.offset.x = fr / NF;
-    this.sprite.position.copy(p); this.sprite.rotation.y = camYaw; this.sprite.scale.x = this.face;
+    // pick the drawn direction from the heading relative to the camera
+    const cx = Math.sin(camYaw), cz = Math.cos(camYaw);
+    const a = Math.atan2(cx * this.hx + cz * this.hz, cx * -this.hz + cz * this.hx), dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+    for (const t of [this.sheet.map, this.sheet.emi]) t.offset.set(fr / HFR, 1 - (dir + 1) / HDIRS);
+    this.sprite.position.copy(p); this.sprite.rotation.y = camYaw; this.sprite.scale.x = 1;
     this.shadow.position.set(p.x, p.y + .03, p.z);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
-    const tx = (28 - 16) * PX * this.face, ty = (SH - 2 - 17) * PX;
+    const tp = this.sheet.tips[dir][fr], tx = (tp[0] - HOX) * HPX, ty = (HOY - tp[1]) * HPX;
     this.tip.set(p.x + rx * tx, p.y + ty, p.z + rz * tx);
     this.swordLight.position.copy(this.tip);
     this.swordLight.intensity = 2.2 + Math.sin(time * 23) * .4 + Math.sin(time * 37) * .3;

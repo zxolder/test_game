@@ -192,3 +192,6 @@ export class PixelBeast {
     this.bob = 0;
   }
 }
+
+/* shared with other pixel-art generators (hero) */
+export { ramp, bayer, vnoise, sdEll, sdRC, smin, cam, dot, mk, flame, FIRE };
