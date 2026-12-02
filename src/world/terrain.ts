@@ -155,7 +155,7 @@ export class Terrain {
       if (CAMP_CLEAR(x, z) || this.cleared(x, z) || inside(x, z) < 2) { rng.next(); continue; }
       const f = forestness(x, z), roll = rng.next();
       vb.yOff = heightAt(x, z);
-      if (roll < (f - 0.38) * 1.6) { this.tree(vb, rng, x, z, rng.range(0.8, 1.3), key); trees.push({ x, z }); }
+      if (roll < (f - 0.38) * 1.6) { this.tree(vb, rng, x, z, rng.range(0.8, 1.25) * (f > 0.55 && rng.next() < 0.45 ? 1.55 : 1), key); trees.push({ x, z }); }
       else if (roll > 0.93) this.crowns.push({ x, y: vb.yOff - 0.1, z, k: rng.range(0.8, 1.2), seed: Math.floor(rng.next() * 64), bush: true });
       else if (roll > 0.88) {
         const r = rng.range(0.35, 0.8);

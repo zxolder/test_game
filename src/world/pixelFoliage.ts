@@ -128,12 +128,18 @@ export function buildFoliage(list: Crown[]): THREE.Group {
     const flip = (n: number) => (r() < 0.5 ? -n : n);
     if (!c.bush) put(trunks[c.seed % 2], M(c.x, c.y, c.z, flip(k), k));
     // clumps scattered through an ellipsoid crown; shade by height so the top catches the sun
-    const N = c.bush ? 4 : 16, cy = c.bush ? c.y + 0.45 * k : c.y + 5.2 * k, rx = (c.bush ? 0.6 : 2.2) * k, ry = (c.bush ? 0.3 : 1.5) * k;
-    for (let i = 0; i < N; i++) {
-      const a = r() * Math.PI * 2, u = r() * 2 - 1, rr = Math.cbrt(r()) * 0.85 + 0.15;
-      const ox = Math.cos(a) * Math.sqrt(1 - u * u) * rr * rx, oy = u * rr * ry, oz = Math.sin(a) * Math.sqrt(1 - u * u) * rr * rx;
-      const h = oy / ry, shade = h > 0.3 ? 2 : h < -0.35 ? 0 : 1, s = (c.bush ? 0.45 : 0.85 + r() * 0.4) * k;
-      put(clumps[shade][Math.floor(r() * 2)], M(c.x + ox, cy + oy, c.z + oz, flip(s), s));
+    // crowns are stacked in tiers (a wide lower skirt, a fuller middle, a small top) so dense woods
+    // close over into a canopy; bushes are a single low tier
+    const tiers = c.bush ? [[0.45, 0.6, 0.3, 4]] : [[4.4, 2.9, 0.9, 12], [5.6, 2.5, 1.0, 14], [6.8, 1.6, 0.7, 8]];
+    for (const [ty, trx, tryy, tn0] of tiers) {
+      const tn = Math.round(tn0 * (c.bush ? 1 : k * k)); // wider crown = more clumps, clumps keep their size
+      const cy = c.y + ty * k, rx = trx * k, ry = tryy * k;
+      for (let i = 0; i < tn; i++) {
+        const a = r() * Math.PI * 2, u = r() * 2 - 1, rr = Math.cbrt(r()) * 0.8 + 0.2;
+        const ox = Math.cos(a) * Math.sqrt(1 - u * u) * rr * rx, oy = u * rr * ry, oz = Math.sin(a) * Math.sqrt(1 - u * u) * rr * rx;
+        const yy = ty + oy / k, shade = yy > 6.2 ? 2 : yy < 4.6 ? 0 : 1, s = c.bush ? 0.45 * k : 0.85 + r() * 0.4;
+        put(clumps[shade][Math.floor(r() * 2)], M(c.x + ox, cy + oy, c.z + oz, flip(s), s));
+      }
     }
     if (c.shaft) { const sm = new THREE.Mesh(shaftGeo, shaftMat); sm.position.set(c.x + 0.6, c.y + 4.4 * k, c.z); face(sm); sm.renderOrder = 2; grp.add(sm); }
   }
