@@ -161,7 +161,7 @@ canvas { display: block; }
 .bag .slot.full b { color: #ffb060; }
 .bag .slots { max-height: 300px; overflow-y: auto; }
 
-.roster { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 820px; max-width: calc(100vw - 32px); max-height: calc(100vh - 80px); overflow: auto; z-index: 25; font-size: 13px;
+.roster { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 940px; max-width: calc(100vw - 32px); max-height: calc(100vh - 80px); overflow: auto; z-index: 25; font-size: 13px;
   background: linear-gradient(180deg, rgba(46,36,28,.96), rgba(24,20,18,.96)); border: 2px solid #8a6a3e; border-radius: 12px; box-shadow: 0 0 0 4px rgba(20,14,10,.6), 0 18px 40px rgba(0,0,0,.5); }
 .roster header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: linear-gradient(180deg, #5a4128, #3e2c1c); border-bottom: 2px solid #8a6a3e; }
 .roster header h3 { margin: 0; font-size: 17px; color: #ffe7a0; letter-spacing: .15em; }
@@ -229,3 +229,20 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .banner b { color: var(--gold); text-shadow: 0 3px 0 var(--wood-0), 0 0 18px rgba(255,180,90,.35); }
 .bag, .roster { background: var(--studs), var(--grain), linear-gradient(180deg, rgba(46,36,28,.97), rgba(24,20,18,.97)); }
 .bag header, .roster header { background: var(--grain), linear-gradient(180deg, #5a4128, #3e2c1c); }
+
+/* batch 2: den jobs and bond hearts in the roster */
+.roster .hearts { color: #ff8aa0; font-size: 11px; letter-spacing: 1px; }
+.roster .jobs { padding: 0 12px 10px; }
+.roster .jobs h4 { margin: 0 0 6px; color: #ffe7a0; font-size: 14px; } .roster .jobs h4 small { color: #a89878; font-weight: 400; }
+.roster .jgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+@media (max-width: 700px) { .roster .jgrid { grid-template-columns: 1fr 1fr; } }
+.roster .job { background: rgba(0,0,0,.25); border: 1px dashed #5a4a34; border-radius: 6px; padding: 6px 8px; }
+.roster .job.busy { border-style: solid; border-color: #7a9a4a; }
+.roster .job.off { opacity: .5; }
+.roster .job b { color: #fff3dc; margin-right: 4px; }
+.roster .job .el { font-size: 10px; padding: 0 5px; border-radius: 99px; border: 1px solid var(--c); color: var(--c); margin-left: 3px; }
+.roster .job .st { color: #c8b490; font-size: 11px; margin-top: 2px; }
+.roster .job .who { color: #9ff0a0; font-size: 12px; margin-top: 2px; min-height: 16px; }
+.roster .job .who button { border: 0; background: none; color: #d8c4a0; cursor: pointer; padding: 0 2px; }
+.roster .card button + button { margin-left: 4px; }
+.menu.release { z-index: 40; left: 50%; top: 50%; right: auto; transform: translate(-50%, -50%); }

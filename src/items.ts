@@ -33,6 +33,9 @@ export function itemDef(id: string): ItemDef {
 }
 const coreName = (id: string) => SPECIES.find(s => s.id === id)?.name ?? id;
 
+/** The basic material a species leaves (also given when you set one free). */
+export const baseMat = (sp: Species) => MAT[sp.id] ?? 'fur';
+
 /** What one knocked-out beast drops. */
 export function rollDrops(sp: Species, boss = false): [string, number][] {
   const out: [string, number][] = [[MAT[sp.id] ?? 'fur', 1 + (Math.random() < 0.5 ? 1 : 0)]];

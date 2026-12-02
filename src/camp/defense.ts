@@ -155,6 +155,17 @@ export class Defense {
     if (bossNight) { const last = this.plan[this.plan.length - 1]; last.routes = [...ROUTES]; last.n += 2; (last as { chief?: boolean }).chief = true; }
     return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}${waves} 波（${[...new Set(this.plan.flatMap(w => w.routes.map(r => r.name)))].join('、')}）`;
   }
+  /** Which way tonight's sub-boss comes (the watchtower beast spots it). */
+  bossRoute() { const w = this.plan.find(o => o.boss); return w ? w.routes.map(r => r.name).join('和') : ''; }
+  /** A thunder beast on the wall mends one broken or damaged fence each night. */
+  repairOne() {
+    const f = this.fences.find(o => (o as { broke?: boolean }).broke) ?? this.fences.find(o => o.hp > 0 && o.hp < this.fenceHp);
+    if (!f) return '';
+    (f as { broke?: boolean }).broke = false; f.hp = this.fenceHp; if (f.g) disposeGroup(f.g); this.buildFenceMesh(f);
+    return f.route.name;
+  }
+  /** A released beast leaves its night post. */
+  forget(m: Member) { for (const sl of this.slots) if (sl.member === m) sl.member = undefined; this.savePosts(); }
   start() { this.active = true; this.wave = -1; this.waveT = 2; }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
   get done() { return this.active && this.wave >= this.plan.length - 1 && this.left === 0; }
@@ -301,7 +312,7 @@ export class Defense {
       const target = shooter ?? blocker;
       if (fence && !target) {
         if (f.cd <= 0) { f.cd = 1 / f.rate; fence.hp -= f.atk; this.float(new THREE.Vector3(fence.x, 0, fence.z), 1, `${Math.round(f.atk)}`, '#ffb070');
-          if (fence.hp <= 0) { fence.hp = 0; if (fence.g) disposeGroup(fence.g); fence.g = undefined; this.ui.toast(`${f.route.name}的柵欄被打壞了`, '#ff8a7a'); } }
+          if (fence.hp <= 0) { fence.hp = 0; (fence as { broke?: boolean }).broke = true; if (fence.g) disposeGroup(fence.g); fence.g = undefined; this.ui.toast(`${f.route.name}的柵欄被打壞了`, '#ff8a7a'); } }
         continue;
       }
       if (target) {

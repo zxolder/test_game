@@ -1,4 +1,4 @@
-import type { Battle } from '../battle/battle';
+import { addBond, type Battle } from '../battle/battle';
 import { Explore, RES_INFO, Res } from '../world/explore';
 import { iconURL } from './icons';
 import { itemDef } from '../items';
@@ -77,6 +77,9 @@ export class Bag {
     if (d === 'skewer' && this.battle.atkBuff > 1) return this.toast('今天已經吃過烤肉串了', '#ff8a7a');
     if (d === 'tea' && this.battle.tempContract > 0) return this.toast('今天已經喝過晶光茶了', '#ff8a7a');
     this.items[d]--; this.save();
+    // sharing a meal: +2 bond for everyone out with you
+    for (const m of this.battle.party) if (!m.stay) addBond(m, 2);
+    this.battle.save();
     if (d === 'soup') this.battle.healAll(0.5);
     if (d === 'skewer') { this.battle.atkBuff = 1.2; this.battle.renderParty(); }
     if (d === 'tea') this.battle.tempContract = 0.1;

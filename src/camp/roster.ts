@@ -1,5 +1,6 @@
 import { ELEMENT_INFO, RARITY } from '../creatures/species';
-import { memberStats, spById, type Battle, type Member } from '../battle/battle';
+import { hearts, memberStats, spById, type Battle, type Member } from '../battle/battle';
+import { JOBS } from './jobs';
 import type { Beacons } from './beacons';
 
 // 契獸總覽板 (Tab): every contracted beast in three columns — out with you, staying at camp, posted at a
@@ -14,7 +15,7 @@ export class Roster {
   private drag: Member | null = null;
 
   constructor(private battle: Battle, private beacons: Beacons,
-    private camp: { inCamp: boolean; outMax(): number; toast(t: string, c: string): void }) {
+    private camp: { inCamp: boolean; outMax(): number; stayMax(): number; lv: Record<string, number>; toast(t: string, c: string): void }) {
     this.el.className = 'roster';
     addEventListener('keydown', e => {
       if (e.code === 'Tab') { e.preventDefault(); this.toggle(); }
@@ -27,15 +28,21 @@ export class Roster {
       if (r) { const m = this.battle.party.find(o => o.seed === +r.dataset.recall!); if (m) { this.beacons.recall(m); this.render(); } }
       const sw = t.closest('[data-swap]') as HTMLElement | null;
       if (sw) { const m = this.battle.party.find(o => o.seed === +sw.dataset.swap!); if (m) this.move(m, m.stay ? 'out' : 'stay'); }
+      const wk = t.closest('[data-work]') as HTMLElement | null;
+      if (wk) { const m = this.battle.party.find(o => o.seed === +wk.dataset.work!); if (m) { if (m.job) this.setJob(m, undefined); else { const j = JOBS.find(o => o.els.includes(spById(m.sp).element) && (this.camp.lv[o.id] ?? 0) > 0 && !this.battle.party.some(x => x.job === o.id)); if (j) this.setJob(m, j.id); else this.camp.toast('沒有適合牠屬性、而且空著的工位', '#ffd27a'); } } }
+      const un = t.closest('[data-unjob]') as HTMLElement | null;
+      if (un) { const m = this.battle.party.find(o => o.job === un.dataset.unjob); if (m) this.setJob(m, undefined); }
     });
     this.el.addEventListener('dragstart', e => {
       const c = (e.target as HTMLElement).closest('[data-seed]') as HTMLElement | null;
       this.drag = c ? this.battle.party.find(o => o.seed === +c.dataset.seed!) ?? null : null;
     });
-    this.el.addEventListener('dragover', e => { if ((e.target as HTMLElement).closest('[data-col]')) e.preventDefault(); });
+    this.el.addEventListener('dragover', e => { if ((e.target as HTMLElement).closest('[data-col],[data-job]')) e.preventDefault(); });
     this.el.addEventListener('drop', e => {
       const col = ((e.target as HTMLElement).closest('[data-col]') as HTMLElement | null)?.dataset.col as Col | undefined;
-      if (this.drag && col) this.move(this.drag, col);
+      const job = ((e.target as HTMLElement).closest('[data-job]') as HTMLElement | null)?.dataset.job;
+      if (this.drag && job) this.setJob(this.drag, job);
+      else if (this.drag && col) this.move(this.drag, col);
       this.drag = null;
     });
   }
@@ -53,12 +60,27 @@ export class Roster {
     const out = this.battle.party.filter(o => !o.stay).length;
     if (to === 'out' && out >= this.camp.outMax()) return this.camp.toast(`出營最多 ${this.camp.outMax()} 隻（派駐中的也算）`, '#ff8a7a');
     if (to === 'stay' && out <= 1) return this.camp.toast('至少要帶 1 隻出營', '#ff8a7a');
-    m.stay = to === 'stay'; this.battle.save(); this.battle.renderParty(); this.render();
+    if (to === 'stay' && this.battle.party.filter(o => o.stay).length >= this.camp.stayMax()) return this.camp.toast(`留守最多 ${this.camp.stayMax()} 隻（升級契獸小屋可以多住）`, '#ff8a7a');
+    m.stay = to === 'stay'; if (!m.stay) m.job = undefined; this.battle.save(); this.battle.renderParty(); this.render();
+  }
+
+  /** Put a beast staying at camp to work at a building (one per building, element must fit). */
+  private setJob(m: Member, id: string | undefined) {
+    if (!id) { m.job = undefined; this.battle.save(); return this.render(); }
+    if (!this.camp.inCamp) return this.camp.toast('在營地裡才能安排工作', '#ffd27a');
+    const j = JOBS.find(o => o.id === id)!;
+    if (!(this.camp.lv[id] ?? 0)) return this.camp.toast(`還沒蓋${j.name}`, '#ff8a7a');
+    if (!m.stay || m.away) return this.camp.toast('只有留守的契獸可以工作', '#ff8a7a');
+    if (!j.els.includes(spById(m.sp).element)) return this.camp.toast(`${j.name}需要${j.els.map(e => ELEMENT_INFO[e].name).join('或')}屬性的契獸`, '#ff8a7a');
+    for (const o of this.battle.party) if (o.job === id) o.job = undefined;
+    m.job = id; this.battle.save(); this.render();
+    this.camp.toast(`${m.c.name} 開始在${j.name}工作：${j.effect}`, '#9ff0a0');
   }
 
   private status(m: Member) {
     if (m.away) return this.beacons.info(m);
     if (m.hp <= 0) return '倒下了，回營火睡一覺';
+    if (m.stay && m.job) return `在${JOBS.find(j => j.id === m.job)?.name ?? ''}工作`;
     return m.stay ? '在契獸小屋休息' : '跟在你身邊';
   }
 
@@ -66,18 +88,25 @@ export class Roster {
     const party = this.battle.party, out = party.filter(o => !o.stay).length, lock = !this.camp.inCamp;
     const card = (m: Member) => {
       const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[sp.rarity ?? 0], s = memberStats(m);
-      const col = this.where(m);
+      const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>
-        <div class="main"><b>${m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span>
+        <div class="main"><b>${m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
           <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}</div></div>
-        ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫減半，牠自己走回營地">召回</button>` : lock ? '' : `<button data-swap="${m.seed}">${col === 'out' ? '留守' : '出營'}</button>`}
+        ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫減半，牠自己走回營地">召回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}">${col === 'out' ? '留守' : '出營'}</button>`}
       </div>`;
     };
     this.el.innerHTML = `<header><h3>契獸總覽</h3><span>出營 ${out} / ${this.camp.outMax()} 隻${lock ? ' · 野外只能查看' : ' · 拖曳或按按鈕換人'}</span><button class="x" data-close>✕</button></header>
       <div class="cols">${COLS.map(([c, name]) => {
         const list = party.filter(m => this.where(m) === c);
-        return `<div class="col" data-col="${c}"><h4>${name} <small>${list.length}</small></h4>${list.map(card).join('') || '<p class="empty">（空）</p>'}</div>`;
-      }).join('')}</div><footer><kbd>Tab</kbd> 開關</footer>`;
+        const max = c === 'out' ? ` / ${this.camp.outMax()}` : c === 'stay' ? ` / ${this.camp.stayMax()}` : '';
+        return `<div class="col" data-col="${c}"><h4>${name} <small>${list.length}${max}</small></h4>${list.map(card).join('') || '<p class="empty">（空）</p>'}</div>`;
+      }).join('')}</div>
+      <div class="jobs"><h4>留守工作 <small>把留守的契獸拖到建築上，或按「工作」</small></h4><div class="jgrid">${JOBS.map(j => {
+        const built = (this.camp.lv[j.id] ?? 0) > 0, w = party.find(m => m.job === j.id);
+        return `<div class="job ${built ? '' : 'off'} ${w ? 'busy' : ''}" data-job="${j.id}"><b>${j.name}</b>${j.els.map(e => `<span class="el" style="--c:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</span>`).join('')}
+          <div class="st">${built ? j.effect : '還沒蓋'}</div><div class="who">${w ? `${w.c.name} <button data-unjob="${j.id}">✕</button>` : built ? '（空）' : ''}</div></div>`;
+      }).join('')}</div></div>
+      <footer><kbd>Tab</kbd> 開關 · ♥ 羈絆：一起出營、吃料理、首領夜並肩作戰會增加</footer>`;
   }
 }

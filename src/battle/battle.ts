@@ -62,10 +62,14 @@ export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: 
   return lines;
 }
 /** A member's stats including forged charms (+10% health and attack each). */
-export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number }) => {
-  const s = statsOf(spById(m.sp), m.lv, aptitude(m.seed)), k = 1 + (m.charm ?? 0) * 0.1;
-  return { ...s, max: Math.round(s.max * k), atk: s.atk * k };
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number }) => {
+  const sp = spById(m.sp), s = statsOf(sp, m.lv, aptitude(m.seed)), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
+  return { ...s, max: Math.round(s.max * k * h), atk: s.atk * k * h, def: s.def * h };
 };
+/** Bond: 0–5 hearts, 10 points each (15 for rare and up). Each heart is +2% to every stat. */
+export const heartCost = (sp: string) => (spById(sp).rarity ?? 0) >= 2 ? 15 : 10;
+export const hearts = (m: { sp: string; bond?: number }) => Math.min(5, Math.floor((m.bond ?? 0) / heartCost(m.sp)));
+export function addBond(m: { sp: string; bond?: number }, n: number) { m.bond = Math.min(5 * heartCost(m.sp), (m.bond ?? 0) + n); }
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -73,7 +77,7 @@ const store = {
 };
 
 // ------------------------------------------------------------------ party
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; charm?: number; stay?: boolean }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
@@ -107,7 +111,6 @@ export class Battle {
   party: Member[] = [];
   active = false;
   /** Set by the camp: beast den raises the party size, the forge makes contracts easier. */
-  maxParty = 4;
   contractBonus = 0;
   /** Out in the dark wild the party does not recover on its own. */
   noRegen = false;
@@ -162,7 +165,22 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, charm, stay }) => ({ sp, lv, xp, seed, shiny, hp, charm, stay }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, charm, stay, job, bond }) => ({ sp, lv, xp, seed, shiny, hp, charm, stay, job, bond }))); }
+
+  /** Let a beast go back to the wild. */
+  release(m: Member) {
+    const u = this.units.find(o => o.member === m);
+    if (u) { u.alive = false; u.bar.remove(); this.units = this.units.filter(o => o !== u); }
+    this.party = this.party.filter(o => o !== m);
+    this.onRelease?.(m);
+    m.c.dispose(); this.renderParty(); this.save();
+  }
+  onRelease?: (m: Member) => void;
+  /** Set by the camp: how many may come along, and how many the den can house. */
+  outMax = () => 3;
+  stayMax = () => 0;
+  private pendingU: Unit | null = null;
+  private relEl = document.createElement('div');
 
   // ------------------------------------------------------------------ encounters
   private nearestWild(max: number) {
@@ -198,27 +216,56 @@ export class Battle {
   private contract() {
     const foes = this.units.filter(u => u.side === 1 && u.alive).sort((a, b) => a.hp / a.max - b.hp / b.max);
     const u = foes[0]; if (!u || !u.wild) return;
-    if (this.party.length >= this.maxParty) return this.toast(`隊伍已滿（最多 ${this.maxParty} 隻，升級契獸小屋可以多帶）`, '#ff8a7a');
     if (this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (u.hp / u.max > 0.4) return this.toast(`${u.c.name} 還太有精神，先打到血量 40% 以下`, '#ffd27a');
     this.explore.spend('berry', 1);
     const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
     this.beam(u);
     if (Math.random() < chance) {
-      u.alive = false; u.bar.remove();
-      this.wild.release(u.wild); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
-      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: Math.floor(Math.random() * 1e6), shiny: u.c.shiny, hp: Math.round(u.max * 0.5) }, u.c.root.position, u.c);
-      this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
-      this.toast(`締約成功！${u.c.name} 加入隊伍`, '#ffe7a0');
-      this.renderParty(); this.save();
+      if (this.party.length >= this.outMax() + this.stayMax()) return this.askRelease(u);
+      this.bind(u);
     } else {
       u.mana = 100; this.toast(`${u.c.name} 掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
+    }
+  }
+
+  /** The contract took, but the den is full: pick one to set free, or give this one up. The fight waits. */
+  private askRelease(u: Unit) {
+    this.pendingU = u; this.paused = true;
+    const list = this.party.filter(m => !m.away);
+    this.relEl.className = 'menu release';
+    this.relEl.innerHTML = `<h3>契約成功，但小屋住滿了</h3><p>出營＋留守最多 ${this.outMax() + this.stayMax()} 隻。選一隻放生（留下 2 個牠的素材），或放棄 ${u.c.name}。</p>` +
+      list.map((m, i) => `<div class="opt" data-rel="${i}"><kbd>${i + 1}</kbd>放生 ${m.c.name} Lv${m.lv}${m.stay ? '（留守）' : ''}</div>`).join('') +
+      `<div class="opt" data-rel="-1"><kbd>0</kbd>放棄這次締約（${u.c.name} 會繼續戰鬥）</div>`;
+    const done = (i: number) => {
+      removeEventListener('keydown', key, true); this.relEl.remove(); this.paused = false;
+      const pu = this.pendingU; this.pendingU = null; if (!pu || !pu.alive) return;
+      if (i < 0 || !list[i]) { pu.mana = 100; this.toast(`放棄了和 ${pu.c.name} 的契約`, '#c9bfae'); return; }
+      this.toast(`${list[i].c.name} 回到了野外`, '#c9bfae'); this.release(list[i]); this.bind(pu);
+    };
+    const key = (e: KeyboardEvent) => { if (/^Digit[0-9]$/.test(e.code)) { e.stopImmediatePropagation(); done(+e.code.slice(5) - 1); } };
+    this.relEl.onclick = e => { const o = (e.target as HTMLElement).closest('[data-rel]') as HTMLElement | null; if (o) done(+o.dataset.rel!); };
+    addEventListener('keydown', key, true); document.body.appendChild(this.relEl);
+  }
+  paused = false;
+
+  private bind(u: Unit) {
+    {
+      u.alive = false; u.bar.remove();
+      if (u.wild) this.wild.release(u.wild); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
+      // a full party sends the newcomer home to the den
+      const stay = this.party.filter(o => !o.stay).length >= this.outMax();
+      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: Math.floor(Math.random() * 1e6), shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay }, u.c.root.position, u.c);
+      if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
+      this.toast(`締約成功！${u.c.name} ${stay ? '先回契獸小屋留守（出營名額滿了）' : '加入隊伍'}`, '#ffe7a0');
+      this.renderParty(); this.save();
     }
   }
 
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, playerMoving: boolean) {
     this.shake = Math.max(0, this.shake - dt * 2.5);
+    if (this.paused) return;
     if (this.freeze > 0) { this.freeze -= dt; this.tickFx(dt); return; } // hit-stop
     this.cool -= dt;
     const p = this.player.p;

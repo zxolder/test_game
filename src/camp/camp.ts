@@ -1,6 +1,6 @@
 import { Beacons } from './beacons';
 import { Roster } from './roster';
-import { itemDef, rollDrops } from '../items';
+import { baseMat, itemDef, rollDrops } from '../items';
 import type { Species } from '../creatures/species';
 import { iconURL } from './icons';
 import { Bag, DISH, Dish } from './bag';
@@ -17,6 +17,8 @@ import type { Wildlife } from '../world/wildlife';
 import { CAMP } from '../world/zones';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
 import { WildNight } from './wildnight';
+import { JOBS } from './jobs';
+import { addBond, spById } from '../battle/battle';
 import { Defense } from './defense';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
@@ -24,9 +26,14 @@ import { Defense } from './defense';
 // run is scored.
 
 type Cost = Partial<Record<Res, number>>;
+// beast den: how many come along / stay at camp, by den level (0 = not built yet)
+const DEN_OUT = [3, 3, 3, 4, 4, 5, 5], DEN_STAY = [0, 3, 5, 7, 10, 13, 16];
+/** Highest level per building, and the highest one chapter 1 lets you build. */
+const MAX_LV: Record<string, number> = { den: 6 };
+const CH1_LV: Record<string, number> = { den: 2 };
 const COSTS: Record<string, Cost[]> = {
   campfire: [{}, { wood: 6, stone: 4 }, { wood: 12, stone: 10, crystal: 2 }],
-  den: [{ wood: 8 }, { wood: 15, stone: 6 }, { wood: 20, stone: 12, crystal: 2 }],
+  den: [{ wood: 6 }, { wood: 12, stone: 8 }, { wood: 20, stone: 14, crystal: 4 }, { wood: 28, stone: 20, crystal: 8 }, { wood: 36, stone: 28, crystal: 12 }, { wood: 45, stone: 36, crystal: 18 }],
   storage: [{ wood: 6 }, { wood: 12, stone: 4 }, { wood: 20, stone: 10 }],
   forge: [{ stone: 8 }, { wood: 8, stone: 12 }, { stone: 15, crystal: 4 }],
   tower: [{ wood: 10 }, { wood: 16, stone: 6 }, { wood: 10, stone: 16, crystal: 3 }],
@@ -35,7 +42,7 @@ const COSTS: Record<string, Cost[]> = {
 };
 const EFFECT: Record<string, string[]> = {
   campfire: ['睡覺回復隊伍 50% 體力', '睡覺回復 75%', '睡覺回復全部體力'],
-  den: ['隊伍上限 5 隻', '隊伍上限 6 隻', '隊伍上限 7 隻'],
+  den: [1, 2, 3, 4, 5, 6].map(l => `出營 ${DEN_OUT[l]} 隻 · 留守 ${DEN_STAY[l]} 隻`),
   storage: ['每次採集 +1', '每次採集 +1', '每次採集 +2'],
   forge: ['締約成功率 +8%', '締約成功率 +16%', '締約成功率 +24%'],
   tower: ['小地圖視野變大', '視野再變大', '視野最大，夜襲提早預警'],
@@ -119,6 +126,12 @@ export class Camp {
     battle.onDrops = list => loot(list);
     this.beacons = new Beacons(stage.scene, explore, battle, player, { toast: (t, c) => this.toast(t, c), isNight: () => this.hour >= PREP_H || this.hour < 6 });
     this.roster = new Roster(battle, this.beacons, this);
+    battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();
+    battle.onRelease = m => {
+      this.defense.forget(m);
+      const id = baseMat(spById(m.sp)), n = this.bag.addLoot(id, 2);
+      if (n) this.toast(`${m.c.name} 留下了 ${itemDef(id).name} +${n}`, '#c8e4ff');
+    };
     this.defense.onDrops = (list, boss) => { const t = loot(list, boss); if (t.length) this.toast(t.join('、'), '#c8e4ff'); };
     this.night = new WildNight(stage.scene, wild, explore, battle, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s),
@@ -158,7 +171,6 @@ export class Camp {
     const L = (id: string) => this.lv[id] ?? 0;
     this.explore.revealR = 7 + L('tower') * 2;
     this.explore.gatherBonus = [0, 1, 1, 2][L('storage')];
-    this.battle.maxParty = 4 + L('den');
     this.battle.contractBonus = L('forge') * 0.08;
   }
 
@@ -168,7 +180,8 @@ export class Camp {
 
   private upgrade() {
     const p = this.near; if (!p || this.over) return;
-    const lv = this.lv[p.id] ?? 0; if (lv >= 3) return;
+    const lv = this.lv[p.id] ?? 0; if (lv >= (MAX_LV[p.id] ?? 3)) return;
+    if (lv >= (CH1_LV[p.id] ?? 99)) return this.toast('需要第 2 章的素材才能再升級', '#ffd27a');
     const cost = COSTS[p.id][lv];
     const cap = this.explore.cap?.() ?? 99;
     for (const r of Object.keys(cost) as Res[]) if (cost[r]! > cap) return this.toast(`${RES_INFO[r].name}要 ${cost[r]}，超過背包上限 ${cap}，先升級倉庫`, '#ff8a7a');
@@ -200,11 +213,17 @@ export class Camp {
     this.defense.start();
     this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
   }
-  private makePlan() { this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.lv.wall ?? 0, this.bossReady() && !this.chapterClear); }
+  private makePlan() {
+    this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.lv.wall ?? 0, this.bossReady() && !this.chapterClear);
+    const w = this.worker('tower'), r = this.defense.bossRoute();
+    if (w && r) this.planText += `，${w.c.name}看到頭目會從${r}來`;
+  }
   /** Set by the world: true once every ruin on the island is lit. */
   bossReady: () => boolean = () => false;
   chapterClear = (() => { try { return localStorage.getItem('bf.ch1') === '1'; } catch { return false; } })();
   private clearChapter() {
+    for (const m of this.battle.party) if (!m.stay || m.post) addBond(m, 5);
+    this.battle.save();
     this.chapterClear = true; try { localStorage.setItem('bf.ch1', '1'); } catch { /* ignore */ }
     this.banner('第 1 章 完', '森冠巨龜倒下了，碎空之眼的光柱接上了天空。始源島恢復了平靜……（晶石 +12）', true);
   }
@@ -229,10 +248,19 @@ export class Camp {
     this.day++;
     const berries = [0, 2, 4, 7][this.lv.farm ?? 0];
     if (berries) this.explore.give('berry', berries);
-    const heal = [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1];
+    // what the beasts at home did overnight
+    const made: string[] = [], wk = (id: string) => this.worker(id);
+    if (wk('farm')) { this.explore.give('berry', 1); made.push(`${wk('farm')!.c.name} 漿果 +1`); }
+    if (wk('storage')) { this.explore.give('stone', 1); made.push(`${wk('storage')!.c.name} 石材 +1`); }
+    if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
+    if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
+    const heal = Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0));
     this.battle.healAll(heal);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
-    this.banner(`第 ${this.day} 天`, [berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    // bond: a day out together
+    for (const m of this.battle.party) if (!m.stay) addBond(m, 1);
+    this.battle.save();
+    this.banner(`第 ${this.day} 天`, [`昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();
   }
 
@@ -264,7 +292,13 @@ export class Camp {
   private openMenu(id: string) {
     this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
   }
-  outMax() { const d = this.lv.den ?? 0; return 3 + (d >= 1 ? 1 : 0) + (d >= 3 ? 1 : 0); }
+  outMax() { return DEN_OUT[this.lv.den ?? 0] ?? 5; }
+  stayMax() { return DEN_STAY[this.lv.den ?? 0] ?? 16; }
+  /** The beast working at a building, if its element fits the job. */
+  worker(id: string) {
+    const j = JOBS.find(o => o.id === id); if (!j || !(this.lv[id] ?? 0)) return undefined;
+    return this.battle.party.find(m => m.job === id && m.stay && !m.away && j.els.includes(spById(m.sp).element));
+  }
   private renderMenu() {
     const party = this.battle.party, id = this.menuId;
     if (id === 'campfire') this.opts = (['soup', 'skewer', 'tea'] as Dish[]).map(d => ({
@@ -273,17 +307,17 @@ export class Camp {
       run: () => { this.bag.add(d); return `做好了${DISH[d].name}，放進背包（按 I 查看、使用）`; },
     }));
     else if (id === 'forge') this.opts = party.map(m => {
-      const c = m.charm ?? 0, cost: Cost = { stone: 6 + c * 4, crystal: 2 + c * 2 };
+      const c = m.charm ?? 0, cost: Cost = { stone: Math.ceil((6 + c * 4) * (this.worker('forge') ? 0.75 : 1)), crystal: 2 + c * 2 };
       return { label: `${m.c.name} 的護符 ${'◆'.repeat(c)}${'◇'.repeat(3 - c)}（生命、攻擊 +10%）`, cost, ok: c < 3, run: () => { m.charm = c + 1; this.battle.save(); this.battle.renderParty(); return `${m.c.name} 戴上了第 ${c + 1} 枚護符`; } };
     });
     else if (id === 'den') {
       const out = party.filter(m => !m.stay).length;
       this.opts = party.map(m => ({
-        label: `${m.c.name} Lv${m.lv}：${m.away ? '派駐中' : m.stay ? '留守營地（回復快、可派駐）' : '出營跟隨'}`, ok: m.away ? false : m.stay ? out < this.outMax() : out > 1,
-        run: () => { m.stay = !m.stay; this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
+        label: `${m.c.name} Lv${m.lv}：${m.away ? '派駐中' : m.stay ? '留守營地（回復快、可派駐）' : '出營跟隨'}`, ok: m.away ? false : m.stay ? out < this.outMax() : out > 1 && party.filter(o => o.stay).length < this.stayMax(),
+        run: () => { m.stay = !m.stay; if (!m.stay) m.job = undefined; this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
       }));
     }
-    const head = id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻` : '';
+    const head = id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻 · 留守 ${party.filter(m => m.stay).length} / ${this.stayMax()} 隻（Tab 總覽可以安排工作）` : '';
     const inv = this.explore.inv, have = (['wood', 'stone', 'berry', 'crystal'] as Res[]).map(r => `${RES_INFO[r].name} ${inv[r]}`).join('　');
     this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}` + this.opts.map((o, i) =>
       `<div class="opt ${o.ok === false ? 'off' : ''}"><kbd>${i + 1}</kbd>${o.label}${o.cost ? `<small>${this.costText(o.cost)}</small>` : ''}</div>`).join('') +
@@ -347,7 +381,8 @@ export class Camp {
       const lv = this.lv[best.id] ?? 0, b = BUILDINGS.find(x => x.id === best!.id)!;
       const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
       if (lv > 0 && MENUS.includes(best.id)) lines.push(`<kbd>F</kbd> ${MENU_NAME[best.id]}`);
-      if (lv < 3) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
+      if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
+      else if (lv < (MAX_LV[best.id] ?? 3)) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
       if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.holding ? '<kbd>N</kbd> 開始守夜（太陽下山）' : '<small>18:00 黃昏可以整備，按 N 開始守夜</small>');
       const v = new THREE.Vector3(best.x, 2.4, best.z).project(camera);
