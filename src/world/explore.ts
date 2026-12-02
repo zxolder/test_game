@@ -7,7 +7,7 @@ import { iconURL } from '../camp/icons';
 import { HOUSE } from './house';
 import { CHUNK, Terrain, dirtness, forestness } from './terrain';
 import type { Wildlife } from './wildlife';
-import { CAMP, RINGS, zoneAt } from './zones';
+import { BIOMES, CAMP, RINGS, biomeAt, waterAt, zoneAt } from './zones';
 import { inside } from './island';
 
 // Step 2, exploration: resource nodes to gather, a minimap with fog of war, name plates on
@@ -31,12 +31,13 @@ interface Node { id: string; type: Res; x: number; z: number; g: THREE.Group; am
 // 豐饒點: about ten fixed rich spots across the island (2–3 per ring, crystal ones only in the outer ring),
 // plus one beside every lit ruin. Only these take a dispatch beacon. Hand-gathering one gives double and it
 // grows back the next day. Ordinary nodes can only be gathered by hand.
-const RICH_BASE: { type: Res; r: number; a: number }[] = [
-  { type: 'wood', r: 24, a: 0.6 }, { type: 'berry', r: 26, a: 3.4 },
-  { type: 'wood', r: 58, a: 1.7 }, { type: 'stone', r: 62, a: 3.9 }, { type: 'berry', r: 60, a: 5.6 },
-  { type: 'stone', r: 98, a: 0.3 }, { type: 'wood', r: 96, a: 2.6 }, { type: 'berry', r: 100, a: 4.6 },
-  { type: 'crystal', r: 128, a: 1.2 }, { type: 'crystal', r: 128, a: 4.0 },
-];
+// Placed by eco-zone (planning spec): wood in 苔語林 / 螢菇林, stone in 雷石荒原 / 碎空之緣, berries on the camp
+// slope and in 鏡湖溪谷, crystal only at the rim. `b` is the compass bearing in degrees (north = -z, clockwise).
+const RICH_BASE: { type: Res; r: number; a: number }[] = ([
+  { type: 'berry', r: 26, b: 120 }, { type: 'berry', r: 28, b: 20 }, { type: 'wood', r: 46, b: 262 },
+  { type: 'wood', r: 64, b: 248 }, { type: 'stone', r: 64, b: 108 }, { type: 'berry', r: 64, b: 186 },
+  { type: 'wood', r: 100, b: 305 }, { type: 'stone', r: 126, b: 12 }, { type: 'crystal', r: 128, b: 80 }, { type: 'crystal', r: 128, b: 228 },
+] as { type: Res; r: number; b: number }[]).map(o => ({ type: o.type, r: o.r, a: (o.b - 90) * Math.PI / 180 }));
 interface RichSpec { id: string; type: Res; x: number; z: number; amount: number }
 
 function buildNode(type: Res, rng: Rng): THREE.Group {
@@ -129,9 +130,11 @@ export class Explore {
     for (let i = 0; i < n; i++) {
       const id = `${cx},${cz},${i}`;
       const x = cx * CHUNK + rng.range(1.5, CHUNK - 1.5), z = cz * CHUNK + rng.range(1.5, CHUNK - 1.5);
-      const zone = zoneAt(x, z), f = forestness(x, z), roll = rng.next();
-      const type: Res = zone.tier >= 1 && roll < 0.06 + zone.tier * 0.06 ? 'crystal'
-        : roll < 0.15 + f * 0.6 ? 'wood' : roll < 0.75 ? 'berry' : 'stone';
+      const zone = zoneAt(x, z), roll = rng.next(), b = zone.biome;
+      // each zone leans to its own material: woods give wood, the dry and rocky east and rim give stone
+      const [pw, pb] = b === 'moss' || b === 'shroom' ? [0.6, 0.8] : b === 'thunder' || b === 'rim' ? [0.1, 0.2] : b === 'lake' ? [0.2, 0.75] : [0.3, 0.7];
+      const type: Res = roll < (b === 'rim' ? 0.3 : zone.tier >= 1 ? 0.03 + zone.tier * 0.03 : 0) ? 'crystal'
+        : rng.next() < pw ? 'wood' : rng.next() < (pb - pw) / (1 - pw) ? 'berry' : 'stone';
       if (this.taken.has(id) || !this.terrain.isOpen(x, z) || Math.hypot(x - CAMP.x, z - CAMP.z) < 8) continue;
       const g = buildNode(type, rng);
       g.position.set(x, heightAt(x, z), z); g.rotation.y = rng.range(0, 6.28);
@@ -211,9 +214,11 @@ export class Explore {
   // ------------------------------------------------------------------ fog of war + minimap
   private paintCell(cx: number, cy: number) {
     const x = (cx - 256) * 2 + CAMP.x, z = (cy - 256) * 2 + CAMP.z;
-    const f = forestness(x, z), d = dirtness(x, z);
-    let col = f > 0.62 ? '#2c4a22' : f > 0.5 ? '#3d6128' : '#5c8a32';
-    if (d < 0.3) col = '#8a6a44';
+    const f = forestness(x, z), d = dirtness(x, z), b = biomeAt(x, z), w = waterAt(x, z);
+    let col = (b === 'camp' || b === 'moss') && f > 0.62 ? '#2c4a22' : b === 'camp' && f > 0.5 ? '#3d6128' : BIOMES[b].map;
+    if (d < 0.3 && (b === 'camp' || b === 'wind')) col = '#8a6a44';
+    if (w.shore > 0.3) col = '#b8a878';
+    if (w.wet > 0.3) col = '#4f9fc4';
     if (x > HOUSE.x0 - 1 && x < HOUSE.x1 + 1 && z > HOUSE.z0 - 1 && z < HOUSE.z1 + 1) col = '#c8b48a';
     this.mapX.fillStyle = col; this.mapX.fillRect(cx, cy, 1, 1);
   }

@@ -1,45 +1,46 @@
 import * as THREE from 'three';
-import { Rng, seedOf, fbm } from '../core/rng';
+import { Rng, seedOf } from '../core/rng';
 import { Creature } from '../creatures/creature';
 import { SPECIES, Species } from '../creatures/species';
 import { blocked } from './collision';
-import { CHUNK, Terrain, forestness } from './terrain';
-import { CAMP, zoneAt } from './zones';
+import { CHUNK, Terrain } from './terrain';
+import { BiomeId, CAMP, biomeAt, zoneAt } from './zones';
 
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
 const TOWER = { x: CAMP.x + Math.cos(3.6) * 96, z: CAMP.z + Math.sin(3.6) * 96 };
 
-function speciesFor(x: number, z: number, rng: Rng): Species {
-  const f = forestness(x, z), dry = fbm(x * 0.04 + 90, z * 0.04 - 30), r0 = Math.hypot(x - CAMP.x, z - CAMP.z);
-  const rim = Math.max(0, (r0 - 105) / 30), lit = litRuins();
-  const w: [string, number][] = [
-    ['emberfox', 0.5 + (0.5 - f)],
-    ['mossshell', 0.3 + Math.max(0, f - 0.45) * 3],
-    ['voltrhino', 0.2 + Math.max(0, 0.45 - dry) * 3],
-    ['mushkin', 0.15 + Math.max(0, f - 0.5) * 4],
-    ['dawnwing', 0.35 + Math.max(0, 0.5 - f)],
-    ['bubblefrog', 0.1 + Math.max(0, dry - 0.55) * 4],
-    ['windweasel', r0 > 35 && r0 < 85 ? 0.45 + Math.max(0, 0.4 - f) : 0.05],
-    ['shardcrab', rim * 1.2],
-    ['glowmoth', 0.06 + Math.max(0, f - 0.6) * 1.2],
-    ['mossdeer', lit.includes('苔語古門') ? Math.max(0, f - 0.4) * 1.2 : 0],
-    ['seraph', lit.includes('碎空之眼') && rim > 0.3 ? 0.08 : 0],
-    ['stonehound', Math.hypot(x - TOWER.x, z - TOWER.z) < 22 ? 0.9 : 0],
-  ];
-  let r = rng.next() * w.reduce((s, [, v]) => s + v, 0);
-  for (const [id, v] of w) { if ((r -= v) < 0) return byId(id); }
-  return SPECIES[0];
+// Chapter 1 spawn table (planning spec): main 60%, second 30%, rare 10%. A slot whose condition (time of day,
+// lit ruin, ...) isn't met goes to the main species. Rain and thunderstorms don't exist yet, so those rares wait.
+type Slot = [string, (h: number, lit: string[]) => boolean];
+const ok = () => true, never = () => false;
+const TABLE: Record<BiomeId, [string, Slot, Slot]> = {
+  camp: ['mossshell', ['emberfox', ok], ['dawnwing', h => h >= 6 && h < 9]],
+  wind: ['windweasel', ['emberfox', ok], ['dawnwing', ok]],
+  moss: ['mossshell', ['mushkin', ok], ['mossdeer', (_, lit) => lit.includes('苔語古門')]],
+  lake: ['bubblefrog', ['mossshell', ok], ['bubblefrog', never]],
+  shroom: ['mushkin', ['glowmoth', h => h >= 18 || h < 6], ['shadecat', never]],
+  thunder: ['voltrhino', ['shardcrab', ok], ['voltrhino', never]],
+  rim: ['shardcrab', ['voltrhino', ok], ['seraph', (h, lit) => lit.includes('碎空之眼') && h >= 5 && h < 8]],
+};
+
+function speciesFor(x: number, z: number, rng: Rng, hour: number): Species {
+  if (Math.hypot(x - TOWER.x, z - TOWER.z) < 22 && rng.next() < 0.5) return byId('stonehound');
+  const [main, sec, rare] = TABLE[biomeAt(x, z)], lit = litRuins(), r = rng.next();
+  const slot = r < 0.6 ? null : r < 0.9 ? sec : rare;
+  return byId(slot && slot[1](hour, lit) ? slot[0] : main);
 }
 
 export class Wildlife {
   list: Wild[] = [];
   private seen = new Set<string>();
+  /** Hour of the day (set by the camp clock): some species only come out at dawn or at night. */
+  hour: () => number = () => 12;
   constructor(private scene: THREE.Scene, private terrain: Terrain) {}
 
   update(dt: number, time: number, player: THREE.Vector3) {
@@ -54,12 +55,12 @@ export class Wildlife {
       for (let i = 0; i < n; i++) {
         const x = cx * CHUNK + rng.range(1, CHUNK - 1), z = cz * CHUNK + rng.range(1, CHUNK - 1);
         if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6) continue;
-        const sp = speciesFor(x, z, rng);
+        const sp = speciesFor(x, z, rng, this.hour());
         const [lo, hi] = zoneAt(x, z).lv, level = Math.min(hi, lo + (rng.next() < 0.35 ? 1 : 0));
         const c = new Creature(sp, { level, seed: seedOf(cx, cz, i), shiny: rng.next() < 0.03 });
         c.root.position.set(x, 0, z); c.root.rotation.y = rng.range(0, 6.28);
         this.scene.add(c.root);
-        this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: x, tz: z, speed: 0 });
+        this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: x, tz: z, speed: 0, home: biomeAt(x, z) });
       }
     }
     // despawn far chunks
@@ -90,11 +91,13 @@ export class Wildlife {
       w.speed += (speed - w.speed) * Math.min(1, dt * 6); w.c.update(dt, time, w.speed); return;
     }
     const shy = sp.gait === 'trot';
+    // creatures stay in their own eco-zone
+    const homeOk = (x: number, z: number) => !w.home || biomeAt(x, z) === w.home;
     if (dd < (shy ? 3.2 : 2.2) && w.state !== 'flee' && player.y < 0.5) {
       if (sp.gait === 'stomp') { w.state = 'watch'; w.t = 1.5; }
       else {
         const tx = p.x + (dx / dd) * 4, tz = p.z + (dz / dd) * 4;
-        if (this.terrain.isOpen(tx, tz)) { w.state = 'flee'; w.tx = tx; w.tz = tz; }
+        if (this.terrain.isOpen(tx, tz) && homeOk(tx, tz)) { w.state = 'flee'; w.tx = tx; w.tz = tz; }
       }
     }
     let speed = 0;
@@ -105,7 +108,7 @@ export class Wildlife {
         w.state = 'idle';
         for (let k = 0; k < 6; k++) {
           const tx = p.x + (Math.random() - 0.5) * 8, tz = p.z + (Math.random() - 0.5) * 8;
-          if (this.terrain.isOpen(tx, tz)) { w.tx = tx; w.tz = tz; w.state = 'move'; break; }
+          if (this.terrain.isOpen(tx, tz) && homeOk(tx, tz)) { w.tx = tx; w.tz = tz; w.state = 'move'; break; }
         }
         w.t = 1 + Math.random() * 4;
       }

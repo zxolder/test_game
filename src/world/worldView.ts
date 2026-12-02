@@ -35,6 +35,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const battle = new Battle(scene, wild, explore, player); battle.cam = camera;
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
+  wild.hour = () => camp.hour;
   explore.markers = () => [...ruins.sites, ...camp.beacons.markers()];
   explore.ruinSpots = () => ruins.sites;
   explore.day = () => camp.day;
