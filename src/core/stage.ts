@@ -7,7 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 /** Shared uniforms every custom shader can read. */
-export const U = { uTime: { value: 0 }, uPlayer: { value: new THREE.Vector3() } };
+export const U = { uTime: { value: 0 }, uPlayer: { value: new THREE.Vector3() }, uDay: { value: 1 } };
 /** Direction toward the sun (or the moon at night); moves with the time of day. */
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.62, 0.55).normalize();
 
@@ -57,7 +57,7 @@ const TILT_FRAG = /* glsl */ `
   uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uFocus; uniform float uStrength; varying vec2 vUv;
   void main(){
     float d = vUv.y - uFocus;
-    float b = (d > 0. ? smoothstep(.18, .55, d) * 7. : smoothstep(.22, .5, -d) * 9.) * uStrength;
+    float b = (d > 0. ? smoothstep(.2, .58, d) * 6. : smoothstep(.22, .5, -d) * 9.) * uStrength;
     vec4 acc = texture2D(tDiffuse, vUv); float w = 1.;
     if (b > .3) for (int i = 1; i < 24; i++) {
       float a = float(i) * 2.39996; float r = sqrt(float(i) / 24.);
@@ -162,7 +162,7 @@ export function createStage(container: HTMLElement): Stage {
   const SUN_LO = C(0xff5a1e), SUN_MID = C(0xffb070), SUN_HI = C(0xfff2dc);
   const SKY_DAY = C(0xcfe2ff), SKY_GOLD = C(0xffbf95), SKY_NIGHT = C(0x24305e);
   const GND_DAY = C(0x55683a), GND_GOLD = C(0x6a4a30), GND_NIGHT = C(0x0c100c);
-  const FOG_DAY = C(0xbcd3e2), FOG_GOLD = C(0xe0a078), FOG_NIGHT = C(0x060912);
+  const FOG_DAY = C(0xc6d8d2), FOG_GOLD = C(0xe0a078), FOG_NIGHT = C(0x060912);
   let gloom = 0, dark = 0;
   const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   return {
@@ -173,7 +173,7 @@ export function createStage(container: HTMLElement): Stage {
       SUN_DIR.set(Math.cos(a), y, 0.42).normalize();
       const day = sm(-0.12, 0.1, SUN_DIR.y);           // 0 at night, 1 in daylight
       const gold = (1 - sm(0.04, 0.5, Math.abs(SUN_DIR.y))) * sm(-0.16, 0.0, SUN_DIR.y); // sunrise / sunset
-      dark = 1 - day;
+      dark = 1 - day; U.uDay.value = day;
       const hi = sm(0.0, 0.5, SUN_DIR.y);
       sun.color.copy(SUN_LO).lerp(SUN_MID, sm(0, 0.2, SUN_DIR.y)).lerp(SUN_HI, hi);
       sun.intensity = 3.6 * sm(-0.04, 0.16, SUN_DIR.y) * (1 + gold * 0.25);
@@ -187,7 +187,7 @@ export function createStage(container: HTMLElement): Stage {
       grade.uniforms.uNight.value = dark; grade.uniforms.uDusk.value = gold;
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(FOG_DAY).lerp(FOG_GOLD, gold).lerp(FOG_NIGHT, dark);
-      fog.density = 0.011 + dark * 0.006 + gloom * 0.03;
+      fog.density = 0.015 + dark * 0.006 + gloom * 0.03;
       renderer.toneMappingExposure = 1.05 - dark * 0.1;
       return dark;
     },

@@ -98,7 +98,7 @@ export function voxelShade(mat: THREE.Material, cutout: boolean) {
   mat.customProgramCacheKey = () => cutout ? 'vox-cut' : 'vox';
 }
 
-function cutoutPatch(sh: THREE.WebGLProgramParametersWithUniforms) {
+export function cutoutPatch(sh: THREE.WebGLProgramParametersWithUniforms) {
   {
     sh.uniforms.uPlayer = U.uPlayer;
     sh.vertexShader = 'varying vec3 vCutW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>

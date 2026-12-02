@@ -7,6 +7,7 @@ import { Ruins } from './ruins';
 import { islandR } from './island';
 import { addFlat, enableHills, heightAt } from './height';
 import { Creature } from '../creatures/creature';
+import { dustMotes } from './pixelFoliage';
 import { buildHouse } from './house';
 import { Player } from './player';
 import { Terrain } from './terrain';
@@ -25,6 +26,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
 
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
   const terrain = new Terrain(scene);
+  dustMotes(scene);
   const house = buildHouse(scene);
   const player = new Player(scene);
   const wild = new Wildlife(scene, terrain);
