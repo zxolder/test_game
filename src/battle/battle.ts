@@ -303,7 +303,7 @@ export class Battle {
       let changed = false;
       for (const m of this.party) {
         const max = memberStats(m).max, before = m.hp;
-        m.hp = Math.min(max, m.hp + dt * (atCamp ? max * 0.25 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
+        m.hp = Math.min(max, m.hp + dt * (atCamp && !this.posting ? max * 0.25 : this.posting ? 0 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
         if (Math.round(m.hp) !== Math.round(before)) changed = true;
         m.c.root.rotation.z = m.hp > 0 ? 0 : 1.4;
       }
