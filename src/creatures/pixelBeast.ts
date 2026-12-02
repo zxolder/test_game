@@ -436,7 +436,7 @@ const EVO: Record<string, { add?: (x: number, y: number, z: number, P: any) => E
 };
 function evolve(spec: any, id: string) {
   const E = EVO[id] || {};
-  return { ...spec, zs: (spec.zs || 1.3) * 1.15,
+  return { ...spec, zs: (spec.zs || 1.3) * (id === 'mossshell' ? .86 : id === 'shardcrab' ? .9 : 1), // size grows on the billboard (PixelBeast px), not in the sprite cell, so nothing gets cut off at the cell edge
     map(x, y, z, P) { let d = spec.map(x, y, z, P), m = MAT;
       if (E.glow != null && m === E.glow) m = 4;
       if (E.add) for (const [v, mm, k] of E.add(x, y, z, P)) { if (v < d) m = mm; d = k > 0 ? smin(d, v, k) : Math.min(d, v); }
@@ -495,7 +495,7 @@ export class PixelBeast {
   constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any, fog = 0, evo = false) {
     const a = atlas(id, shiny, pal, fog, evo); this.src = { id, shiny, pal, evo };
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
-    const px = 0.021;
+    const px = 0.021 * (evo ? 1.15 : 1);
     const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
     const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
     const mat = new THREE.MeshLambertMaterial({ map: this.map, emissiveMap: this.emi, emissive: 0xffffff, emissiveIntensity: 1.6, alphaTest: .5, side: THREE.DoubleSide });
