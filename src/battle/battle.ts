@@ -176,6 +176,23 @@ export class Battle {
     m.c.dispose(); this.renderParty(); this.save();
   }
   onRelease?: (m: Member) => void;
+  /** Rebuild any beast whose level changed (its size and markings follow the level). */
+  rebuildLevels() {
+    for (const m of this.party) if (m.c.level !== m.lv) {
+      const pos = m.c.root.position.clone(), rot = m.c.root.rotation.y;
+      m.c.dispose();
+      m.c = new Creature(spById(m.sp), { level: m.lv, seed: m.seed, shiny: m.shiny });
+      m.c.root.position.copy(pos); m.c.root.rotation.y = rot; this.scene.add(m.c.root);
+      m.hp = memberStats(m).max;
+    }
+  }
+  /** Test helper: every beast back to Lv1. */
+  resetLevels() {
+    if (this.active) return this.toast('戰鬥中不能重設', '#ff8a7a');
+    for (const m of this.party) { m.lv = 1; m.xp = 0; }
+    this.rebuildLevels(); this.renderParty(); this.save();
+    this.toast('測試：所有契獸回到 Lv1', '#ffe7a0');
+  }
   /** Set by the camp: how many may come along, and how many the den can house. */
   outMax = () => 3;
   stayMax = () => 0;
@@ -557,13 +574,7 @@ export class Battle {
       }
     }
     // level-ups rebuild the creature (Lv3 changes its whole look)
-    for (const m of this.party) if (m.c.level !== m.lv) {
-      const pos = m.c.root.position.clone(), rot = m.c.root.rotation.y;
-      m.c.dispose();
-      m.c = new Creature(spById(m.sp), { level: m.lv, seed: m.seed, shiny: m.shiny });
-      m.c.root.position.copy(pos); m.c.root.rotation.y = rot; this.scene.add(m.c.root);
-      m.hp = memberStats(m).max;
-    }
+    this.rebuildLevels();
     for (const m of this.party) m.c.root.rotation.z = 0;
     if (lose) {
       this.player.p.set(CAMP.x - 3, 0, CAMP.z);

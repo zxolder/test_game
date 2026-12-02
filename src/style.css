@@ -253,3 +253,4 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .explore .inv b { color: var(--parch); min-width: 1ch; }
 .explore .inv .flash b { color: var(--gold); }
 @media (max-width: 760px) { .explore .inv { left: 12px; bottom: auto; top: 60px; } }
+.roster footer { display: flex; align-items: center; gap: 8px; } .roster footer .reset { margin-left: auto; border: 1px dashed #a88a5a; background: none; color: #d8c4a0; border-radius: 5px; padding: 2px 8px; font: inherit; font-size: 11px; cursor: pointer; }

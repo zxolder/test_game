@@ -24,6 +24,7 @@ export class Roster {
     this.el.addEventListener('click', e => {
       const t = e.target as HTMLElement;
       if (t.closest('[data-close]')) return this.toggle();
+      if (t.closest('[data-reset]')) { this.battle.resetLevels(); return this.render(); }
       const r = t.closest('[data-recall]') as HTMLElement | null;
       if (r) { const m = this.battle.party.find(o => o.seed === +r.dataset.recall!); if (m) { this.beacons.recall(m); this.render(); } }
       const sw = t.closest('[data-swap]') as HTMLElement | null;
@@ -107,6 +108,6 @@ export class Roster {
         return `<div class="job ${built ? '' : 'off'} ${w ? 'busy' : ''}" data-job="${j.id}"><b>${j.name}</b>${j.els.map(e => `<span class="el" style="--c:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</span>`).join('')}
           <div class="st">${built ? j.effect : '還沒蓋'}</div><div class="who">${w ? `${w.c.name} <button data-unjob="${j.id}">✕</button>` : built ? '（空）' : ''}</div></div>`;
       }).join('')}</div></div>
-      <footer><kbd>Tab</kbd> 開關 · ♥ 羈絆：一起出營、吃料理、首領夜並肩作戰會增加</footer>`;
+      <footer><kbd>Tab</kbd> 開關 · ♥ 羈絆：一起出營、吃料理、首領夜並肩作戰會增加<button class="reset" data-reset title="測試用">測試：全部回到 Lv1</button></footer>`;
   }
 }
