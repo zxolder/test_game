@@ -1,0 +1,191 @@
+// @ts-nocheck
+/**
+ * Pixel-art beast test (art direction): a creature is ray-marched from SDF shapes, quantised into
+ * 5-tone hue-shifted ramps with selective outlines, and baked into an 8-direction x 4-frame atlas.
+ * In the world it is a camera-facing billboard that picks the atlas row from the view angle.
+ * Only 焰尾狐 for now; ported from the standalone test page (project files art-direction/).
+ */
+import * as THREE from 'three';
+const S = 64, OX = 32, OY = 54, ZS = 1.3;
+/* ---------- utils ---------- */
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const hexRgb = h => { if (typeof h === 'string') h = parseInt(h.slice(1), 16); return [(h>>16)&255,(h>>8)&255,h&255]; };
+const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+function rgbHsl(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let h=0,s=0;const l=(mx+mn)/2;if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;h*=60}return[h,s,l]}
+function hslRgb(h,s,l){h=(((h%360)+360)%360)/360;const f=(p,q,t)=>{if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<.5)return q;if(t<2/3)return p+(q-p)*(2/3-t)*6;return p};let r,g,b;if(!s){r=g=b=l}else{const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q;r=f(p,q,h+1/3);g=f(p,q,h);b=f(p,q,h-1/3)}return[Math.round(r*255),Math.round(g*255),Math.round(b*255)]}
+function toward(h,t,deg){const d=((t-h+540)%360)-180;return h+Math.sign(d)*Math.min(Math.abs(d),deg)}
+/* 5-tone ramp: shadows drift toward violet, highlights toward warm yellow */
+function ramp(hex){const [h,s,l]=rgbHsl(...hexRgb(hex));const dl=[-.36,-.19,0,.1,.19],sh=[18,9,0,0,0],hl=[0,0,0,6,11];
+  return dl.map((d,i)=>{let H=h;if(sh[i])H=toward(h,265,sh[i]);if(hl[i])H=toward(h,55,hl[i]);const Sx=Math.min(1,Math.max(0,s+(i<2?.06:i>2?-.05:0)));return hslRgb(H,Sx,Math.min(.96,Math.max(.07,l+d)))});}
+const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+const bayer=(x,y)=>BAY[(y&3)*4+(x&3)]/16-.47;
+function h3(x,y,z){let h=Math.imul(x,374761393)^Math.imul(y,668265263)^Math.imul(z,1440662683);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296}
+function vnoise(x,y,z){const X=Math.floor(x),Y=Math.floor(y),Z=Math.floor(z);let fx=x-X,fy=y-Y,fz=z-Z;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);fz=fz*fz*(3-2*fz);
+  const l=(a,b,t)=>a+(b-a)*t;
+  return l(l(l(h3(X,Y,Z),h3(X+1,Y,Z),fx),l(h3(X,Y+1,Z),h3(X+1,Y+1,Z),fx),fy),l(l(h3(X,Y,Z+1),h3(X+1,Y,Z+1),fx),l(h3(X,Y+1,Z+1),h3(X+1,Y+1,Z+1),fx),fy),fz)}
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+
+/* ---------- SDF creature ---------- */
+function sdEll(px,py,pz,rx,ry,rz){const k0=Math.hypot(px/rx,py/ry,pz/rz);const k1=Math.hypot(px/(rx*rx),py/(ry*ry),pz/(rz*rz));return k1<1e-6?-Math.min(rx,ry,rz):k0*(k0-1)/k1}
+function sdRC(px,py,pz,a,b,r1,r2){
+  const bax=b[0]-a[0],bay=b[1]-a[1],baz=b[2]-a[2];const l2=bax*bax+bay*bay+baz*baz,rr=r1-r2,a2=l2-rr*rr,il2=1/l2;
+  const pax=px-a[0],pay=py-a[1],paz=pz-a[2];const y=pax*bax+pay*bay+paz*baz,z=y-l2;
+  const qx=pax*l2-bax*y,qy=pay*l2-bay*y,qz=paz*l2-baz*y;const x2=qx*qx+qy*qy+qz*qz,y2=y*y*l2,z2=z*z*l2;
+  const k=Math.sign(rr)*rr*rr*x2;
+  if(Math.sign(z)*a2*z2>k)return Math.sqrt(x2+z2)*il2-r2;
+  if(Math.sign(y)*a2*y2<k)return Math.sqrt(x2+y2)*il2-r1;
+  return(Math.sqrt(x2*a2*il2)+y*rr)*il2-r1}
+function smin(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25}
+
+function pose(f){
+  const br=Math.sin(f/4*Math.PI*2), sw=Math.cos(f/4*Math.PI*2)*1.6, hy=18.5+br*.35;
+  return {br,hy,
+    ears:[-1,1].map(s=>[[7,hy+4.5,s*3.8],[5.8,hy+12.8,s*5.4]]),
+    legs:[[4.5,3.2,2.1],[-4.8,3.6,2.4]].flatMap(([x,z,r])=>[-1,1].map(s=>[[x,6.5,s*z],[x+.5,1.7,s*z],r+.3,r])),
+    tail:[[-6,9,0],[-11.5,11.5,sw*.4],[-14,17,sw*.8],[-12,22.5,sw]], tr:[3,4.6,5,3.6]};
+}
+let MAT=0;
+function foxMap(x,y,z,P){
+  let best, m;
+  let d=sdEll(x,y-(9+P.br*.2),z,8.5,6.6+P.br*.3,6.2); best=d; m=0;
+  let c=sdEll(x-5.5,y-9.5,z,4.6,5.4,4.8); if(c<1.5)c+=(vnoise(x*.5,y*.5,z*.5)-.5)*.9;
+  if(c<best){best=c;m=1} d=smin(d,c,2.5);
+  const hy=P.hy;
+  const h=sdEll(x-8.5,y-hy,z,7.4,7,7.6); if(h<best){best=h;m=0} d=smin(d,h,3);
+  for(let s=-1;s<=1;s+=2){let ch=sdEll(x-10,y-(hy-3.2),z-s*4.6,3.8,3,2.8);if(ch<1.2)ch+=(vnoise(x*.9+9,y*.9,z*.9)-.5)*1.2;if(ch<best){best=ch;m=1}d=smin(d,ch,1.5)}
+  const sn=sdEll(x-14.6,y-(hy-2.4),z,3.6,2.6,3); if(sn<best){best=sn;m=1} d=smin(d,sn,2);
+  for(const e of P.ears){const v=sdRC(x,y,z,e[0],e[1],3.4,.5);if(v<best){best=v;m=y>hy+9.6?2:0}d=smin(d,v,1.2)}
+  for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=y<2.9?1:0}d=smin(d,v,1.5)}
+  const tp=P.tail,tr=P.tr;
+  for(let i=0;i<3;i++){let v=sdRC(x,y,z,tp[i],tp[i+1],tr[i],tr[i+1]);if(v<2)v+=(vnoise(x*.55+3,y*.55,z*.55)-.5)*2;if(v<best){best=v;m=(i===2&&y>19.5)?3:0}d=smin(d,v,2)}
+  MAT=m; return d;
+}
+function cam(yaw){const p=.42,cp=Math.cos(p),sp=Math.sin(p),sa=Math.sin(yaw),ca=Math.cos(yaw);
+  return {v:[sa*cp,sp,ca*cp],r:[ca,0,-sa],u:[-sp*sa,cp,-sp*ca]}}
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+
+/* geometry pass -> per-pixel material + tone (colour applied later so palettes swap instantly) */
+function renderFox(yaw,f){
+  const P=pose(f),{v,r,u}=cam(yaw);
+  const L=[-.55*r[0]+.75*u[0]+.5*v[0],-.55*r[1]+.75*u[1]+.5*v[1],-.55*r[2]+.75*u[2]+.5*v[2]];const ll=Math.hypot(...L);L[0]/=ll;L[1]/=ll;L[2]/=ll;
+  const mat=new Int8Array(S*S).fill(-1),tone=new Int8Array(S*S),dep=new Float32Array(S*S).fill(1e9);
+  for(let py=0;py<S;py++)for(let px=0;px<S;px++){
+    const sx=(px+.5-OX)/ZS,sy=(OY-(py+.5))/ZS;
+    const ox=r[0]*sx+u[0]*sy+v[0]*40,oy=r[1]*sx+u[1]*sy+v[1]*40,oz=r[2]*sx+u[2]*sy+v[2]*40;
+    let t=0,hit=false;
+    for(let i=0;i<70;i++){const d=foxMap(ox-v[0]*t,oy-v[1]*t,oz-v[2]*t,P);if(d<.04){hit=true;break}t+=Math.max(d*.85,.02);if(t>80)break}
+    if(!hit)continue;
+    const x=ox-v[0]*t,y=oy-v[1]*t,z=oz-v[2]*t; foxMap(x,y,z,P); const m=MAT; const e=.25;
+    let nx=foxMap(x+e,y,z,P)-foxMap(x-e,y,z,P),ny=foxMap(x,y+e,z,P)-foxMap(x,y-e,z,P),nz=foxMap(x,y,z+e,P)-foxMap(x,y,z-e,P);
+    const nl=Math.hypot(nx,ny,nz)||1;nx/=nl;ny/=nl;nz/=nl;
+    const lam=nx*L[0]+ny*L[1]+nz*L[2];
+    const ao=.6+.4*Math.min(1,Math.max(0,foxMap(x+nx*2.5,y+ny*2.5,z+nz*2.5,P)/2.5));
+    let s=(lam*.5+.5)*ao+(y-12)*.005+bayer(px,py)*.035;
+    const k=py*S+px; mat[k]=m; dep[k]=t;
+    tone[k]=s<.36?0:s<.5?1:s<.68?2:s<.84?3:4;
+  }
+  /* selective outline + crease lines */
+  const out=tone.slice();
+  for(let py=0;py<S;py++)for(let px=0;px<S;px++){const k=py*S+px;if(mat[k]<0)continue;
+    const E=(x,y)=>x<0||y<0||x>=S||y>=S||mat[y*S+x]<0;
+    if(E(px,py+1)||E(px+1,py))out[k]=0;
+    else if(E(px,py-1)||E(px-1,py))out[k]=Math.min(1,tone[k]);
+    else{for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const q=(py+dy)*S+px+dx;if(dep[q]<dep[k]-3){out[k]=Math.max(0,tone[k]-2);break}}}
+  }
+  /* face: animal eyes + nose, placed on the 3D head and depth-tested */
+  const proj=p=>[Math.floor(dot(p,r)*ZS+OX),Math.floor(OY-dot(p,u)*ZS),40-dot(p,v)];
+  const vis=(p,n,lim)=>{const f=dot(n,v);if(f<lim)return null;const [qx,qy,qt]=proj(p);const k=qy*S+qx;if(qx<0||qy<0||qx>=S||qy>=S||mat[k]<0||Math.abs(dep[k]-qt)>2.2)return null;return [qx,qy,f]};
+  const hy=P.hy;
+  for(const s of [-1,1]){
+    const n=[.7,.05,s*.71];const p=[8.5+7.4*n[0],hy+7*n[1],7.6*n[2]];const q=vis(p,n,.12);if(!q)continue;
+    const [ex,ey,f]=q,w=f>.5?2:1,set=(x,y,c)=>{if(x>=0&&y>=0&&x<S&&y<S&&mat[y*S+x]>=0){mat[y*S+x]=c}};
+    for(let i=0;i<w;i++){set(ex+i,ey-2,5);set(ex+i,ey-1,5);set(ex+i,ey,5);set(ex+i,ey+1,7)}
+    if(w===2)set(ex,ey-1,6);
+    const outward=dot(p,r)>dot([8.5,hy,0],r)?w:-1; if(f>.3)set(ex+outward,ey+2,8);
+  }
+  const nq=vis([18,hy-1.6,0],[1,0,0],-.25); if(nq){const [x,y]=nq;mat[y*S+x]=9;if(dot([1,0,0],v)>.8&&x+1<S)mat[y*S+x+1]=9}
+  const tip=P.tail[3],tq=proj([tip[0],tip[1]+3,tip[2]]),tk=tq[1]*S+tq[0];
+  const behind=tq[0]>=0&&tq[1]>=0&&tq[0]<S&&tq[1]<S&&mat[tk]>=0&&dep[tk]<tq[2]-2;
+  return {mat,tone:out,tip:[tq[0],tq[1]],behind};
+}
+const PALS={
+  normal:{0:0xe8742a,1:0xfbe6c8,2:0x3a2420,3:0xffc060},
+  shiny:{0:0xe6e2ee,1:0xffffff,2:0x3a3c58,3:0x9cc8ff}
+};
+const FIX={5:[42,20,8],6:[255,252,240],7:[150,78,30],8:[242,150,140],9:[40,22,18]};
+function paint(g,pal){const R={};for(const k in pal)R[k]=ramp(pal[k]);
+  const c=mk(S,S),x=c.getContext('2d'),im=x.createImageData(S,S),D=im.data;
+  for(let i=0;i<S*S;i++){const m=g.mat[i];if(m<0)continue;const col=m>=5?FIX[m]:R[m][g.tone[i]];D[i*4]=col[0];D[i*4+1]=col[1];D[i*4+2]=col[2];D[i*4+3]=255}
+  x.putImageData(im,0,0);return c}
+
+/* ---------- flames ---------- */
+const FIRE=['#fff6c8','#ffe27a','#ffb03a','#ff7a2a','#d8442a'];
+const BLUE=['#f0ffff','#b8f0ff','#6cd4ff','#3a8ae8','#2a4ab8'];
+function flame(ctx,gctx,x,y,t,n,h,w,cols,seed){
+  for(let i=0;i<n;i++){const ph=(t*1.3+i/n+h3(i,seed,1)*.5)%1;const sway=Math.sin(i*12.9+t*5+seed)*(1-ph)*w*.5;
+    const px=Math.round(x+sway+(h3(i,seed,2)-.5)*w*(1-ph)),py=Math.round(y-ph*h*(.6+.4*h3(i,seed,3)));
+    const ci=Math.min(4,Math.floor(ph*5)),sz=ph<.35?2:1;
+    ctx.fillStyle=cols[ci];ctx.fillRect(px,py,sz,sz);
+    if(gctx){gctx.fillStyle=cols[Math.min(4,ci+1)];gctx.fillRect(px-1,py-1,sz+2,sz+2)}}
+  ctx.fillStyle=cols[0];ctx.fillRect(Math.round(x)-1,Math.round(y)-1,2,2);
+}
+
+
+const DIRS = 8, FR = 4;
+type Atlas = { map: THREE.Texture; emi: THREE.Texture };
+const cache: Record<string, Atlas> = {};
+function atlas(shiny: boolean): Atlas {
+  const key = shiny ? 'shiny' : 'normal';
+  if (cache[key]) return cache[key];
+  const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
+  const bx = base.getContext('2d'), gx = glow.getContext('2d');
+  gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, glow.height);
+  for (let d = 0; d < DIRS; d++) for (let f = 0; f < FR; f++) {
+    const g = renderFox(d * Math.PI / 4, f), sp = paint(g, PALS[key]);
+    const fl = mk(S, S), fc = fl.getContext('2d'), gl = mk(S, S), glc = gl.getContext('2d');
+    flame(fc, glc, g.tip[0], g.tip[1], f * 0.25, 16, 9, 5, FIRE, d);
+    const x0 = f * S, y0 = d * S;
+    if (g.behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
+    else { bx.drawImage(sp, x0, y0); bx.drawImage(fl, x0, y0); }
+    gx.drawImage(fl, x0, y0);
+  }
+  const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
+  return cache[key] = { map: tex(base), emi: tex(glow) };
+}
+
+/** Billboard that replaces the voxel body. `localHeight` is the creature height in root-local units. */
+export class PixelBeast {
+  readonly mesh: THREE.Mesh;
+  private map: THREE.Texture; private emi: THREE.Texture;
+  private dir = 0; private frame = 0; private bob = 0;
+  constructor(root: THREE.Object3D, localHeight: number, shiny: boolean) {
+    const a = atlas(shiny);
+    this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
+    const px = localHeight / 43;
+    const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
+    const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+    const mat = new THREE.MeshLambertMaterial({ map: this.map, emissiveMap: this.emi, emissive: 0xffffff, emissiveIntensity: 1.6, alphaTest: .5, side: THREE.DoubleSide });
+    mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
+    this.mesh = new THREE.Mesh(geo, mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    const v = new THREE.Vector3();
+    this.mesh.onBeforeRender = (_r, _s, cam) => {
+      if (!(cam as THREE.PerspectiveCamera).isPerspectiveCamera) return;
+      root.getWorldPosition(v);
+      const dx = cam.position.x - v.x, dz = cam.position.z - v.z, l = Math.hypot(dx, dz) || 1, cx = dx / l, cz = dz / l;
+      const ry = root.rotation.y, fx = Math.sin(ry), fz = Math.cos(ry);
+      const a = Math.atan2(cx * fx + cz * fz, cx * -fz + cz * fx);
+      this.dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+      this.mesh.rotation.y = Math.atan2(dx, dz) - ry;
+      this.mesh.position.y = this.bob;
+      for (const t of [this.map, this.emi]) t.offset.set(this.frame / FR, 1 - (this.dir + 1) / DIRS);
+      this.mesh.updateMatrixWorld();
+      this.mesh.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, this.mesh.matrixWorld);
+      this.mesh.normalMatrix.getNormalMatrix(this.mesh.modelViewMatrix);
+    };
+    root.add(this.mesh);
+  }
+  update(time: number, moving: boolean) {
+    this.frame = moving ? Math.floor(time * 8) % 2 * 2 : Math.floor(time * 4) % FR;
+    this.bob = moving ? Math.abs(Math.sin(time * 9)) * 0.06 : 0;
+  }
+}

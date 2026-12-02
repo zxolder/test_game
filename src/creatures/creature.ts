@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { Rng, hash2 } from '../core/rng';
 import { VoxelBuilder, boxGeo } from '../core/voxel';
+import { PixelBeast } from './pixelBeast';
+/** Art-direction test: species drawn as pixel-art billboards instead of voxels. */
+export const PIXEL_SPECIES = new Set(['emberfox']);
 import { LEVELS, Palette, Species, resolveForm, Form } from './species';
 
 /** Voxel edge length before the level scale is applied. */
@@ -75,6 +78,8 @@ export class Creature {
   private lookT = 0;
   private fx: ElementFx;
   private rng: Rng;
+  private pixelHeight = 0;
+  private pix?: PixelBeast;
 
   constructor(sp: Species, o: CreatureOptions = {}) {
     this.species = sp;
@@ -112,6 +117,7 @@ export class Creature {
     this.height = upright
       ? (this.bodyBaseY + f.head.neckY + f.head.ry * 1.3 + f.cap.size * 0.6 + f.ears.size * 0.8) * lv.scale * sizeVar * plan
       : (this.bodyBaseY + f.body.ry + Math.max(f.back.size * (f.back.type === 'shell' ? 1 : 1.2), f.head.ry + f.ears.size + f.head.neckY) + (f.back.tree ? 0.55 : 0)) * lv.scale * sizeVar;
+    if (PIXEL_SPECIES.has(sp.id) && !lv.evolved) this.pixelHeight = this.height / (lv.scale * sizeVar);
     // evolved forms always give off their element, even without a flame tail or glowing back
     if (lv.evolved) this.emitters.push({ obj: this.body, local: new THREE.Vector3(0, f.body.ry * 1.15, 0) });
     this.fx = new ElementFx(this, pal, lv.aura, !!o.light, lv.evolved);
@@ -483,6 +489,8 @@ export class Creature {
     for (const m of this.flashMats) { m.emissive.copy(m.userData.e0).lerp(WHITE, k); m.emissiveIntensity = m.userData.i0 + k * 1.6; }
   }
   update(dt: number, time: number, speed: number) {
+    if (this.pixelHeight && !this.pix) { this.pix = new PixelBeast(this.root, this.pixelHeight, this.shiny); this.body.visible = false; }
+    if (this.pix) this.pix.update(time, speed > 0.05);
     if (this.flashK > 0 || this.flashMats) { if (this.flashK > 0 || this.flashMats!.some(m => m.emissiveIntensity !== m.userData.i0)) this.applyFlash(dt); }
     if (Creature.ground) this.root.position.y = Creature.ground(this.root.position.x, this.root.position.z) + this.lift;
     const gait = this.species.gait;
