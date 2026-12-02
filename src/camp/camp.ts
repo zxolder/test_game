@@ -54,7 +54,7 @@ const PLOTS: Record<string, [number, number]> = {
   campfire: [CAMP.x, CAMP.z], den: [CAMP.x - 6, CAMP.z - 3], storage: [CAMP.x + 6, CAMP.z - 3],
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
-const MENUS = ['campfire', 'forge', 'den'];
+const MENUS = ['campfire', 'forge'];
 const MENU_NAME: Record<string, string> = { campfire: '營火料理', forge: '鍛造爐：打護符', den: '契獸小屋：出營／留守' };
 const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forge: 1.5, tower: 1.1, farm: 0, wall: 1.4 };
 // 06–18:00 daytime, 18:00 dusk prep (the clock waits while you are in camp), 18:00–19:30 sunset (slow),
@@ -103,7 +103,8 @@ export class Camp {
     document.body.append(this.clock, this.prompt, this.fade);
     addEventListener('keydown', e => {
       if (e.code === 'KeyB') this.upgrade();
-      if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) this.openMenu(this.near.id);
+      if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near?.id === 'den' && (this.lv.den ?? 0) > 0 && !this.roster.open) this.roster.toggle();
+      else if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) this.openMenu(this.near.id);
       else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
       else if (this.menuEl.isConnected && /^Digit[1-9]$/.test(e.code)) this.pick(+e.code.slice(5) - 1);
       if (e.code === 'KeyR') this.sleep();
@@ -381,6 +382,7 @@ export class Camp {
       const lv = this.lv[best.id] ?? 0, b = BUILDINGS.find(x => x.id === best!.id)!;
       const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
       if (lv > 0 && MENUS.includes(best.id)) lines.push(`<kbd>F</kbd> ${MENU_NAME[best.id]}`);
+      if (lv > 0 && best.id === 'den') lines.push('<kbd>F</kbd> 契獸總覽（出營／留守／工作）');
       if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
       else if (lv < (MAX_LV[best.id] ?? 3)) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
