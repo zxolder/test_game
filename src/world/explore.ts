@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Rng, seedOf } from '../core/rng';
 import { VoxelBuilder, boxGeo, disposeGroup } from '../core/voxel';
 import { ELEMENT_INFO } from '../creatures/species';
+import { iconURL } from '../camp/icons';
 import { HOUSE } from './house';
 import { CHUNK, Terrain, dirtness, forestness } from './terrain';
 import type { Wildlife } from './wildlife';
@@ -199,7 +200,7 @@ export class Explore {
   private renderInv(flash?: Res) {
     const el = this.ui.querySelector('.inv')!;
     el.innerHTML = (Object.keys(RES_INFO) as Res[]).map(r =>
-      `<span class="${r === flash ? 'flash' : ''}"><i style="background:${RES_INFO[r].color}"></i>${RES_INFO[r].name} <b>${this.inv[r]}</b></span>`).join('');
+      `<span class="${r === flash ? 'flash' : ''}" title="${RES_INFO[r].name}"><img src="${iconURL(r, 2)}" alt="">${RES_INFO[r].name} <b>${this.inv[r]}</b></span>`).join('');
   }
 
   private toast(text: string, color: string) {

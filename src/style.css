@@ -246,3 +246,10 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .roster .job .who button { border: 0; background: none; color: #d8c4a0; cursor: pointer; padding: 0 2px; }
 .roster .card button + button { margin-left: 4px; }
 .menu.release { z-index: 40; left: 50%; top: 50%; right: auto; transform: translate(-50%, -50%); }
+/* carried resources: a strip above the bag button (it is what you carry, so it sits with the bag, not with the map) */
+.explore .inv { position: fixed; left: 236px; bottom: 116px; display: flex; gap: 12px; padding: 4px 12px; font-size: 13px; grid-template-columns: none; }
+.explore .inv span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--wood-text); }
+.explore .inv img { width: 20px; height: 20px; image-rendering: pixelated; }
+.explore .inv b { color: var(--parch); min-width: 1ch; }
+.explore .inv .flash b { color: var(--gold); }
+@media (max-width: 760px) { .explore .inv { left: 12px; bottom: auto; top: 60px; } }
