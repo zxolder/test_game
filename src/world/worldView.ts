@@ -22,7 +22,8 @@ const dotTex = (() => {
 /** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
-  hud.textContent = 'WASD 移動 · Shift 跑步 · F 採集 · Space 跳躍 · Z 挑戰 · F 互動 · B 建造 · G 派駐 · N 開始守夜 · R 睡覺 · I 背包 · Tab 契獸總覽 · V 派駐 · T 火把 · H 歸巢羽 · 滑鼠拖曳或 Q／E 轉視角 · 滾輪 縮放 · 離營地越遠，契獸越強、晶石越多';
+  // only the keys you always need; everything else shows up as a prompt where it applies
+  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · Tab 契獸總覽 · 拖曳滑鼠轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
 
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
   const terrain = new Terrain(scene);
