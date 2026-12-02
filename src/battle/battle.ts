@@ -210,7 +210,9 @@ export class Battle {
 
   challenge(w = this.nearestWild(6)) {
     if (!w || this.active) return;
-    if (!this.party.some(m => m.hp > 0)) { this.toast('契獸都倒下了，先回營地休息', '#ff8a7a'); return; }
+    // only beasts actually with you can fight: if none is up, don't start a fight you lose on the spot
+    const ready = (m: Member) => m.hp > 0 && !m.away && (!m.stay || (this.posting && !!m.post));
+    if (!this.party.some(ready)) { if (this.cool < 0) { this.cool = 4; this.toast('身邊沒有能戰鬥的契獸（倒下或都留在營地），先回營地休息', '#ff8a7a'); } return; }
     const p = this.player.p, q = w.c.root.position;
     this.center.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
     const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && o.c.root.position.distanceTo(q) < 5)].slice(0, 3);
@@ -565,7 +567,7 @@ export class Battle {
       this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
       this.show('勝利', [`經驗最多 +${xp}`, `漿果 +${berries}`, crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
     } else if (outcome === 'lose') {
-      this.show('全員倒下', '回到營地休息');
+      this.show('全員倒下', '你被送回營地，契獸剩 30% 體力');
     } else this.toast('撤退了', '#c9bfae');
     this.save();
   }
