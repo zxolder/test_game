@@ -23,143 +23,69 @@ const PAL = {
 const COL = {}; for (const k in PAL) COL[k] = hex(PAL[k]);
 const FIRE = [[255, 248, 210], [255, 216, 96], [255, 150, 50], [230, 72, 32], [150, 34, 22]];
 
-// left halves (cols 0-19); row 55 = feet
+// full 3/4 view facing screen-left (32 cols); the head is ~55% of the height like the reference chibis
 const FRONT = [
-  '....................',
-  '.....kkk............',
-  '....kKjKk...........',
-  '...kKk.kKk..........',
-  '...kK..kKk..........',
-  '...k...kKKk.hhhhhhhh',
-  '........kKkhHHHHHHHH',
-  '.........hHHHHHLLLLL',
-  '........hHHHHLLLLyyy',
-  '.......hHHHHLLLyyyyL',
-  '......hHHHHLLLLLLLLL',
-  '......hHHHLLLLHHLLLL',
-  '.....hHHHLLLHHhHHLLH',
-  '.....hHHLLHHHHHHHHHH',
-  '....hHHHLHHhHHHhHHHH',
-  '....hHHLHHhSHHhSHHhH',
-  '....hHHHHhSShHhSShhS',
-  '...hHHHHhSSSShSSSSSS',
-  '...hHHHhSSSOOOOOOSSS',
-  '...hHHHsSSSSeWWeeSSS',
-  '..hHHHHsSSSSeWeeeSSS',
-  '..hHHHhsSSSSEeeeESSS',
-  '..hHHHhsSSSSEAAAESSS',
-  '..hHHHhsSSSSSAAASSSS',
-  '..hHHHhssSbbSSSSSSSS',
-  '..hHHHh.sSSSSSSSSSSS',
-  '..hHHhh..sSSSSSSSSSS',
-  '..hHHHh...ssSSSSSSSm',
-  '...hHHh....sssSSSSSS',
-  '..hHHHHh.....sssssss',
-  '.hHHhHHh..........ss',
-  '.hHh.hHh...qqRRRGccc',
-  '..hh..hh..qqRRRrRGcc',
-  '.........pqRRRrrRRGc',
-  '.........pqRRrRRRRRG',
-  '.........pqRRrRRRRqG',
-  '........ppGGGrRRRqqG',
-  '........ppnNNrRRRRRG',
-  '........ppNNNgGGGGYG',
-  '........ppNNNrRRRqRR',
-  '.......ppnNNNRRRqRRR',
-  '.......prnNNnRRqRRRR',
-  '......pprRRRRRqRRRRR',
-  '......prRRRRqRRRRRRR',
-  '......pGGGGGGGGGGGGG',
-  '......pcWcWcWcWcWcWc',
-  '.......pcCcCcCcCcCcC',
-  '..............sSSs..',
-  '.............gGGGGg.',
-  '.............gGYGGg.',
-  '..............tTTt..',
-  '..............tTTt..',
-  '..............tTTt..',
-  '.............tTTTt..',
-  '.............tTTTTt.',
-  '.............tttttt.',
+  '......kjj..............jjk......',
+  '.....k...KK..........KK..k......',
+  '.....k...KKhhhhhhhhhhKK..k......',
+  '........hKKHHHHHHHHHHKKh........',
+  '.......hHHHHLLLLLLLHHHHHh.......',
+  '......hHHHLLLyyyyLLLhHHHHh.h....',
+  '.....hHHHLLyyyyyyLLLHHHHHHh.....',
+  '....hHHHLLLLyyyyLLLLhLLHHHHhh...',
+  '....hHHLLLLLLLLLLLHhLLLHHhHHh...',
+  '...hHHLLHHLLLHHLLHHhHLLLHHhHHHh.',
+  '...hHHHLHhHLLHhHLHHHHHHHHHHHHh..',
+  '...hHHHhSHhSHHhSHhHHhLLHHHhHHHh.',
+  '...hHHhSSShSSShSSShSHHHHHHHHHHh.',
+  '..hHHhSSSSSSSSSSSSSShHhLLHHhHHHh',
+  '..hHHsSSOOSSSSOOOSSShHHLHHHHHHh.',
+  '..hHHsSSWESSSSWEESSShHLHHHHHHHh.',
+  '..hHHsSSAESSSSAAESSShHHLHhLLHHhh',
+  '..hHhsSbbSSSSSSSbbSShHHLHHHHHHh.',
+  '..hHhsSSSSSmmSSSSSShHHHLHHHHHh..',
+  '..hHh.sSSSSSSSSSSSShHHHLHhLHHHh.',
+  '..hHh..sssSSSSSSsshHHHLHHHHHh...',
+  '..hh.....sssssss.hHHHLHHhHHh.h..',
+  '..........sSSs...hHh.hHHh.h.....',
+  '.......qqRWcWRRqqPPhhPPh........',
+  '......qqRRcWcRRRqqPPPPPP........',
+  '......qRRRRGRRRRRqPPPPPP........',
+  '.....NqRRRRGRRRRRqNPPPPP........',
+  '.....NNrRRRGRRRRrNNPPPPP........',
+  '.....NNgGGGYGGGGgNNPPPPP........',
+  '.....nNrRRRGRRRRrNnPPPPP........',
+  '....rnNnRRRGRRRRnNnrPPPP........',
+  '....rRRRRRRGRRRRRRRrPPP.........',
+  '...rRRRRRRqGqRRRRRRRrPP.........',
+  '...GGGGGGGGGGGGGGGGGGPP.........',
+  '...cWcWcWcWcWcWcWcWcWP..........',
+  '....cCcCcCcCcCcCcCc.............',
+  '.......sSs....sSs...............',
+  '......gGGg...gGGg...............',
+  '......tTTt...tTTt...............',
+  '.....tTTTt..tTTTt...............',
+  '.....ttttt..ttttt...............',
 ];
-const BACK = FRONT.slice(0, 5).concat([
-  '.......kKKk.hhhhhhhh',
-  '........kKkhHHHHHHHH',
-  '.........hHHHHHLLLLL',
-  '........hHHHHLLLLyyy',
-  '.......hHHHHLLLyyyyL',
-  '......hHHHHLLLLLLLLL',
-  '......hHHHLLLLLLLLLL',
-  '.....hHHHLLLLHLLLLLH',
-  '.....hHHLLLLHHLLLLHH',
-  '....hHHHLLLHHLLLLHHL',
-  '....hHHLLLHHLLLLHHLL',
-  '....hHHLLHHLLLLHHLLL',
-  '...hHHHLHHLLLLHHLLLH',
-  '...hHHHHHLLLLHHLLLHH',
-  '...hHHHHLLLLHHLLLHHL',
-  '..hHHHHHLLLHHLLLHHLL',
-  '..hHHHHLLLHHLLLHHLLL',
-  '..hHHHHLLHHLLLHHLLLH',
-  '..hHHHHHHHLLLHHLLLHH',
-  '..hHHHHHHLLLHHLLLHHH',
-  '..hHHHHHLLLHHLLHHHHH',
-  '..hHHHHHHLHHLLHHHHHH',
-  '..hhHHHHHHHHHHHHHHHH',
-  '...hHHhHHHhHHHhHHHHh',
-  '...hHh.hHh.hHh.hHHh.',
-  '..................ss',
-  '...........qqRRPPPPP',
-  '..........qqRRRPPPPP',
-  '..........qRRRpPPPPP',
-  '..........qRRpPPPoPP',
-  '..........qRRpPPPoPP',
-  '..........GGGpPPoPPP',
-  '..........nNNpPPoPPP',
-  '..........NNNpPPoPPP',
-  '..........NNNpPoPPPP',
-  '.........rNNNpPoPPPP',
-  '........rRnNnpPoPPPP',
-  '........rRRRpPPoPPPP',
-  '.......rRRRRpPoPPPPP',
-  '.......GGGGGpPoPPPPP',
-  '.......cWcWcpPoPPPPP',
-  '........cCcCpPPPPPPP',
-  '............ppPPPPpp',
-]).concat(FRONT.slice(48));
-
-const ROWS = FRONT.length, GX = 12, GY = HOY - ROWS + 1;
-const full = (half) => half.map(r => (r + r.split('').reverse().join('')).split(''));
+const ROWS = FRONT.length, COLS = 32, GX = 16, GY = HOY - ROWS + 1, LEG = 36, LEGX = 12;
 
 function compose(view, f) {
-  const g = full(view === 'back' ? BACK : FRONT);
-  if (view === 'back') { // hair strands falling from the crown, slightly curving outwards
-    for (let y = 9; y <= 27; y++) for (let x = 0; x < 40; x++) { const c = g[y][x]; if (!'HLy'.includes(c)) continue;
-      const u = x < 20 ? 19.5 - x : x - 19.5, s = Math.round(u + (y - 9) * u / 22);
-      g[y][x] = y < 12 ? (u < 8 ? 'y' : 'L') : s % 6 === 0 && y > 13 ? 'h' : y < 16 && s % 6 === 3 ? 'L' : 'H'; }
+  const g = FRONT.map(r => r.split(''));
+  if (view === 'back') {
+    const FACE = new Set('SsOWEAbm'.split(''));
+    for (let y = 9; y <= 22; y++) for (let x = 0; x < COLS; x++) if (FACE.has(g[y][x])) g[y][x] = (x + (y >> 2)) % 4 === 0 ? 'h' : y < 13 && x % 4 === 2 ? 'L' : 'H';
+    for (let y = 23; y <= 35; y++) for (let x = 6; x <= 20; x++) if ('RrqWcCGgY'.includes(g[y][x])) g[y][x] = x === 9 ? 'o' : x === 7 || x === 18 || y >= 33 && x % 3 === 0 ? 'p' : 'P';
   }
-  if (view !== 'back') {
-    // both catch-lights on the upper left
-    for (const [y, s] of [[19, 'eWWee'], [20, 'eWeee']]) for (let i = 0; i < 5; i++) g[y][23 + i] = s[i];
-    if (view === 'three') { // face turned towards screen right: shift eyes/mouth/blush by 2
-      const F = new Set('OeWEAmb'.split(''));
-      const src = g.map(r => r.slice());
-      for (let y = 17; y <= 28; y++) for (let x = 8; x <= 31; x++) if (F.has(src[y][x])) g[y][x] = 'S';
-      for (let y = 17; y <= 28; y++) for (let x = 8; x <= 31; x++) if (F.has(src[y][x]) && x + 2 <= 31) g[y][x + 2] = src[y][x];
-      for (let y = 21; y <= 29; y++) if (g[y][8] === 's' || g[y][9] === 's') { /* far cheek */ }
-    }
-  }
-  // animation: legs (rows >= 47) split at the middle; upper body bobs
   const walk = f >= 2, ph = (f - 2) & 3;
-  const liftL = walk ? [2, 0, 0, 0][ph] : 0, liftR = walk ? [0, 0, 2, 0][ph] : 0, bob = walk ? (ph & 1) : f & 1;
+  const liftL = walk ? [1, 0, 0, 0][ph] : 0, liftR = walk ? [0, 0, 1, 0][ph] : 0, bob = walk ? (ph & 1) : f & 1;
   const swing = walk ? [1, 0, -1, 0][ph] : 0;
   const out = Array.from({ length: HH }, () => new Array(HW).fill('.'));
   const put = (x, y, c) => { if (c !== '.' && x >= 0 && y >= 0 && x < HW && y < HH) out[y][x] = c; };
-  for (let y = 0; y < ROWS; y++) for (let x = 0; x < 40; x++) {
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const c = g[y][x]; if (c === '.') continue;
     let dy = 0;
-    if (y >= 47) dy = x < 20 ? -liftL : -liftR;
-    else { dy = bob; if (y >= 34 && y <= 41 && (x <= 12 || x >= 27) && 'Nn'.includes(c)) dy += x <= 12 ? swing : -swing; }
+    if (y >= LEG) dy = x < LEGX ? -liftL : -liftR;
+    else { dy = bob; if (y >= 26 && y <= 30 && 'Nnr'.includes(c) && (x <= 7 || x >= 16)) dy += x <= 7 ? swing : -swing; }
     put(GX + x, GY + y + dy, c);
   }
   return { out, bob, swing };
@@ -167,17 +93,17 @@ function compose(view, f) {
 
 function sword(glow, out, view, f, bob, swing) {
   // held in the screen-right hand, blade up and outwards; behind-the-back view keeps it on the same side
-  const hx = GX + 28, hy = GY + 40 + bob - swing;
+  const hx = GX + 18, hy = GY + 30 + bob - swing;
   const P = (x, y, c, g) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= HW || y >= HH) return; out[y][x] = c; if (g) glow[y * HW + x] = g; };
   for (let i = 0; i < 3; i++) P(hx + 1, hy + i, 'n');
   for (let i = -2; i <= 3; i++) P(hx + i, hy - 1, i === 0 ? 'Y' : 'G');
-  const bx = hx + 1, by = hy - 2, ex = hx + 11, ey = hy - 28;
+  const bx = hx + 1, by = hy - 2, ex = hx + 7, ey = hy - 18;
   const L = Math.hypot(ex - bx, ey - by), ux = (ex - bx) / L, uy = (ey - by) / L, nx = -uy, ny = ux;
   for (let i = 0; i <= L; i++) {
     const x = bx + ux * i, y = by + uy * i, w = i > L - 3 ? 0 : 1;
     for (let j = -w; j <= w; j++) P(x + nx * j, y + ny * j, '*', j === 0 ? FIRE[0] : FIRE[1]);
     for (const side of [-1, 1]) {
-      const h = Math.floor((Math.sin(i * .8 + f * 2.1 + side * 1.7) * .5 + .5) * 3.4 * (1 - i / L * .4));
+      const h = Math.floor((Math.sin(i * .8 + f * 2.1 + side * 1.7) * .5 + .5) * 2.2 * (1 - i / L * .4));
       for (let k = 1; k <= h; k++) P(x + nx * side * (w + k) - ux * k * .7, y + ny * side * (w + k) - uy * k * .7, '*', FIRE[Math.min(4, k + 1)]);
     }
   }
@@ -201,7 +127,7 @@ function render(view, flip, f) {
 }
 
 // direction rows: 0 side-right, 1 front-right, 2 front, 3 front-left, 4 side-left, 5 back-left, 6 back, 7 back-right
-const VIEW = [['three', 0], ['three', 0], ['front', 0], ['three', 1], ['three', 1], ['back', 1], ['back', 0], ['back', 0]];
+const VIEW = [['front', 1], ['front', 1], ['front', 0], ['front', 0], ['front', 0], ['back', 0], ['back', 0], ['back', 1]];
 const mk = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 export function heroAtlas() {
   const base = mk(HW * HFR, HH * HDIRS), glowC = mk(HW * HFR, HH * HDIRS);

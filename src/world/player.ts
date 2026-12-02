@@ -3,7 +3,7 @@ import { hash2 } from '../core/rng';
 import { blocked, supportAt } from './collision';
 import { heightAt } from './height';
 import { heroAtlas, HW, HH, HOX, HOY, HDIRS, HFR } from './heroSprite';
-const HPX = .027; // same pixel density as the beasts (art direction)
+const HPX = .034; // same pixel density as the beasts (art direction)
 function makeHeroSheet() {
   const a = heroAtlas();
   const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / HFR, 1 / HDIRS); return t; };
