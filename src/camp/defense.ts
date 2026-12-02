@@ -4,7 +4,7 @@ import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES } from '../creatures/species';
-import { BASE, Battle, Member, memberStats, mult, spById, statsOf } from '../battle/battle';
+import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude } from '../battle/battle';
 import type { Explore, Res } from '../world/explore';
 import type { Terrain } from '../world/terrain';
 import { addCollider } from '../world/collision';
@@ -45,6 +45,8 @@ export class Defense {
   active = false;
   private waveT = 0;
   private queue: { route: Route; lv: number; t: number; boss?: boolean }[] = [];
+  /** Set by the camp: drops from a knocked-out raider go into the bag. */
+  onDrops?: (sp: import('../creatures/species').Species[], boss: boolean) => void;
   /** Called when the chapter boss falls. */
   onBoss?: () => void;
   private shots: Shot[] = [];
@@ -147,7 +149,7 @@ export class Defense {
       const two = i > 0 && (day >= 2 || i === waves - 1) && rng.next() < 0.6;
       const a = rng.pick(ROUTES), b = rng.pick(ROUTES.filter(r => r !== a));
       const n = Math.max(1, 2 + Math.floor(day / 2) + (i === waves - 1 ? 1 : 0) - (wallLv >= 2 ? 1 : 0));
-      this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(7, 1 + Math.floor(day / 2) + (i >= 2 ? 1 : 0)), boss: i === waves - 1 });
+      this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: i === waves - 1 });
     }
     if (bossNight) { const last = this.plan[this.plan.length - 1]; last.routes = [...ROUTES]; last.n += 2; (last as { chief?: boolean }).chief = true; }
     return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}${waves} 波（${[...new Set(this.plan.flatMap(w => w.routes.map(r => r.name)))].join('、')}）`;
@@ -167,7 +169,7 @@ export class Defense {
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6) });
     if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
     const q = pt(route, START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
-    const s0 = statsOf(sp, lv), s = boss ? { ...s0, max: s0.max * 4, atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
+    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4, atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
     bar.className = 'ubar foe' + (boss ? ' boss' : ''); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
     this.layer.appendChild(bar);
     this.foes.push({ c, route, d: START_R, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true, boss });
@@ -176,13 +178,16 @@ export class Defense {
 
   private defenders() { return this.slots.filter(s => s.member && s.member.hp > 0) as (Slot & { member: Member })[]; }
 
-  private hurtFoe(f: Foe, raw: number, el: string, from: string) {
+  private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member) {
     const m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * m - f.def * 0.6));
     f.hp -= dmg; f.hit = 1; f.c.flash(); f.d = Math.min(START_R, f.d + 0.3);
     this.float(f.c.root.position, f.c.height, `${dmg}${m > 1 ? '!' : ''}`, m > 1 ? '#ffd23a' : '#fff');
     if (f.hp <= 0) {
       this.removeFoe(f);
       if (f.boss) { this.explore.give('crystal', 12); this.onBoss?.(); }
+      // night kills give XP to the posted beast that landed the blow, and drop loot like any fight
+      if (by) { const ups = grantXp(by, xpFor(by.lv, f.c.level, f.c.species.rarity ?? 0)); if (ups.length) { this.battle.save(); this.battle.renderParty(); ups.forEach(t => this.ui.toast(t, '#9ff0a0')); } }
+      this.onDrops?.([f.c.species], !!f.boss);
       const loot: Res = Math.random() < 0.3 ? 'crystal' : Math.random() < 0.5 ? 'wood' : 'stone';
       this.explore.give(loot, 1);
       this.float(f.c.root.position, f.c.height + 0.4, `${from} 擊退`, '#9ff0a0');
@@ -259,7 +264,7 @@ export class Defense {
       if (this.waveT <= 0) {
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
-        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.lv + (w.boss && i === 0 ? 2 : 0), t: i ? 1.4 : 0 });
+        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0 });
         if (chief) this.queue.push({ route: w.routes[0], lv: 8, t: 3, boss: true });
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，它的根壁會擋住整條路！' : `${w.n} 隻從${w.routes.map(r => r.name).join('和')}爬上來了`);
         this.waveT = 10;
@@ -280,8 +285,8 @@ export class Defense {
       (m as Member & { cd?: number }).cd = 1 / st.rate;
       const t = best, el = spById(m.sp).element, raw = st.atk * (0.9 + Math.random() * 0.2) * eff;
       m.c.root.rotation.y = Math.atan2(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z);
-      if (ranged) this.fire(pos, 0.6, t, ELEMENT_INFO[el].color, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name); });
-      else this.hurtFoe(t, raw, el, m.c.name);
+      if (ranged) this.fire(pos, 0.6, t, ELEMENT_INFO[el].color, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m); });
+      else this.hurtFoe(t, raw, el, m.c.name, m);
     }
     // raiders walk the route, stop at fences and blockers
     for (const f of this.foes) {
