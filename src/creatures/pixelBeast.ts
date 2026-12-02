@@ -132,7 +132,7 @@ const SPECS={
     nose(P){return null},
     fx(P){return [{p:[-2,15+P.jy,-5],kind:'bubble'},{p:[3,18+P.jy*.5,6],kind:'bubble'}]}},
 
-  mushkin:{zs:1.5,keys:['base','belly','hard','soft'],
+  mushkin:{zs:1.32,keys:['base','belly','hard','soft'],
     pose(f){return hop(f)},
     map(x0,y0,z0,P){
       const [x,y,z]=squash(x0,y0,z0,P);
@@ -243,8 +243,9 @@ const SPECS={
         const an=sdRC(x,y,z,[6,19.5+b,s*1.4],[7.5,25+b,s*4.2],.9,.6); if(an<best){best=an;m=2} d=smin(d,an,.5);
         const af=sdEll(x-7.2,y-(23.5+b),z-s*3.6,1.4,2.6,.9); if(af<best){best=af;m=2} d=smin(d,af,.5);
         const az=Math.abs(z), wy=y-(16+b)-(az-4)*P.flap*.55;
-        const w=sdEll(x+1.5,wy,az-9,6.2,5.4,1); if(w<best){best=w;const rr=Math.hypot((x+1.5)/6.2,wy/5.4,(az-9)/3.5);m=rr>.9?4:rr>.55&&vnoise(x*.9,wy*.9,az)>.62?2:1} d=smin(d,w,1);
-        const w2=sdEll(x+3.5,wy+5,az-7.5,3.6,3,.9); if(w2<best){best=w2;m=3} d=smin(d,w2,.8);
+        const root=sdRC(x,y,z,[-.5,14.5+b,s*2.5],[-1.2,15.5+b+P.flap*1.2,s*5.5],1.7,1.1); if(root<best){best=root;m=0} d=smin(d,root,1.6);
+        const w=sdEll(x+1.5,wy,az-8,6.2,5.4,1); if(w<best){best=w;const rr=Math.hypot((x+1.5)/6.2,wy/5.4,(az-8)/3.5);m=rr>.9?4:rr>.55&&vnoise(x*.9,wy*.9,az)>.62?2:1} d=smin(d,w,1.8);
+        const w2=sdEll(x+3.5,wy+4.5,az-6.5,3.6,3,.9); if(w2<best){best=w2;m=3} d=smin(d,w2,1.4);
       }
       MAT=m; return d;},
     eyes(P){return [-1,1].map(s=>{const n=[.8,.15,s*.58];return {p:[4.8+3.9*n[0],16.5+P.b+3.7*n[1],3.9*n[2]],n,w:2}})},
@@ -329,19 +330,21 @@ function renderBeast(spec,yaw,f){
   }
   /* face: animal eyes + nose, placed on the 3D head and depth-tested */
   const proj=p=>[Math.floor(dot(p,r)*ZS+OX),Math.floor(OY-dot(p,u)*ZS),40-dot(p,v)];
-  const vis=(p,n,lim)=>{const f=dot(n,v);if(f<lim)return null;const [qx,qy,qt]=proj(p);const k=qy*S+qx;if(qx<0||qy<0||qx>=S||qy>=S||mat[k]<0||Math.abs(dep[k]-qt)>2.2)return null;return [qx,qy,f]};
+  const vis=(p,n,lim)=>{const f=dot(n,v);if(f<lim)return null;const [qx,qy,qt]=proj(p);const k=qy*S+qx;if(qx<0||qy<0||qx>=S||qy>=S||mat[k]<0||Math.abs(dep[k]-qt)>(spec.fierce?3.2:2.2))return null;return [qx,qy,f]};
   const set=(x,y,c)=>{if(x>=0&&y>=0&&x<S&&y<S&&mat[y*S+x]>=0){mat[y*S+x]=c}};
   for(const E of spec.eyes(P)){
     const q=vis(E.p,E.n,.12);if(!q)continue;
     const [ex,ey,f]=q,w=f>.5?E.w:Math.max(1,E.w-1);
-    if(spec.fierce){ // evolved: narrower, slanted eyes under a dark brow that dips toward the nose
-      const c0=[E.p[0],E.p[1],0],out=dot(E.p,r)>dot(c0,r);
-      for(let i=0;i<w;i++){const inner=out?i===0:i===w-1;if(!inner)set(ex+i,ey-2,5);set(ex+i,ey-1,5);set(ex+i,ey,4);set(ex+i,ey+1,i===w-1||i===0?5:4)}
-      set(out?ex+w-1:ex,ey-1,6);
+    // eyes grow outward from their anchor pixel, so the two eyes mirror each other in every view
+    const c0=[E.p[0],E.p[1],0],out=dot(E.p,r)>=dot(c0,r),dx=out?1:-1;
+    if(spec.fierce){ // evolved: slanted top toward the nose, glowing iris underneath
+      for(let i=0;i<w;i++){const X=ex+dx*i,inner=i===0;if(!inner)set(X,ey-2,5);set(X,ey-1,5);set(X,ey,4);set(X,ey+1,i===w-1||i===0?5:4)}
+      set(ex+dx*(w-1),ey-1,6);
     } else {
-    for(let i=0;i<w;i++){set(ex+i,ey-2,5);set(ex+i,ey-1,5);set(ex+i,ey,5);set(ex+i,ey+1,7);if(w>2)set(ex+i,ey-3,5)}
-    if(w>=2)set(ex,ey-1,6);}
-    if(E.blush&&!spec.fierce){const c=[E.p[0],E.p[1],0],outward=dot(E.p,r)>dot(c,r)?w:-1; if(f>.3)set(ex+outward,ey+2,8);}
+      for(let i=0;i<w;i++){const X=ex+dx*i;set(X,ey-2,5);set(X,ey-1,5);set(X,ey,5);set(X,ey+1,7);if(w>2)set(X,ey-3,5)}
+      if(w>=2)set(ex+dx*(w-1),ey-1,6);
+    }
+    if(E.blush&&!spec.fierce){if(f>.3)set(ex+dx*w,ey+2,8);}
   }
   const np=spec.nose(P); if(np){const nq=vis(np,[1,0,0],-.25); if(nq){const [x,y]=nq;mat[y*S+x]=9;if(dot([1,0,0],v)>.8&&x+1<S)mat[y*S+x+1]=9}}
   const fx=(spec.fx?spec.fx(P):[]).map(F=>{const q=proj(F.p),k=q[1]*S+q[0];
@@ -433,8 +436,7 @@ const EVO: Record<string, { add?: (x: number, y: number, z: number, P: any) => E
       for (const s of [-1, 1]) o.push([sdRC(x, y, z, [8.3, P.hy + 6, s * 3.4], [7.6, P.hy + 9.5, s * 4], 1, .2), 0, .6]); return o; } },
   shardcrab: { glow: 2, // the rocks turn into glowing crystal clusters
     add(x, y, z, P) { const lb = P.br * .3; return ([[0, 13, -3.2], [-1, 14, 3], [2.5, 13.5, 0], [-3, 12.5, 0]] as number[][]).map(([cx, cy, cz], i) => [sdRC(x, y, z, [cx, cy + lb - 2, cz], [cx - .8 + i * .4, cy + lb + 3, cz * 1.2], 1.2, .2), 4, .2] as EvoShape); } },
-  glowmoth: { glow: 3, // the lower wings and the patterns glow
-    add(x, y, z, P) { const b = P.b, o: EvoShape[] = []; for (const s of [-1, 1]) o.push([sdRC(x, y, z, [-4, 11 + b, s * 5], [-9, 6 + b, s * 9], 1.4, .5), 4, .6]); return o; } },
+  glowmoth: { glow: 3 }, // the lower wings glow
   mossdeer: { glow: 2, // the antlers give off a soft green light
     add(x, y, z, P) { const hy = P.hy, o: EvoShape[] = []; for (const s of [-1, 1]) o.push([sdRC(x, y, z, [8.2, hy + 9, s * 3.8], [10, hy + 13.5, s * 6.5], .6, .4), 2, .3], [sdRC(x, y, z, [9.6, hy + 11.5, s * 5.4], [12.5, hy + 12.5, s * 5.6], .5, .35), 2, .3]); return o; } },
   stonehound: { // a crystal ridge down the spine
@@ -444,14 +446,13 @@ const EVO: Record<string, { add?: (x: number, y: number, z: number, P: any) => E
 const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
   emberfox: { w: [1.14, 1.1, .95], mark: 12 }, shadecat: { w: [1.16, 1.08, .92], mark: 11 }, windweasel: { w: [1.15, 1.08, .95], mark: 9 },
   voltrhino: { w: [1.12, 1.06, 1.05], mark: 13.5 }, stonehound: { w: [1.1, 1.1, 1], mark: 13 }, mossdeer: { w: [1.08, 1.12, .95], mark: 16 },
-  mossshell: { w: [1.06, 1.12, 1.06] }, bubblefrog: { w: [1.08, 1.14, 1.04], mark: 8 }, mushkin: { w: [1, 1.14, 1] },
+  mossshell: { w: [1.06, 1.12, 1.06] }, bubblefrog: { w: [1.08, 1.14, 1.04], mark: 8 }, mushkin: { w: [1.06, 1.04, 1.06] },
   dawnwing: { w: [1, 1.1, 1.05] }, glowmoth: { w: [1, 1.06, 1.08] }, shardcrab: { w: [1.06, 1.1, 1.04], mark: 8 },
 };
 /* evolved face: a glowing crest on the forehead [x, y(+P.hy if rel), z offset from the head], and longer pointed ears */
 const CREST: Record<string, (P: any) => number[]> = {
-  emberfox: P => [13.4, P.hy + 5.6, 0], shadecat: P => [12.6, P.hy + 3.6, 0], windweasel: P => [13.5, P.hy + 3.2, 0], voltrhino: P => [16, P.hy + 3.6, 0],
-  stonehound: P => [14.2, P.hy + 3, 0], mossdeer: P => [13.6, P.hy + 2.6, 0], mossshell: P => [17.8, 13.6 + P.hb, 0], bubblefrog: P => [10.4, 10.5 * P.sq + P.jy, 0],
-  mushkin: P => [5.9, 13.6 * P.sq + P.jy, 0], dawnwing: P => [5.4, 24 + P.b, 0], glowmoth: P => [8.2, 18.6 + P.b, 0], shardcrab: P => [7.4, 9 + P.br * .3, 0],
+  emberfox: P => [13.4, P.hy + 5.6, 0], shadecat: P => [12.6, P.hy + 3.6, 0], windweasel: P => [13.5, P.hy + 3.2, 0],
+  stonehound: P => [14.2, P.hy + 3, 0], mossdeer: P => [13.6, P.hy + 2.6, 0],
 };
 function evolve(spec: any, id: string) {
   const E = EVO[id] || {}, ES = EVO_SHAPE[id] || { w: [1, 1, 1] }, [WX, WY, WZ] = ES.w, k = Math.min(WX, WY, WZ);
@@ -467,7 +468,7 @@ function evolve(spec: any, id: string) {
       if (P.ears) for (const e of P.ears) { const t = e[1], v = sdRC(xw, yw, zw, [t[0] + .4, t[1] - 2, t[2]], [t[0] - 1.2, t[1] + 4.5, t[2] * 1.25], 1.6, .2) * k; if (v < d) m = 3; d = smin(d, v, .8); }
       if (E.add) for (const [v0, mm, kk] of E.add(xw, yw, zw, P)) { const v = v0 * k; if (v < d) m = mm; d = kk > 0 ? smin(d, v, kk) : Math.min(d, v); }
       MAT = m; return d; },
-    eyes(P) { return spec.eyes(P).map(e => ({ ...e, p: W(e.p), w: Math.max(3, e.w + 1) })); },
+    eyes(P) { return spec.eyes(P).map(e => ({ ...e, p: W([e.p[0] - e.n[0] * .6, e.p[1] - e.n[1] * .6, e.p[2] - e.n[2] * .6]), w: Math.max(3, e.w + 1) })); },
     nose(P) { return W(spec.nose(P)); },
     fx(P) { return [...(spec.fx ? spec.fx(P).map(F => ({ ...F, kind: F.kind === 'ember' ? 'fire' : F.kind, p: W(F.p) })) : []), ...(E.fx ? E.fx(P).map(F => ({ ...F, p: W(F.p) })) : [])]; } };
 }
