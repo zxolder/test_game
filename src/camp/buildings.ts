@@ -94,12 +94,33 @@ function kit(vb: VoxelBuilder, rng: Rng, st: Style): Kit {
       }
       // fairy: steep, crooked, with eaves that curl up at both ends
       const zc = (z0 + z1) / 2 + 0.12, half = (z1 - z0) / 2 + eave + 0.1, R = rise * 1.5, xe0 = x0 - eave - 0.2, xe1 = x1 + eave + 0.2;
+      const roofY = (x: number, z: number) => {
+        const t = Math.max(0, 1 - Math.abs(z - zc) / half), u = (x - xe0) / (xe1 - xe0);
+        return y + t * R + Math.pow(Math.abs(u - 0.5) * 2, 4) * 0.45 + Math.pow(1 - t, 5) * 0.35 + Math.sin(u * Math.PI) * -0.12 * t;
+      };
       for (let z = zc - half + s / 2; z < zc + half; z += s) {
-        const t = 1 - Math.abs(z - zc) / half;
+        const t = 1 - Math.abs(z - zc) / half, row = Math.round((z - zc) / s);
         for (let x = xe0 + s / 2; x < xe1; x += s) {
-          const u = (x - xe0) / (xe1 - xe0), curl = Math.pow(Math.abs(u - 0.5) * 2, 4) * 0.45 + Math.pow(1 - t, 5) * 0.35, sag = Math.sin(u * Math.PI) * -0.12 * t;
-          vb.add(x, y + t * R + curl + sag, z, s, roofC(Math.round((z - zc) / s)), { sy: s * 1.4 });
+          const edgeRow = t < 0.08, endCol = x < xe0 + s || x > xe1 - s;
+          // scalloped accent band across the middle of each slope, dark fascia along the eaves and gable ends
+          const band = Math.abs(t - 0.45) < 0.07 && (Math.round(x / s) % 3 !== 0);
+          const col = edgeRow || endCol ? st.frame : band ? st.roof[2] : roofC(row);
+          vb.add(x, roofY(x, z), z, s, col, { sy: s * 1.4 });
+          if (edgeRow && Math.round(x / s) % 4 === 0) vb.add(x, roofY(x, z) - s * 1.2, z, s * 0.8, st.frame); // hanging eave teeth
         }
+      }
+      // ridge cap: a raised beam along the top, with curled finials at both ends
+      for (let x = xe0 + s / 2; x < xe1; x += s) vb.add(x, roofY(x, zc) + s * 1.1, zc, s, st.frame, { sz: s * 2 });
+      for (const [xx, dir] of [[xe0, -1], [xe1, 1]] as const) for (let i = 0; i < 4; i++) vb.add(xx + dir * (i < 2 ? i : 2) * s, roofY(xx, zc) + s * (1.6 + Math.min(i, 2) + (i === 3 ? 0.6 : 0)), zc, s, i === 3 ? st.glow : st.frame, i === 3 ? { glow: 1.6 } : {});
+      // wall plate: timber that fills the gap between the wall/post tops and the curled roof all the way round
+      for (let x = x0 + s / 2; x < x1; x += s) for (const z of [z0 + s / 2, z1 - s / 2]) for (let yy = y + s / 2; yy < roofY(x, z) - s * 0.2; yy += s) vb.add(x, yy, z, s, st.frame);
+      for (let z = z0 + s / 2; z < z1; z += s) for (const x of [x0 + s / 2, x1 - s / 2]) for (let yy = y + s / 2; yy < roofY(x, z) - s * 0.2 && yy < y + 0.6; yy += s) vb.add(x, yy, z, s, st.frame);
+      // dormer window on the front slope of wider roofs
+      if (x1 - x0 > 2.4) {
+        const dz = zc + half * 0.45, dy = roofY(0, dz) - 0.05, dw = 0.45, dc = (x0 + x1) / 2;
+        k.fill(dc - dw, dc + dw, dy - 0.2, dy + 0.55, dz - 0.3, dz + 0.15, (x, yy, z) => (z > dz && Math.abs(x - dc) < 0.2 && yy > dy && yy < dy + 0.4 ? st.glow : Math.abs(x - dc) > dw - s ? st.frame : st.wall), false);
+        k.glow(dc, dy + 0.2, dz + 0.17, 0.12, st.glow, 1.4);
+        for (let x = dc - dw - 0.1; x <= dc + dw + 0.1; x += s) { const tt = Math.abs(x - dc) / (dw + 0.1), hh = (1 - tt) * 0.35, ed = tt > 0.85; for (let z = dz - 0.45; z < dz + 0.3; z += s) vb.add(x, dy + 0.55 + hh, z, s, ed || z > dz + 0.2 ? st.frame : roofC(Math.round(x / s)), { sy: s * 1.6 }); }
       }
       for (const x of [x0 + s / 2, x1 - s / 2]) for (let z = z0 + s / 2; z < z1; z += s) {
         const top = y + (1 - Math.abs(z - zc) / half) * R;
@@ -132,14 +153,16 @@ function kit(vb: VoxelBuilder, rng: Rng, st: Style): Kit {
         const t = yy / H, w = r * (1 - t) + 0.08, bend = kind === 'fairy' ? Math.pow(t, 3) * 0.6 : 0;
         for (let x = -w; x <= w; x += s) for (let z = -w; z <= w; z += s) {
           if (Math.max(Math.abs(x), Math.abs(z)) < w - s * 1.2) continue;
-          vb.add(cx + x + bend, y + yy, cz + z, s, kind === 'crystal' ? k.c(st.stone) : roofC(Math.round(yy / s)));
+          const hip = kind === 'fairy' && (Math.abs(Math.abs(x) - Math.abs(z)) < s * 0.6 || yy < s * 1.5);
+          const bandP = kind === 'fairy' && Math.abs(t - 0.4) < 0.05;
+          vb.add(cx + x + bend, y + yy, cz + z, s, kind === 'crystal' ? k.c(st.stone) : hip ? st.frame : bandP ? st.roof[2] : roofC(Math.round(yy / s)));
         }
       }
       if (kind === 'crystal') crystalShard(cx, y + H, cz, 0.9);
       else k.glow(cx + 0.6, y + H + 0.1, cz, 0.18, 0xffe08a, 2.2);
     },
-    post(x, z, h, col = st.frame, w = s) {
-      if (kind === 'fairy') { for (let y = 0; y < h; y += s) vb.add(x + Math.sin(y * 3 + x) * 0.05, y + s / 2, z + Math.cos(y * 3 + z) * 0.05, s, col, { sx: w, sz: w }); return; }
+    post(x, z, h, col = st.frame, w = 0.22) {
+      if (kind === 'fairy') { for (let y = 0; y < h + s; y += s) vb.add(x + Math.sin(y * 1.3 + x) * 0.05, y + s / 2, z + Math.cos(y * 1.1 + z) * 0.04, s, col, { sx: w, sz: w }); return; }
       if (kind === 'mushroom') { vb.add(x, h / 2, z, s, 0xeee2c8, { sx: w * 1.6, sy: h, sz: w * 1.6 }); vb.add(x, h * 0.7, z, s, 0xe0d0b0, { sx: w * 2.2, sy: 0.08, sz: w * 2.2 }); return; }
       vb.add(x, h / 2, z, s, k.c(st.stone), { sx: Math.max(w, 0.3), sy: h, sz: Math.max(w, 0.3) });
       vb.add(x, h + 0.04, z, s, st.glow, { sx: Math.max(w, 0.3) + 0.06, sy: 0.08, sz: Math.max(w, 0.3) + 0.06, glow: 1.4 });
