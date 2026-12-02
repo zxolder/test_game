@@ -1,3 +1,4 @@
+import { FOG_HUE } from '../creatures/pixelBeast';
 import { heightAt } from '../world/height';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
@@ -118,7 +119,7 @@ export class WildNight {
     const [, hi] = zoneAt(p.x, p.z).lv, lv = Math.min(6, hi + Math.floor(this.count / 2));
     const pool = SPECIES.filter(s => (s.rarity ?? 0) < 2 || s.id === 'shadecat');
     const r = Math.random(), sp = r < 0.3 ? SPECIES.find(s => s.id === 'shadecat')! : r < 0.5 ? SPECIES.find(s => s.id === 'mushkin')! : pool[Math.floor(Math.random() * pool.length)];
-    const w = this.wild.spawn(sp, lv, p.x + Math.cos(a) * d, p.z + Math.sin(a) * d);
+    const w = this.wild.spawn(sp, lv, p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, FOG_HUE[1]);
     w.shadow = true; (w.c as { name: string }).name = '影·' + w.c.name;
     const ring = new THREE.Mesh(this.ringGeo, this.ringMat); this.scene.add(ring); this.rings.set(w, ring);
     this.shadows.push(w); this.count++;

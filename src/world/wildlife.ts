@@ -70,8 +70,8 @@ export class Wildlife {
   }
 
   /** Night raiders: they walk straight at the camp instead of wandering. */
-  spawn(sp: Species, level: number, x: number, z: number): Wild {
-    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6) });
+  spawn(sp: Species, level: number, x: number, z: number, fog = 0): Wild {
+    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), fog });
     c.root.position.set(x, 0, z); this.scene.add(c.root);
     const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'move', t: 0, tx: x, tz: z, speed: 0, raid: true };
     this.list.push(w); return w;

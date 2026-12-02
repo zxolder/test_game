@@ -466,7 +466,7 @@ export class Battle {
     this.sparks(t.c.root.position, crit ? '#ffffff' : ELEMENT_INFO[u.el].color, t.c.height * 0.6);
     if (crit) this.sparks(t.c.root.position, '#ffd23a', t.c.height * 0.6);
     this.float(t, `${crit ? '暴擊 ' : ''}${dmg}${m > 1 ? ' 效果絕佳' : m < 1 ? ' 效果不佳' : ''}`, crit ? '#ff9a3a' : m > 1 ? '#ffd23a' : m < 1 ? '#9aa4b0' : '#ffffff', crit);
-    if (t.hp <= 0) { t.hp = 0; t.alive = false; if (t.member) t.member.hp = 0; this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25); }
+    if (t.hp <= 0) { t.hp = 0; t.alive = false; if (t.member) t.member.hp = 0; else t.c.unfog(); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25); }
     return dmg;
   }
   private heal(t: Unit, amt: number) {

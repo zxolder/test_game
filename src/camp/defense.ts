@@ -1,3 +1,4 @@
+import { FOG_HUE } from '../creatures/pixelBeast';
 import { heightAt } from '../world/height';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
@@ -166,7 +167,7 @@ export class Defense {
 
   private spawn(route: Route, lv: number, boss = false) {
     const pool = SPECIES.filter(s => (s.rarity ?? 0) < 2), sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
-    const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6) });
+    const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
     if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
     const q = pt(route, START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
     const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4, atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
@@ -174,7 +175,7 @@ export class Defense {
     this.layer.appendChild(bar);
     this.foes.push({ c, route, d: START_R, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true, boss });
   }
-  private removeFoe(f: Foe) { f.alive = false; f.bar.remove(); f.c.dispose(); }
+  private removeFoe(f: Foe) { if ((f as { gone?: boolean }).gone) return; (f as { gone?: boolean }).gone = true; f.alive = false; f.bar.remove(); f.c.dispose(); }
 
   private defenders() { return this.slots.filter(s => s.member && s.member.hp > 0) as (Slot & { member: Member })[]; }
 
@@ -183,7 +184,8 @@ export class Defense {
     f.hp -= dmg; f.hit = 1; f.c.flash(); f.d = Math.min(START_R, f.d + 0.3);
     this.float(f.c.root.position, f.c.height, `${dmg}${m > 1 ? '!' : ''}`, m > 1 ? '#ffd23a' : '#fff');
     if (f.hp <= 0) {
-      this.removeFoe(f);
+      // the fog blows away and shows the beast's real colours for a moment before it flees
+      f.alive = false; f.bar.remove(); f.c.unfog(); setTimeout(() => this.removeFoe(f), 900);
       if (f.boss) { this.explore.give('crystal', 12); this.onBoss?.(); }
       // night kills give XP to the posted beast that landed the blow, and drop loot like any fight
       if (by) { const ups = grantXp(by, xpFor(by.lv, f.c.level, f.c.species.rarity ?? 0)); if (ups.length) { this.battle.save(); this.battle.renderParty(); ups.forEach(t => this.ui.toast(t, '#9ff0a0')); } }
