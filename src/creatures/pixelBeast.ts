@@ -401,7 +401,7 @@ function drawFx(ctx,gctx,F,t,seed){
 }
 
 const DIRS = 8, FR = 8;
-type Atlas = { map: THREE.Texture; emi: THREE.Texture; base: HTMLCanvasElement; glow: HTMLCanvasElement; subs: THREE.Texture[]; done: boolean };
+type Atlas = { map: THREE.Texture; emi: THREE.Texture; base: HTMLCanvasElement; glow: HTMLCanvasElement; subs: THREE.Texture[]; done: boolean; drawn: Uint8Array };
 const cache: Record<string, Atlas> = {};
 
 /* Rendering a sheet (8 directions x 8 frames of ray-marched sprites) is heavy, so it no longer blocks loading:
@@ -522,7 +522,7 @@ function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atla
   const bx = base.getContext('2d'), gx = glow.getContext('2d');
   gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, glow.height);
   const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
-  const a: Atlas = cache[key] = { map: tex(base), emi: tex(glow), base, glow, subs: [], done: false };
+  const a: Atlas = cache[key] = { map: tex(base), emi: tex(glow), base, glow, subs: [], done: false, drawn: new Uint8Array(DIRS * FR) };
   const cell = (d: number, f: number) => () => {
     if (a.done) return;
     const g = renderBeast(spec, d * Math.PI / 4, f), { c: sp, gc } = paint(g, spec, pal, fog);
@@ -533,7 +533,7 @@ function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atla
     if (behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
     else { bx.drawImage(sp, x0, y0); bx.drawImage(fl, x0, y0); }
     gx.drawImage(gc, x0, y0); gx.drawImage(fl, x0, y0);
-    dirty.add(a);
+    a.drawn[d * FR + f] = 1; dirty.add(a);
   };
   // idle frames for every direction first, then the walk cycle
   const list: (() => void)[] = [];
@@ -544,7 +544,7 @@ function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atla
     if (hit && !a.done) {
       try {
         const [ib, ig] = await Promise.all([createImageBitmap(hit.base), createImageBitmap(hit.glow)]);
-        a.done = true;
+        a.done = true; a.drawn.fill(1);
         bx.clearRect(0, 0, base.width, base.height); bx.drawImage(ib, 0, 0);
         gx.fillRect(0, 0, glow.width, glow.height); gx.drawImage(ig, 0, 0);
         touch(a); a.subs = [];
@@ -580,9 +580,9 @@ export class PixelBeast {
   readonly mesh: THREE.Mesh;
   private map: THREE.Texture; private emi: THREE.Texture;
   private dir = 0; private frame = 0; private bob = 0;
-  private mat: THREE.MeshLambertMaterial; private src: any;
+  private mat: THREE.MeshLambertMaterial; private src: any; private atl: Atlas;
   constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any, fog = 0, evo = false) {
-    const a = atlas(id, shiny, pal, fog, evo); this.src = { id, shiny, pal, evo };
+    const a = atlas(id, shiny, pal, fog, evo); this.src = { id, shiny, pal, evo }; this.atl = a;
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true; follow(a, this.map, this.emi);
     const px = 0.021 * (evo ? 1.15 : 1);
     const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
@@ -603,7 +603,13 @@ export class PixelBeast {
       this.dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
       this.mesh.rotation.y = Math.atan2(dx, dz) - ry;
       this.mesh.position.y = this.bob;
-      for (const t of [this.map, this.emi]) t.offset.set(this.frame / FR, 1 - (this.dir + 1) / DIRS);
+      // while the sheet is still being drawn, borrow the nearest finished cell so the beast is never invisible
+      let d = this.dir, f = this.frame; const dr = this.atl.drawn;
+      if (!this.atl.done && !dr[d * FR + f]) {
+        if (dr[d * FR + (f % 4)]) f = f % 4;
+        else { f = -1; for (let k = 1; k < DIRS && f < 0; k++) for (const dd of [(d + k) % DIRS, (d - k + DIRS) % DIRS]) for (let ff = 0; ff < FR && f < 0; ff++) if (dr[dd * FR + ff]) { d = dd; f = ff; } if (f < 0) f = 0; }
+      }
+      for (const t of [this.map, this.emi]) t.offset.set(f / FR, 1 - (d + 1) / DIRS);
       this.mesh.updateMatrixWorld();
       this.mesh.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, this.mesh.matrixWorld);
       this.mesh.normalMatrix.getNormalMatrix(this.mesh.modelViewMatrix);
@@ -614,7 +620,7 @@ export class PixelBeast {
   unfog() {
     const a = atlas(this.src.id, this.src.shiny, this.src.pal, 0, this.src.evo);
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true; follow(a, this.map, this.emi);
-    this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
+    this.atl = a; this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
   }
   update(time: number, moving: boolean) {
     this.frame = moving ? 4 + Math.floor(time * 10) % 4 : Math.floor(time * 4) % 4;

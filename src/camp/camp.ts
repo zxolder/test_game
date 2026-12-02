@@ -200,11 +200,12 @@ export class Camp {
   private get foesLeft() { return this.defense.active ? this.defense.left + (this.defense.done ? 0 : 1) : 0; }
   get inCamp() { return Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < CAMP_R; }
   /** Dusk prep: at 18:00 the clock waits for you while you are in camp. */
-  private get holding() { return !this.watch && !this.nightStarted && this.hour >= PREP_H && this.hour < NIGHT_H && this.inCamp; }
+  // the clock no longer waits at dusk: night falls on its own at 19:30 (N skips straight to it)
+  private get holding() { return false; }
 
   private beginWatch() {
     if (this.over || !this.inCamp || this.hour < PREP_H - 0.01 || this.hour >= NIGHT_H || this.watch) return;
-    this.watch = true;
+    this.watch = true; this.hour = NIGHT_H - 0.01;
     this.toast('太陽下山了，準備守夜', '#ffd27a');
   }
 
@@ -386,7 +387,7 @@ export class Camp {
       if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
       else if (lv < (MAX_LV[best.id] ?? 3)) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
-      if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.holding ? '<kbd>N</kbd> 開始守夜（太陽下山）' : '<small>18:00 黃昏可以整備，按 N 開始守夜</small>');
+      if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.hour >= PREP_H ? '<kbd>N</kbd> 不等了，馬上入夜' : '<small>19:30 自動入夜</small>');
       const v = new THREE.Vector3(best.x, 2.4, best.z).project(camera);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
@@ -400,7 +401,8 @@ export class Camp {
     const goal = this.over ? '' : this.night.inWild ? '荒夜：T 點火把（木材 2）· H 歸巢羽回營（晶石 1）'
       : this.isNight ? (left ? `夜襲 ${left} 隻 · 守住營火` : '可以回營火按 R 睡覺')
       : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），好了按 N`
-      : h >= 16 ? (this.watch ? '太陽下山了，準備守夜' : this.inCamp ? `今晚 ${this.planText}，18:00 開始整備` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
+      : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），19:30 入夜（N 立刻開始）`
+      : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
     this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : '☀'}<span>${goal}</span>`;
   }
 

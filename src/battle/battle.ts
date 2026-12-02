@@ -214,6 +214,8 @@ export class Battle {
     const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && o.c.root.position.distanceTo(q) < 5)].slice(0, 3);
     this.units = [];
     this.party.forEach(m => { if (m.hp > 0 && !m.stay && !m.away && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
+    // everyone is on a night post: they leave it to help rather than let you fight alone
+    if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
     this.active = true; this.outcome = ''; this.log = [];
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
@@ -242,7 +244,7 @@ export class Battle {
       if (this.party.length >= this.outMax() + this.stayMax()) return this.askRelease(u);
       this.bind(u);
     } else {
-      u.mana = 100; this.toast(`${u.c.name} 掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
+      u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
     }
   }
 
@@ -474,7 +476,7 @@ export class Battle {
       }
     } else if (kind === 'drain') {
       this.ring(at(t), col, 1.4);
-      const d = this.damage(u, t, u.atk * 2, true); this.heal(u, d * 0.5);
+      const d = this.damage(u, t, u.atk * 2, true); this.heal(u, d * 0.3);
     } else if (kind === 'teamheal') {
       this.ring(at(u), col, 3);
       for (const a of allies) this.heal(a, u.atk * 1.2);
