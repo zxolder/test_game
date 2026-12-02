@@ -16,7 +16,7 @@ function rngOf(a: number) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t
 const h3 = (x: number, y: number, z: number) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1440662683); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 /** A crown made of overlapping leaf clumps, each shaded as a small sphere lit from the upper left. */
-function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number, rmax: number, trunkH = 0) {
+function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number, rmax: number, trunkH = 0, lift = 0) {
   const rnd = rngOf(seed), c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d')!, im = g.createImageData(W, H), D = im.data;
   const tn = new Int8Array(W * H).fill(-1), own = new Int16Array(W * H).fill(-1);
@@ -40,7 +40,7 @@ function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number
       const dx = x + .5 - k.x, dy = y + .5 - k.y, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
       const rr = k.r * (.9 + .1 * Math.sin(a * 5 + k.p1) + .07 * Math.sin(a * 9 + k.p2)); if (d > rr) continue;
       const nx = dx / rr, ny = dy / rr, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-      let s = (-nx * .5 - ny * .6 + nz * .6) * .5 + .5; s = s * .75 + (1 - (k.y - (cy - ry)) / (2 * ry)) * .32 + bayer(x, y) * .05;
+      let s = (-nx * .5 - ny * .6 + nz * .6) * .5 + .5; s = s * .75 + (1 - (k.y - (cy - ry)) / (2 * ry)) * .32 + bayer(x, y) * .05 + lift;
       tn[y * W + x] = s < .32 ? 0 : s < .47 ? 1 : s < .63 ? 2 : s < .8 ? 3 : 4; own[y * W + x] = i;
     }
   });
@@ -55,35 +55,49 @@ function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number
   g.putImageData(im, 0, 0); return c;
 }
 
+/**
+ * Instanced billboards: every instance turns to face the camera around its own vertical axis in the
+ * vertex shader, so a crown built from many leaf clumps placed in 3D keeps its depth when the view turns.
+ */
 function billboardMat(canvas: HTMLCanvasElement) {
   const t = new THREE.CanvasTexture(canvas); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.MeshLambertMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.35, alphaTest: 0.5, side: THREE.DoubleSide });
   m.onBeforeCompile = sh => {
+    sh.uniforms.uDay = U.uDay;
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
     cutoutPatch(sh);
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `
+      vec4 bbC = modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
+      float bbS = length(instanceMatrix[0].xyz), bbF = sign(instanceMatrix[0].x + 1e-4);
+      vec3 bbTo = cameraPosition - bbC.xyz; bbTo.y = 0.; bbTo = normalize(bbTo + vec3(1e-4, 0., 0.));
+      vec3 bbR = vec3(bbTo.z, 0., -bbTo.x);
+      vec3 bbW = bbC.xyz + bbR * transformed.x * bbS * bbF + vec3(0., 1., 0.) * transformed.y * length(instanceMatrix[1].xyz);
+      vec4 mvPosition = viewMatrix * vec4(bbW, 1.);
+      gl_Position = projectionMatrix * mvPosition;`);
+    sh.fragmentShader = 'uniform float uDay;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= uDay;');
   };
-  m.customProgramCacheKey = () => 'pix-billboard';
+  m.customProgramCacheKey = () => 'pix-bb-inst';
   return m;
 }
-function billboardGeo(W: number, H: number) {
-  const g = new THREE.PlaneGeometry(W * PX, H * PX); g.translate(0, H * PX * 0.5, 0);
+function billboardGeo(W: number, H: number, anchorY: number) {
+  const g = new THREE.PlaneGeometry(W * PX, H * PX); g.translate(0, H * PX * (0.5 - anchorY), 0);
   const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
   return g;
 }
 type Kind = { geo: THREE.BufferGeometry; mat: THREE.Material };
-let crowns: Kind[] | null = null, bushes: Kind[] | null = null;
+/* clumps: 2 shapes x 3 shades (underside, middle, sunlit top); trunks: 2 shapes */
+let clumps: Kind[][] | null = null, trunks: Kind[] = [];
 function kinds() {
-  if (!crowns) {
-    crowns = [11, 29, 47, 63].map(s => ({ geo: billboardGeo(124, 150), mat: billboardMat(crownCanvas(s, 124, 150, 44, 9, 17, 76)) }));
-    bushes = [5, 17].map(s => ({ geo: billboardGeo(44, 30), mat: billboardMat(crownCanvas(s, 44, 30, 12, 5, 8)) }));
+  if (!clumps) {
+    clumps = [-0.13, 0, 0.12].map(lift => [3, 21].map(sd => ({ geo: billboardGeo(52, 44, 0.5), mat: billboardMat(crownCanvas(sd, 52, 44, 8, 7, 12, 0, lift)) })));
+    trunks = [7, 19].map(sd => ({ geo: billboardGeo(60, 100, 0), mat: billboardMat(crownCanvas(sd, 60, 100, 0, 1, 1, 100)) }));
   }
-  return { crowns: crowns!, bushes: bushes! };
+  return { clumps: clumps!, trunks };
 }
 const tmpV = new THREE.Vector3();
 function face(m: THREE.Mesh) {
   m.onBeforeRender = (_r, _s, cam) => {
     if (!(cam as THREE.PerspectiveCamera).isPerspectiveCamera) return;
-    const mt = m.material as THREE.MeshLambertMaterial; if (mt.emissiveMap) mt.emissiveIntensity = 0.35 * U.uDay.value; // no glow at night
     m.getWorldPosition(tmpV);
     m.rotation.y = Math.atan2(cam.position.x - tmpV.x, cam.position.z - tmpV.z);
     m.updateMatrixWorld();
@@ -106,12 +120,27 @@ const shaftGeo = (() => { const g = new THREE.PlaneGeometry(1.4, 7, 1, 1); g.tra
 
 export interface Crown { x: number; y: number; z: number; k: number; seed: number; bush?: boolean; shaft?: boolean }
 export function buildFoliage(list: Crown[]): THREE.Group {
-  const { crowns, bushes } = kinds(), grp = new THREE.Group();
+  const { clumps, trunks } = kinds(), grp = new THREE.Group();
+  const lists = new Map<Kind, THREE.Matrix4[]>(), put = (k: Kind, m: THREE.Matrix4) => { if (!lists.has(k)) lists.set(k, []); lists.get(k)!.push(m); };
+  const M = (x: number, y: number, z: number, sx: number, sy: number) => new THREE.Matrix4().makeScale(sx, sy, 1).setPosition(x, y, z);
   for (const c of list) {
-    const set = c.bush ? bushes : crowns, kd = set[c.seed % set.length];
-    const m = new THREE.Mesh(kd.geo, kd.mat); m.position.set(c.x, c.y, c.z); m.scale.set(c.seed & 4 ? -c.k : c.k, c.k, c.k);
-    m.castShadow = true; m.receiveShadow = false; face(m); grp.add(m);
-    if (c.shaft) { const s = new THREE.Mesh(shaftGeo, shaftMat); s.position.set(c.x + 0.6, c.y + 4.4 * c.k, c.z); face(s); s.renderOrder = 2; grp.add(s); }
+    const r = rngOf(c.seed * 7919 + Math.floor(c.x * 13) + Math.floor(c.z * 31)), k = c.k;
+    const flip = (n: number) => (r() < 0.5 ? -n : n);
+    if (!c.bush) put(trunks[c.seed % 2], M(c.x, c.y, c.z, flip(k), k));
+    // clumps scattered through an ellipsoid crown; shade by height so the top catches the sun
+    const N = c.bush ? 4 : 16, cy = c.bush ? c.y + 0.45 * k : c.y + 5.2 * k, rx = (c.bush ? 0.6 : 2.2) * k, ry = (c.bush ? 0.3 : 1.5) * k;
+    for (let i = 0; i < N; i++) {
+      const a = r() * Math.PI * 2, u = r() * 2 - 1, rr = Math.cbrt(r()) * 0.85 + 0.15;
+      const ox = Math.cos(a) * Math.sqrt(1 - u * u) * rr * rx, oy = u * rr * ry, oz = Math.sin(a) * Math.sqrt(1 - u * u) * rr * rx;
+      const h = oy / ry, shade = h > 0.3 ? 2 : h < -0.35 ? 0 : 1, s = (c.bush ? 0.45 : 0.85 + r() * 0.4) * k;
+      put(clumps[shade][Math.floor(r() * 2)], M(c.x + ox, cy + oy, c.z + oz, flip(s), s));
+    }
+    if (c.shaft) { const sm = new THREE.Mesh(shaftGeo, shaftMat); sm.position.set(c.x + 0.6, c.y + 4.4 * k, c.z); face(sm); sm.renderOrder = 2; grp.add(sm); }
+  }
+  for (const [kd, ms] of lists) {
+    const im = new THREE.InstancedMesh(kd.geo, kd.mat, ms.length);
+    ms.forEach((m, i) => im.setMatrixAt(i, m));
+    im.castShadow = true; im.frustumCulled = false; grp.add(im);
   }
   return grp;
 }

@@ -112,7 +112,7 @@ export class Terrain {
     if (todo.length) { const t = todo[0], old = t.c.grass; t.c.grass = this.buildGrass(t.c, t.ring <= 1); if (old) dropGrass(old); }
     for (const [key, c] of this.chunks) if (!want.has(key)) {
       this.scene.remove(c.ground); c.ground.geometry.dispose();
-      disposeGroup(c.props); c.foliage.removeFromParent(); if (c.grass) dropGrass(c.grass);
+      disposeGroup(c.props); c.foliage.children.forEach(o => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose()); c.foliage.removeFromParent(); if (c.grass) dropGrass(c.grass);
       dropColliders(key);
       this.chunks.delete(key);
     }
