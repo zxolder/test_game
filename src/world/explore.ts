@@ -246,7 +246,7 @@ export class Explore {
     const at = (x: number, z: number): [number, number] => [(x - p.x) / 2 * S, (z - p.z) / 2 * S];
     // danger rings
     c.lineWidth = 1.5; c.setLineDash([4, 4]);
-    RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a88', '#ff9a4a88', '#ff4a4a88'][i]; c.beginPath(); c.arc(x, z, r, 0, 7); c.stroke(); });
+    RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a55', '#ff9a4a55', '#ff4a4a55'][i]; c.lineWidth = 1; c.beginPath(); c.arc(x, z, r, 0, 7); c.stroke(); });
     c.setLineDash([]);
     // camp
     { const [x, z] = at((HOUSE.x0 + HOUSE.x1) / 2, (HOUSE.z0 + HOUSE.z1) / 2); c.fillStyle = '#ffb45a'; c.beginPath(); c.moveTo(x, z - 7); c.lineTo(x + 6, z); c.lineTo(x - 6, z); c.fill(); c.fillRect(x - 4, z, 8, 5); }
@@ -256,13 +256,14 @@ export class Explore {
       c.fillStyle = '#3a2a1a'; c.fillRect(x - 0.75, z - 8, 1.5, 9);
       c.fillStyle = ok ? RES_INFO[r.type].color : '#6a6a6a'; c.beginPath(); c.moveTo(x + 0.75, z - 8); c.lineTo(x + 7, z - 5.5); c.lineTo(x + 0.75, z - 3); c.fill();
     }
-    for (const nd of this.nodes.values()) if (!nd.pop && !nd.rich && this.seen(nd.x, nd.z)) {
-      const [x, z] = at(nd.x, nd.z); c.fillStyle = RES_INFO[nd.type].color; c.fillRect(x - 2, z - 2, 4, 4);
-    }
+    // Clean-map rule (style guide v2 §7): ordinary resource nodes are not drawn (you see them in the world);
+    // wild beasts only show within 22 m, as small cream dots, fading out toward that edge. A shiny gets a gold dot.
     for (const w of this.wild.list) {
-      const q = w.c.root.position; if (!this.seen(q.x, q.z)) continue;
-      const [x, z] = at(q.x, q.z); c.fillStyle = ELEMENT_INFO[w.c.species.element].color;
-      c.beginPath(); c.arc(x, z, 3.2, 0, 7); c.fill(); c.strokeStyle = '#000a'; c.lineWidth = 1; c.stroke();
+      const q = w.c.root.position, dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd > 22) continue;
+      const [x, z] = at(q.x, q.z); c.globalAlpha = Math.min(1, (22 - dd) / 6);
+      c.fillStyle = '#1a120c'; c.fillRect(x - 3.5, z - 3.5, 7, 7);
+      c.fillStyle = w.c.shiny ? '#ffd23a' : '#fff6e4'; c.fillRect(x - 2.5, z - 2.5, 5, 5);
+      c.globalAlpha = 1;
     }
     // ruin beacons: shown even before you find them; pinned to the rim when far away
     for (const m of this.markers()) {
