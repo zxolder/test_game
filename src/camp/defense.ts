@@ -264,7 +264,7 @@ export class Defense {
       if (this.waveT <= 0) {
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
-        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.lv + (w.boss && i === 0 ? 2 : 0), t: i ? 1.4 : 0 });
+        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0 });
         if (chief) this.queue.push({ route: w.routes[0], lv: 8, t: 3, boss: true });
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，它的根壁會擋住整條路！' : `${w.n} 隻從${w.routes.map(r => r.name).join('和')}爬上來了`);
         this.waveT = 10;
