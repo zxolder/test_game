@@ -174,18 +174,18 @@ export class Terrain {
     }
     vb.yOff = 0;
     // terrace risers and ledges as stacked voxel blocks: grass lip, earth, then stone further down
-    const C = 0.5;
+    const C = 0.25; // art direction: terrain detail at 0.25 m so ledges read as mossy rock, not big boxes
     for (let gz = 0; gz < CHUNK; gz += C) for (let gx = 0; gx < CHUNK; gx += C) {
       const x = x0 + gx + C / 2, z = z0 + gz + C / 2, hc = heightAt(x, z);
       if (hc < 0.2) continue;
       const lo = Math.min(heightAt(x + C, z), heightAt(x - C, z), heightAt(x, z + C), heightAt(x, z - C));
       if (hc - lo < 0.22) continue;
       const top = hc, bot = Math.max(0, lo) - 0.1;
-      vb.add(x, top - 0.04, z, C, 0x5f8a2a, { sy: 0.1, jitter: 0.2 });
-      for (let y = top - 0.09; y > bot; y -= 0.25) {
-        const s = Math.min(0.25, y - bot), depth = top - y;
-        const col = depth < 0.55 ? rng.pick([0x8a6a48, 0x7d5e3e, 0x94744e]) : rng.pick([0x8c8880, 0x7a766e, 0x98948a]);
-        vb.add(x, y - s / 2, z, C, col, { sy: s, jitter: 0.15 });
+      vb.add(x, top - 0.03, z, C * 1.15, rng.pick([0x56803a, 0x4e7636, 0x628a40]), { sy: 0.08, jitter: 0.3 });
+      for (let y = top - 0.07; y > bot; y -= 0.2) {
+        const s = Math.min(0.2, y - bot), depth = top - y, mossy = depth < 0.3 && rng.next() < 0.5;
+        const col = mossy ? rng.pick([0x4e7636, 0x5c7a3a]) : depth < 0.45 ? rng.pick([0x7a5e44, 0x6e5440, 0x86684a]) : rng.pick([0x8a857c, 0x7a766e, 0x969086, 0x6e6a64]);
+        vb.add(x + rng.range(-0.03, 0.03), y - s / 2, z + rng.range(-0.03, 0.03), C, col, { sy: s, jitter: 0.25 });
       }
     }
     const props = vb.build(this.scene, { cutout: true });
@@ -193,15 +193,11 @@ export class Terrain {
     return { key, cx, cz, ground, props, trees, foliage };
   }
 
-  private tree(vb: VoxelBuilder, rng: Rng, tx: number, tz: number, k: number, key: string) {
-    const H = 3.2 * k;
-    for (let y = 0.25; y < H; y += 0.5) for (const [ox, oz] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]])
-      vb.add(tx + ox, y, tz + oz, 0.5, rng.pick([0x6a4a2c, 0x5a3c22, 0x75533a]));
-    for (const [ox, oz] of [[-0.75, 0], [0.75, 0], [0, 0.75], [0, -0.75]]) vb.add(tx + ox, 0.2, tz + oz, 0.4, 0x5a3c22);
-    // crown: pixel-art billboard (art direction), trunk stays voxel; a short fork pokes into the crown
-    for (const s of [-1, 1]) vb.add(tx + s * 0.45, H + 0.2, tz, 0.35, 0x5a3c22);
-    this.crowns.push({ x: tx, y: vb.yOff + H - 1.1 * k, z: tz, k, seed: Math.floor(rng.next() * 64), shaft: rng.next() < 0.3 });
-    addCollider(key, tx - 0.55, tx + 0.55, tz - 0.55, tz + 0.55, vb.yOff, vb.yOff + 9);
+  private tree(_vb: VoxelBuilder, rng: Rng, tx: number, tz: number, k: number, key: string) {
+    // art direction: the whole tree is one pixel-art billboard (trunk and crown drawn together)
+    const y = heightAt(tx, tz);
+    this.crowns.push({ x: tx, y: y - 0.05, z: tz, k, seed: Math.floor(rng.next() * 64), shaft: rng.next() < 0.3 });
+    addCollider(key, tx - 0.4, tx + 0.4, tz - 0.4, tz + 0.4, y, y + 9);
   }
 
   private buildGrass(ch: Chunk, full = true): THREE.Group {

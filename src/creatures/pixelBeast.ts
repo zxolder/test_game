@@ -37,11 +37,14 @@ function sdRC(px,py,pz,a,b,r1,r2){
   return(Math.sqrt(x2*a2*il2)+y*rr)*il2-r1}
 function smin(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25}
 
+/* frames 0-3 idle (breathing), 4-7 trot cycle (diagonal leg pairs swing and lift) */
 function pose(f){
-  const br=Math.sin(f/4*Math.PI*2), sw=Math.cos(f/4*Math.PI*2)*1.6, hy=18.5+br*.35;
+  const walk=f>=4, ph=(f%4)/4*Math.PI*2;
+  const br=walk?Math.abs(Math.sin(ph))*.8:Math.sin(ph), sw=Math.cos(ph)*(walk?2.4:1.6), hy=18.5+br*.35;
+  const step=(x,s,front)=>{if(!walk)return [x+.5,1.7];const a=ph+((front?s<0:s>0)?0:Math.PI);return [x+.5+Math.sin(a)*2.6,1.7+Math.max(0,Math.cos(a))*1.6]};
   return {br,hy,
     ears:[-1,1].map(s=>[[7,hy+4.5,s*3.8],[5.8,hy+12.8,s*5.4]]),
-    legs:[[4.5,3.2,2.1],[-4.8,3.6,2.4]].flatMap(([x,z,r])=>[-1,1].map(s=>[[x,6.5,s*z],[x+.5,1.7,s*z],r+.3,r])),
+    legs:[[4.5,3.2,2.1,1],[-4.8,3.6,2.4,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=step(x,s,fr);return [[x,6.5+br*.2,s*z],[fx,fy,s*z],r+.3,r]})),
     tail:[[-6,9,0],[-11.5,11.5,sw*.4],[-14,17,sw*.8],[-12,22.5,sw]], tr:[3,4.6,5,3.6]};
 }
 let MAT=0;
@@ -131,7 +134,7 @@ function flame(ctx,gctx,x,y,t,n,h,w,cols,seed){
 }
 
 
-const DIRS = 8, FR = 4;
+const DIRS = 8, FR = 8;
 type Atlas = { map: THREE.Texture; emi: THREE.Texture };
 const cache: Record<string, Atlas> = {};
 function atlas(shiny: boolean): Atlas {
@@ -143,7 +146,7 @@ function atlas(shiny: boolean): Atlas {
   for (let d = 0; d < DIRS; d++) for (let f = 0; f < FR; f++) {
     const g = renderFox(d * Math.PI / 4, f), sp = paint(g, PALS[key]);
     const fl = mk(S, S), fc = fl.getContext('2d'), gl = mk(S, S), glc = gl.getContext('2d');
-    flame(fc, glc, g.tip[0], g.tip[1], f * 0.25, 16, 9, 5, FIRE, d);
+    flame(fc, glc, g.tip[0], g.tip[1], (f % 4) * 0.25, 16, 9, 5, FIRE, d);
     const x0 = f * S, y0 = d * S;
     if (g.behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
     else { bx.drawImage(sp, x0, y0); bx.drawImage(fl, x0, y0); }
@@ -185,7 +188,7 @@ export class PixelBeast {
     root.add(this.mesh);
   }
   update(time: number, moving: boolean) {
-    this.frame = moving ? Math.floor(time * 8) % 2 * 2 : Math.floor(time * 4) % FR;
-    this.bob = moving ? Math.abs(Math.sin(time * 9)) * 0.06 : 0;
+    this.frame = moving ? 4 + Math.floor(time * 10) % 4 : Math.floor(time * 4) % 4;
+    this.bob = 0;
   }
 }

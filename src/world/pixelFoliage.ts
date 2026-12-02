@@ -7,6 +7,7 @@ import { cutoutPatch } from '../core/voxel';
  * characters) on voxel trunks, plus soft light shafts under some crowns and drifting dust motes.
  */
 const PX = 0.05; // metres per pixel
+const BARK = ['#2a1c18', '#4a3226', '#6e4c34', '#93704c'].map(h => new THREE.Color(h));
 const LEAF = ['#1d3328', '#2c5232', '#46763a', '#76a244', '#b6d466'].map(h => new THREE.Color(h));
 const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bayer = (x: number, y: number) => BAY[(y & 3) * 4 + (x & 3)] / 16 - 0.47;
@@ -14,11 +15,21 @@ function rngOf(a: number) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t
 const h3 = (x: number, y: number, z: number) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1440662683); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 /** A crown made of overlapping leaf clumps, each shaded as a small sphere lit from the upper left. */
-function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number, rmax: number) {
+function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number, rmax: number, trunkH = 0) {
   const rnd = rngOf(seed), c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d')!, im = g.createImageData(W, H), D = im.data;
   const tn = new Int8Array(W * H).fill(-1), own = new Int16Array(W * H).fill(-1);
-  const cy = H * 0.48, rx = W * 0.36, ry = H * 0.32;
+  const Hc = H - trunkH * 0.55, cy = Hc * 0.48, rx = W * 0.36, ry = Hc * 0.32;
+  if (trunkH) {
+    // trunk lit from the left, flaring roots, two limbs reaching into the crown
+    const top = H - trunkH;
+    for (let y = top; y < H; y++) {
+      const f = (y - top) / (H - top), w = 9 + f * 4 + (f > .8 ? (f - .8) * 40 : 0), cx = W / 2 + Math.sin(y * .06 + seed) * 2;
+      const l = Math.round(cx - w / 2), r = Math.round(cx + w / 2);
+      for (let x = l; x <= r; x++) { if (x < 0 || x >= W) continue; const u = (x - l) / Math.max(1, r - l); let t = u < .22 ? 3 : u < .5 ? 2 : u < .8 ? 1 : 0; if (h3(x, y >> 2, seed) > .8 && t > 0) t--; if (x === l || x === r) t = 0; tn[y * W + x] = 10 + t; }
+    }
+    for (const sgn of [-1, 1]) for (let i = 0; i < 26; i++) { const x = Math.round(W / 2 + sgn * i * .9), y = Math.round(top + 6 - i * .7); for (let j = 0; j < 4; j++) if (x + j >= 0 && x + j < W && y >= 0) tn[y * W + x + j] = 10 + (j === 0 ? 3 : j === 3 ? 0 : 1); }
+  }
   const cl = Array.from({ length: n }, () => { const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()); return { x: W / 2 + Math.cos(a) * rr * rx, y: cy + Math.sin(a) * rr * ry, r: rmin + rnd() * (rmax - rmin), p1: rnd() * 6, p2: rnd() * 6 }; });
   cl.sort((a, b) => a.y - b.y);
   cl.forEach((k, i) => {
@@ -36,10 +47,10 @@ function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const k = y * W + x, i = own[k]; if (i < 0) continue;
     for (const q of [k - W, k - 1, k + 1]) if (own[q] >= 0 && own[q] < i) t2[q] = Math.max(0, tn[q] - 2);
-    if (tn[k + W] < 0) t2[k] = 0;
+    if (tn[k + W] < 0 || tn[k + W] >= 10) t2[k] = 0;
     if (tn[k] >= 3 && h3(x, y, seed) < .05) t2[k] = 4;
   }
-  for (let i = 0; i < W * H; i++) { const t = t2[i]; if (t < 0) continue; const col = LEAF[t]; D[i * 4] = col.r * 255; D[i * 4 + 1] = col.g * 255; D[i * 4 + 2] = col.b * 255; D[i * 4 + 3] = 255; }
+  for (let i = 0; i < W * H; i++) { const t = t2[i]; if (t < 0) continue; const col = t >= 10 ? BARK[t - 10] : LEAF[t]; D[i * 4] = col.r * 255; D[i * 4 + 1] = col.g * 255; D[i * 4 + 2] = col.b * 255; D[i * 4 + 3] = 255; }
   g.putImageData(im, 0, 0); return c;
 }
 
@@ -62,7 +73,7 @@ type Kind = { geo: THREE.BufferGeometry; mat: THREE.Material };
 let crowns: Kind[] | null = null, bushes: Kind[] | null = null;
 function kinds() {
   if (!crowns) {
-    crowns = [11, 29, 47, 63].map(s => ({ geo: billboardGeo(124, 100), mat: billboardMat(crownCanvas(s, 124, 100, 44, 9, 17)) }));
+    crowns = [11, 29, 47, 63].map(s => ({ geo: billboardGeo(124, 150), mat: billboardMat(crownCanvas(s, 124, 150, 44, 9, 17, 76)) }));
     bushes = [5, 17].map(s => ({ geo: billboardGeo(44, 30), mat: billboardMat(crownCanvas(s, 44, 30, 12, 5, 8)) }));
   }
   return { crowns: crowns!, bushes: bushes! };
@@ -98,7 +109,7 @@ export function buildFoliage(list: Crown[]): THREE.Group {
     const set = c.bush ? bushes : crowns, kd = set[c.seed % set.length];
     const m = new THREE.Mesh(kd.geo, kd.mat); m.position.set(c.x, c.y, c.z); m.scale.set(c.seed & 4 ? -c.k : c.k, c.k, c.k);
     m.castShadow = true; m.receiveShadow = !c.bush; face(m); grp.add(m);
-    if (c.shaft) { const s = new THREE.Mesh(shaftGeo, shaftMat); s.position.set(c.x + 0.6, c.y + 2.6 * c.k, c.z); face(s); s.renderOrder = 2; grp.add(s); }
+    if (c.shaft) { const s = new THREE.Mesh(shaftGeo, shaftMat); s.position.set(c.x + 0.6, c.y + 4.4 * c.k, c.z); face(s); s.renderOrder = 2; grp.add(s); }
   }
   return grp;
 }

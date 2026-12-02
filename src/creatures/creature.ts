@@ -489,7 +489,7 @@ export class Creature {
     for (const m of this.flashMats) { m.emissive.copy(m.userData.e0).lerp(WHITE, k); m.emissiveIntensity = m.userData.i0 + k * 1.6; }
   }
   update(dt: number, time: number, speed: number) {
-    if (this.pixelHeight && !this.pix) { this.pix = new PixelBeast(this.root, this.pixelHeight, this.shiny); this.body.visible = false; }
+    if (this.pixelHeight && !this.pix) { this.pix = new PixelBeast(this.root, this.pixelHeight, this.shiny); this.root.children.forEach(o => { if (o !== this.pix!.mesh) o.visible = false; }); }
     if (this.pix) this.pix.update(time, speed > 0.05);
     if (this.flashK > 0 || this.flashMats) { if (this.flashK > 0 || this.flashMats!.some(m => m.emissiveIntensity !== m.userData.i0)) this.applyFlash(dt); }
     if (Creature.ground) this.root.position.y = Creature.ground(this.root.position.x, this.root.position.z) + this.lift;
