@@ -96,20 +96,20 @@ const SPECS={
 
   mossshell:{keys:['base','belly','hard','soft'],accentFlowers:true,
     pose(f){const T=trot(f,1.6,1.1);return {...T,hb:T.walk?Math.sin(T.ph*2)*.4:T.br*.3,
-      legs:[[5.5,1],[-5.5,0]].flatMap(([x,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,5,s*7.2],[fx,fy-.4,s*7.8]]}))}},
+      legs:[[5.5,1],[-5.5,0]].flatMap(([x,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,6.5,s*6.8],[fx,fy-.4,s*7.4]]}))}},
     map(x,y,z,P){
       let best,m;
-      let sh=Math.max(sdEll(x,y-6.5,z,11,8.5,10),3.5-y); sh=noiseBump(sh,x,y,z,.6,.8,5);
-      best=sh; m=(y>11.2+vnoise(x*.4,z*.4,1)*2)?3:2; let d=sh;
-      const rim=sdEll(x,y-5,z,12,2.4,11); if(rim<best){best=rim;m=2} d=smin(d,rim,1);
-      const pl=sdEll(x,y-4,z,10,2.2,9); if(pl<best){best=pl;m=1} d=Math.min(d,pl);
-      for(const [fx,fz] of [[-3,-3],[2.5,2.5],[-1,4.5]]){const fy=6.5+8.5*Math.sqrt(Math.max(0,1-(fx/11)**2-(fz/10)**2));const v=sdEll(x-fx,y-fy,z-fz,1.4,1.1,1.4);if(v<best){best=v;m=10}d=Math.min(d,v)}
-      const hy=7.5+P.hb, h=sdEll(x-14,y-hy,z,4.6,4.2,4.4); if(h<best){best=h;m=0} d=smin(d,h,1.5);
-      const nk=sdRC(x,y,z,[8,5.5,0],[12.5,hy-.5,0],2.6,2.3); if(nk<best){best=nk;m=0} d=smin(d,nk,1.5);
-      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],2.7,2.9);if(v<best){best=v;m=0}d=smin(d,v,1)}
-      const tl=sdEll(x+11.5,y-4,z,2,1.4,1.4); if(tl<best){best=tl;m=0} d=smin(d,tl,1);
+      let sh=Math.max(sdEll(x,y-7,z,10.5,10.5,9.5),4.5-y); sh=noiseBump(sh,x,y,z,.6,.8,5);
+      best=sh; m=(y>13+vnoise(x*.4,z*.4,1)*2)?3:2; let d=sh;
+      const rim=sdEll(x,y-6,z,11.5,2.4,10.5); if(rim<best){best=rim;m=2} d=smin(d,rim,1);
+      const pl=sdEll(x,y-5,z,9.5,2.2,8.5); if(pl<best){best=pl;m=1} d=Math.min(d,pl);
+      for(const [fx,fz] of [[-3,-3],[2.5,2.5],[-1,4.5]]){const fy=7+10.5*Math.sqrt(Math.max(0,1-(fx/10.5)**2-(fz/9.5)**2));const v=sdEll(x-fx,y-fy,z-fz,1.4,1.1,1.4);if(v<best){best=v;m=10}d=Math.min(d,v)}
+      const hy=10+P.hb, h=sdEll(x-13.5,y-hy,z,5.2,5,5); if(h<best){best=h;m=0} d=smin(d,h,1.5);
+      const nk=sdRC(x,y,z,[7.5,7,0],[12,hy-.5,0],3,2.6); if(nk<best){best=nk;m=0} d=smin(d,nk,1.5);
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],2.9,3.1);if(v<best){best=v;m=0}d=smin(d,v,1)}
+      const tl=sdEll(x+11,y-5,z,2,1.4,1.4); if(tl<best){best=tl;m=0} d=smin(d,tl,1);
       MAT=m; return d;},
-    eyes(P){return [-1,1].map(s=>{const n=[.62,.3,s*.72];return {p:[14+4.6*n[0],7.5+P.hb+4.2*n[1],4.4*n[2]],n,w:2}})},
+    eyes(P){return [-1,1].map(s=>{const n=[.62,.3,s*.72];return {p:[13.5+5.2*n[0],10+P.hb+5*n[1],5*n[2]],n,w:2}})},
     nose(P){return null}},
 
   bubblefrog:{keys:['base','belly','hard','accent'],
@@ -251,16 +251,19 @@ function atlas(id: string, shiny: boolean, pal: any): Atlas {
   const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
   const bx = base.getContext('2d'), gx = glow.getContext('2d');
   gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, glow.height);
-  let top = S;
+  let top = S, lift = 0, G = [];
   for (let d = 0; d < DIRS; d++) for (let f = 0; f < FR; f++) {
-    const g = renderBeast(spec, d * Math.PI / 4, f), { c: sp, gc } = paint(g, spec, pal);
-    if (f === 0) for (let i = 0; i < S * S; i++) if (g.mat[i] >= 0) { top = Math.min(top, Math.floor(i / S)); break; }
+    if (f === 0) G = Array.from({ length: FR }, (_, ff) => renderBeast(spec, d * Math.PI / 4, ff));
+    const g = G[f], { c: sp, gc } = paint(g, spec, pal);
+    if (f === 0) { lift = 0; for (let ff = 0; ff < FR; ff++) { const gg = G[ff]; for (let i = S * S - 1; i >= 0; i--) if (gg.mat[i] >= 0) { lift = Math.max(lift, Math.floor(i / S) - OY + 1); break; } } }
+    if (f === 0) for (let i = 0; i < S * S; i++) if (g.mat[i] >= 0) { top = Math.min(top, Math.floor(i / S) - lift); break; }
     const fl = mk(S, S), fc = fl.getContext('2d'), gl = mk(S, S), glc = gl.getContext('2d');
     g.fx.forEach((F, i) => drawFx(fc, glc, F, (f % 4) * 0.25, d + i * 7));
-    const x0 = f * S, y0 = d * S, behind = g.fx.some(F => F.behind);
+    const x0 = f * S, y0 = d * S - lift, behind = g.fx.some(F => F.behind);
     if (behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
     else { bx.drawImage(sp, x0, y0); bx.drawImage(fl, x0, y0); }
     gx.drawImage(gc, x0, y0); gx.drawImage(fl, x0, y0);
+    if (lift > 0) { for (const c of [bx, gx]) { c.clearRect(x0, d * S + S - lift, S, lift); } gx.fillStyle = '#000'; gx.fillRect(x0, d * S + S - lift, S, lift); }
   }
   const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
   return cache[key] = { map: tex(base), emi: tex(glow), h: OY - top, base, glow };
