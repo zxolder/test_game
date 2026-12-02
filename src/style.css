@@ -182,3 +182,50 @@ canvas { display: block; }
 .roster .card button { flex: none; border: 1px solid #c8963e; background: #3e2c1c; color: #ffe7a0; border-radius: 5px; padding: 3px 8px; font: inherit; cursor: pointer; }
 .roster footer { padding: 6px 14px; color: #a89878; font-size: 12px; border-top: 1px solid #4a3a28; }
 .roster kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+
+/* ===================================================================== wood-frame UI (style guide v2)
+   One look for every panel: dark walnut board with a faint plank grain, a brass-brown frame, a dark outer
+   ring and a warm top highlight; brass studs on the corners of the large panels. Buttons are lighter planks,
+   the selected one is a gold plate; keys are parchment keycaps. Tokens below are the single source. */
+:root {
+  --wood-0: #17110c; --wood-1: #2a1f16; --wood-2: #3e2c1c; --wood-3: #5a4128; --wood-edge: #8a6a3e; --wood-hi: rgba(255,230,180,.16);
+  --gold: #ffe7a0; --gold-2: #e8b048; --parch: #f4ead8; --ink: #2a1408; --wood-text: #d8c4a0;
+  --grain: repeating-linear-gradient(180deg, rgba(255,220,170,.025) 0 2px, transparent 2px 7px, rgba(0,0,0,.05) 7px 8px, transparent 8px 13px);
+  --board: var(--grain), linear-gradient(180deg, rgba(50,38,28,.94), rgba(26,20,16,.94));
+  --frame: 0 0 0 2px var(--wood-edge), 0 0 0 4px rgba(20,14,10,.75), 0 8px 22px rgba(0,0,0,.45), inset 0 1px 0 var(--wood-hi), inset 0 -2px 0 rgba(0,0,0,.35);
+  --studs: radial-gradient(circle at 7px 7px, #e8c27a 0 2px, #6a4a26 2.5px 3px, transparent 3.5px),
+           radial-gradient(circle at calc(100% - 7px) 7px, #e8c27a 0 2px, #6a4a26 2.5px 3px, transparent 3.5px),
+           radial-gradient(circle at 7px calc(100% - 7px), #e8c27a 0 2px, #6a4a26 2.5px 3px, transparent 3.5px),
+           radial-gradient(circle at calc(100% - 7px) calc(100% - 7px), #e8c27a 0 2px, #6a4a26 2.5px 3px, transparent 3.5px);
+}
+#nav, #hud, .panel, .explore .zone, .explore .inv, .prompt, .party, .bhint, .clock, .menu, .bag-btn, .lab, .summary .sgrid div {
+  background: var(--board); box-shadow: var(--frame); border: 0; backdrop-filter: none; color: var(--parch);
+}
+.panel, .menu, .lab { background: var(--studs), var(--board); padding-left: 16px; padding-right: 16px; }
+#nav, .panel, .menu, .lab, .party, .clock, .explore .zone, .explore .inv, .bag-btn, #hud, .bhint, .prompt { border-radius: 6px; }
+#nav .logo { color: var(--gold); text-shadow: 0 2px 0 var(--wood-0); }
+#nav a, .btns button, .menu button:not(.x), .roster .card button {
+  font: inherit; color: var(--wood-text); background: linear-gradient(180deg, var(--wood-3), var(--wood-2)); border: 1px solid #1c140e;
+  box-shadow: inset 0 1px 0 rgba(255,230,180,.18), 0 1px 0 rgba(0,0,0,.4); border-radius: 4px; text-shadow: 0 1px 0 rgba(0,0,0,.5);
+}
+#nav a:hover, .btns button:hover { background: linear-gradient(180deg, #6a4e30, #4a3622); color: var(--parch); }
+#nav a.on, .btns button.on { background: linear-gradient(180deg, var(--gold-2), #b87a26); color: var(--ink); border-color: #6a4416; text-shadow: none; font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255,240,200,.6), 0 0 0 1px rgba(255,210,122,.35); }
+.rowTitle, .party .ptitle, .clock span, .explore .zone span, .info .note { color: #b8a27e; }
+.info, .menu .opt, .menu .have { border-top: 1px solid rgba(138,106,62,.35); }
+.info .name, .menu h3, .lab h2 { color: var(--gold); text-shadow: 0 2px 0 var(--wood-0); letter-spacing: .08em; }
+kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
+  font: inherit; font-weight: 700; color: var(--ink); background: linear-gradient(180deg, #fff6e4, #e4d2b0); border-radius: 3px; padding: 0 5px;
+  box-shadow: 0 2px 0 #8a6a3e, 0 2px 0 1px rgba(0,0,0,.35);
+}
+.label { background: var(--board); box-shadow: 0 0 0 1px var(--wood-edge), 0 0 0 2px rgba(20,14,10,.7); border-radius: 4px; }
+.label b { color: var(--gold); }
+.party .hp, .ubar .hp, .stamina { background: #1c140e; box-shadow: 0 0 0 1px #5a4128; }
+.stamina { box-shadow: 0 0 0 1px var(--wood-edge), 0 0 0 2px rgba(20,14,10,.7); }
+.explore .mini { border-radius: 50%; box-shadow: 0 0 0 3px var(--wood-edge), 0 0 0 6px var(--wood-2), 0 0 0 7px rgba(20,14,10,.8), 0 6px 16px rgba(0,0,0,.45); }
+.summary { background: rgba(14,10,8,.7); }
+.summary h2 { color: var(--gold); text-shadow: 0 3px 0 var(--wood-0); }
+.summary button { background: linear-gradient(180deg, var(--gold-2), #b87a26); color: var(--ink); border: 2px solid #6a4416; font-weight: 700; }
+.banner b { color: var(--gold); text-shadow: 0 3px 0 var(--wood-0), 0 0 18px rgba(255,180,90,.35); }
+.bag, .roster { background: var(--studs), var(--grain), linear-gradient(180deg, rgba(46,36,28,.97), rgba(24,20,18,.97)); }
+.bag header, .roster header { background: var(--grain), linear-gradient(180deg, #5a4128, #3e2c1c); }
