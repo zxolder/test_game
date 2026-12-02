@@ -211,71 +211,121 @@ const campfire: Maker = (k, lv) => {
 };
 
 const den: Maker = (k, lv) => {
-  const { st } = k;
+  const { st, vb } = k;
   if (lv === 1) {
     // lean-to on four posts with a hay bed
     for (const [x, z, h] of [[-1, -0.8, 1.6], [1, -0.8, 1.6], [-1, 0.8, 0.9], [1, 0.8, 0.9]] as const) k.post(x, z, h, k.c(st.wood));
     k.canopy(-1.25, 1.3, -1.05, 1.1, 1.62 - 0.11, -0.44);
-    for (let x = -0.7; x < 0.75; x += 0.2) for (let z = -0.5; z < 0.4; z += 0.2) k.vb.add(x, 0.08 + k.rng.next() * 0.06, z, 0.2, k.rng.next() < 0.5 ? 0xd8b85a : 0xc4a24a, { sy: 0.16 });
+    for (let x = -0.7; x < 0.75; x += 0.2) for (let z = -0.5; z < 0.4; z += 0.2) vb.add(x, 0.08 + k.rng.next() * 0.06, z, 0.2, k.rng.next() < 0.5 ? 0xd8b85a : 0xc4a24a, { sy: 0.16 });
     return 1.7;
   }
-  const w = lv >= 3 ? 1.75 : 1.25, d = 1.25, h = lv >= 3 ? 1.75 : 1.5;
+  // Each level adds a new home for another kind of beast, so the hut grows into a small beast village:
+  // Lv2 one-room cabin · Lv3 long two-door barn + pond (water) · Lv4 upstairs loft with balcony, stairs and a dovecote (birds/wind)
+  // Lv5 mossy burrow (plants/earth) + ember kiln (fire) · Lv6 stone resonance tower with a lightning rod (light/dark/thunder)
+  const two = lv >= 4, w = lv >= 3 ? 2 : 1.25, d = 1.25, h = 1.5;
+  const doors = lv >= 3 ? [-0.9, 0.9] : [0];
+  const eyes = (x: number, y: number, z: number, col = 0xfff2a0) => { for (const o of [-0.06, 0.06]) vb.add(x + o, y, z, 0.05, col, { glow: 2.4 }); };
   k.walls(-w, w, 0, h, -d, d, (x, y, z) => {
-    const doorX = [0];
-    if (z > d - 0.3 && y < 1.05 && doorX.some(dx => Math.hypot(x - dx, (y - 0.15) * 0.7) < (lv >= 3 ? 0.55 : 0.42))) return null;
+    if (z > d - 0.3 && y < 1.05 && doors.some(dx => Math.hypot(x - dx, (y - 0.15) * 0.7) < 0.42)) return null;
     if (y < 0.3) return st.stone;
     if (Math.abs(x) > w - 0.3 || y > h - 0.3) return st.frame;
     return st.wall;
   });
-  k.gable(-w, w, -d, d, h, 1.0, 0.3);
-  // round door frame & paw sign
-  for (const dx of [0]) for (let a = 0; a <= Math.PI; a += 0.3) k.vb.add(dx + Math.cos(a) * 0.45, 0.6 + Math.sin(a) * 0.45, d + 0.05, 0.12, st.frame);
-  const sign = (x: number) => { k.vb.add(x, h - 0.15, d + 0.15, 0.4, k.c(st.wood), { sz: 0.08, sy: 0.32 }); k.glow(x, h - 0.15, d + 0.2, 0.08, st.cloth, lv >= 3 ? 2 : 1.1); for (const [ox, oy] of [[-0.09, 0.08], [0, 0.11], [0.09, 0.08]]) k.glow(x + ox, h - 0.15 + oy, d + 0.2, 0.05, st.cloth, lv >= 3 ? 2 : 1.1); };
-  sign(0);
-  // hay bales (the yard and the nests take their places from Lv4 / Lv5)
-  for (const x of [-w - 0.45, w + 0.45]) if (!(lv >= 4 && x > 0) && !(lv >= 5 && x < 0)) k.vb.add(x, 0.22, 0.6, 0.45, 0xd8b85a, { sx: 0.5, sz: 0.7 });
-  if (lv >= 3) { k.fill(1, 1.5, h, h + 1.6, -0.6, -0.1, () => st.stone, false); lantern(k, -w - 0.1, 1.3, d + 0.2); }
-  if (lv >= 3) {
-    // feeding trough with berries + a bond-heart plaque above the door (Lv3: bond display & feeding)
-    k.vb.add(-0.95, 0.2, d + 0.55, 0.25, k.c(st.wood), { sx: 0.9, sy: 0.3, sz: 0.4 });
-    for (let x = -1.3; x < -0.6; x += 0.12) k.vb.add(x, 0.38, d + 0.55, 0.1, k.rng.next() < 0.5 ? 0xd83a5a : 0x8a3ad8);
-    for (const [ox, oy] of [[-0.08, 0], [0.08, 0], [0, -0.08], [-0.12, 0.06], [0.12, 0.06]]) k.glow(ox, h + 0.25 + oy, d + 0.2, 0.07, 0xff7aa8, 1.8);
+  for (const dx of doors) { for (let a = 0; a <= Math.PI; a += 0.3) vb.add(dx + Math.cos(a) * 0.45, 0.6 + Math.sin(a) * 0.45, d + 0.05, 0.12, st.frame); eyes(dx, 0.45, d - 0.2); }
+  const sign = (x: number, y: number) => { vb.add(x, y, d + 0.15, 0.4, k.c(st.wood), { sz: 0.08, sy: 0.32 }); for (const [ox, oy] of [[0, 0], [-0.09, 0.08], [0, 0.11], [0.09, 0.08]]) k.glow(x + ox, y + oy, d + 0.2, oy ? 0.05 : 0.08, st.cloth, lv >= 3 ? 2 : 1.1); };
+  let top = h + 1.2;
+  if (!two) { k.gable(-w, w, -d, d, h, lv >= 3 ? 0.8 : 1.0, 0.3); sign(0, h - 0.15); }
+  else {
+    // flat plank deck over the ground floor; the loft sits at the back so the front is a balcony with a railing
+    k.fill(-w - 0.1, w + 0.1, h, h + 0.12, -d - 0.1, d + 0.1, () => st.wood, false);
+    for (let x = -w; x <= w + 0.01; x += 0.5) vb.add(x, h + 0.35, d, 0.1, st.frame, { sy: 0.5 });
+    vb.add(0, h + 0.6, d, 0.1, k.c(st.wood), { sx: w * 2 + 0.2 });
+    for (let z = 0.3; z <= d; z += 0.48) vb.add(-w, h + 0.35, z, 0.1, st.frame, { sy: 0.5 });
+    vb.add(-w, h + 0.6, (0.3 + d) / 2, 0.1, k.c(st.wood), { sz: d - 0.2 });
+    const y0 = h + 0.12, y1 = y0 + 1.3, w2 = 1.3;
+    k.walls(-w2, w2, y0, y1, -d, 0.25, (x, y, z) => {
+      if (z > 0 && y < y0 + 1 && Math.hypot(x, (y - y0 - 0.15) * 0.7) < 0.38) return null;
+      if (z > 0 && Math.abs(Math.abs(x) - 0.85) < 0.15 && Math.abs(y - y0 - 0.75) < 0.2) return st.glow;
+      if (Math.abs(x) > w2 - 0.3 || y > y1 - 0.3) return st.frame;
+      return st.wall;
+    });
+    eyes(0, y0 + 0.35, 0.05, 0xc8f0ff);
+    k.gable(-w2, w2, -d, 0.25, y1, 0.9, 0.3);
+    sign(0, y1 - 0.15 - (d - 0.25));
+    vb.add(0, y1 - 0.15, 0.4, 0.4, k.c(st.wood), { sz: 0.08, sy: 0.32 });
+    // outside stairs up the right side
+    for (let i = 0; i < 6; i++) { const y = (i + 1) * (h / 6), z = d - 0.2 - i * 0.4; vb.add(w + 0.35, y / 2, z, 0.25, i % 2 ? k.c(st.wood) : st.frame, { sx: 0.55, sy: y, sz: 0.4 }); }
+    // dovecote on a tall pole behind the right corner: nest boxes with round holes, perches and a feather
+    const px = w - 0.2, pz = -d - 0.45, py = h + 2.1;
+    vb.add(px, py / 2, pz, 0.14, st.frame, { sy: py });
+    k.fill(px - 0.4, px + 0.4, py, py + 0.7, pz - 0.3, pz + 0.3, (x, y, z) => (z > pz + 0.18 && Math.hypot(x - px, y - py - 0.35) < 0.12 ? null : y > py + 0.6 ? st.frame : st.wall), false);
+    for (const ox of [-0.25, 0.25]) { vb.add(px + ox, py + 0.12, pz + 0.38, 0.06, k.c(st.wood), { sx: 0.3 }); }
+    eyes(px, py + 0.35, pz + 0.12, 0xa8e8ff);
+    for (let i = 0; i < 4; i++) vb.add(px - 0.45 + i * 0.3, py + 0.85 + (i % 2) * 0.06, pz, 0.25, k.c(st.roof), { sy: 0.12, sz: 0.85 });
+    for (let i = 0; i < 4; i++) vb.add(px + 0.55 + i * 0.05, py + 0.9 + i * 0.07, pz + 0.1, 0.06, i === 3 ? 0xffffff : 0xd8f0ff, { glow: 1.3 });
+    top = y1 + 1.6;
   }
-  if (lv >= 4) {
-    // training yard on the right: low fence, a straw dummy on a post and a target disc
-    const x0 = w + 0.4, x1 = w + 2.3, z0 = -1, z1 = 1.3;
-    for (let x = x0; x <= x1 + 0.01; x += 0.47) for (const z of [z0, z1]) k.post(x, z, 0.55, st.frame, 0.12);
-    for (let z = z0; z <= z1 + 0.01; z += 0.46) k.post(x1, z, 0.55, st.frame, 0.12);
-    for (const z of [z0, z1]) k.vb.add((x0 + x1) / 2, 0.45, z, 0.08, k.c(st.wood), { sx: (x1 - x0) / 0.08 * 0.08 + 0.1 });
-    k.vb.add(x1, 0.45, (z0 + z1) / 2, 0.08, k.c(st.wood), { sz: z1 - z0 + 0.1 });
-    k.post(x0 + 0.7, 0, 1.3, k.c(st.wood), 0.14);
-    k.vb.add(x0 + 0.7, 1.05, 0, 0.1, k.c(st.wood), { sx: 0.8 });
-    k.vb.add(x0 + 0.7, 0.85, 0, 0.3, 0xd8b85a, { sy: 0.45, sz: 0.28 });
-    k.vb.add(x0 + 0.7, 1.25, 0, 0.24, 0xe0c46a);
-    for (let a = 0; a < 6.28; a += 0.35) for (const r of [0.32, 0.2, 0.08]) k.vb.add(x1 - 0.45 + Math.cos(a) * r, 0.75 + Math.sin(a) * r, z0 + 0.3, 0.09, r > 0.25 ? 0xf2e6c8 : r > 0.15 ? 0xd83a3a : 0xf2e6c8);
-    k.post(x1 - 0.45, z0 + 0.3, 0.45, st.frame, 0.1);
+  if (lv >= 3) {
+    // pond in front for water beasts: stone rim, glowing blue water, lily pads, a bubble or two
+    const cx = -0.2, cz = d + 1.25, rx = 1.1, rz = 0.6;
+    for (let x = -rx; x <= rx; x += 0.2) for (let z = -rz; z <= rz; z += 0.2) {
+      const r = Math.hypot(x / rx, z / rz); if (r > 1) continue;
+      if (r > 0.8) vb.add(cx + x, 0.06, cz + z, 0.22, k.c(st.stone), { sy: 0.14 });
+      else vb.add(cx + x, 0.04, cz + z, 0.2, r < 0.5 ? 0x3a7ab8 : 0x4a90c8, { sy: 0.06, glow: 0.5 });
+    }
+    for (const [x, z] of [[-0.5, 0.1], [0.3, -0.15], [0.55, 0.2]]) vb.add(cx + x, 0.09, cz + z, 0.18, st.plant[0], { sy: 0.03 });
+    vb.add(cx + 0.3, 0.14, cz - 0.15, 0.07, 0xffa0d8, { glow: 1.6 });
+    for (let i = 0; i < 3; i++) k.glow(cx - 0.1 + i * 0.12, 0.25 + i * 0.18, cz, 0.05, 0xc8f0ff, 1.8);
+    // feeding trough between the doors, bond hearts above
+    vb.add(0, 0.2, d + 0.35, 0.25, k.c(st.wood), { sx: 0.7, sy: 0.3, sz: 0.3 });
+    for (let x = -0.25; x < 0.3; x += 0.12) vb.add(x, 0.38, d + 0.35, 0.1, k.rng.next() < 0.5 ? 0xd83a5a : 0x8a3ad8);
+    for (const [ox, oy] of [[-0.08, 0], [0.08, 0], [0, -0.08], [-0.12, 0.06], [0.12, 0.06]]) k.glow(ox, (two ? h + 0.95 : h + 0.25) + oy, d + 0.2, 0.07, 0xff7aa8, 1.8);
+    lantern(k, -w - 0.1, 1.3, d + 0.2);
   }
   if (lv >= 5) {
-    // nest burrows on the left: mossy domes with round openings and glowing spores drifting up
-    for (const [cx, cz, r] of [[-w - 1, 0.6, 0.75], [-w - 1.15, -0.85, 0.6]] as const) {
-      k.fill(cx - r, cx + r, 0, r * 1.1, cz - r, cz + r, (x, y, z) => {
-        const q = Math.hypot((x - cx) / r, y / (r * 1.1), (z - cz) / r); if (q > 1) return null;
-        if (z > cz + r * 0.35 && Math.hypot(x - cx, y - r * 0.38) < r * 0.42) return null;
-        return y > r * 0.75 ? st.plant : q > 0.85 && y > r * 0.4 ? st.plant[0] : st.stone;
-      });
-      for (let i = 0; i < 4; i++) k.glow(cx + k.rng.range(-0.4, 0.4), r * 1.2 + 0.2 + i * 0.18, cz + k.rng.range(-0.3, 0.3), 0.07, i % 2 ? 0xc4a0ff : st.glow, 2);
-    }
+    // mossy burrow mound on the left for plant and earth beasts, with a round tunnel door and spores
+    const cx = -w - 1.05, cz = 0.55, r = 0.85;
+    k.fill(cx - r, cx + r, 0, r * 1.1, cz - r, cz + r, (x, y, z) => {
+      const q = Math.hypot((x - cx) / r, y / (r * 1.1), (z - cz) / r); if (q > 1) return null;
+      if (z > cz + r * 0.35 && Math.hypot(x - cx, y - r * 0.38) < r * 0.4) return null;
+      return y > r * 0.7 ? st.plant : q > 0.85 && y > r * 0.4 ? st.plant[0] : st.stone;
+    });
+    eyes(cx, r * 0.38, cz + r * 0.2, 0xd8ff9a);
+    for (let i = 0; i < 4; i++) k.glow(cx + k.rng.range(-0.4, 0.4), r * 1.2 + 0.2 + i * 0.18, cz + k.rng.range(-0.3, 0.3), 0.07, i % 2 ? 0xc4a0ff : 0xd8ff9a, 2);
+    for (const [x, z] of [[-0.5, -0.2], [0.45, 0.3]]) { vb.add(cx + x, r * 0.95, cz + z, 0.06, 0xeee2c8, { sy: 0.2 }); k.glow(cx + x, r * 0.95 + 0.14, cz + z, 0.14, 0xffa0d8, 1.6); }
+    // ember kiln at the front right for fire beasts: small stone dome, glowing mouth, chimney smoke-light
+    const fx = w + 0.55, fz = d + 0.95;
+    k.fill(fx - 0.5, fx + 0.5, 0, 0.75, fz - 0.45, fz + 0.45, (x, y, z) => {
+      const q = Math.hypot((x - fx) / 0.5, y / 0.75, (z - fz) / 0.45); if (q > 1) return null;
+      if (z > fz + 0.1 && y < 0.4 && Math.abs(x - fx) < 0.2) return null;
+      return st.stone;
+    });
+    flame(k, fx, 0.02, fz + 0.15, 0.5);
+    for (let y = 0.6; y < 1.1; y += 0.2) vb.add(fx + 0.2, y, fz - 0.15, 0.2, k.c(st.stone));
+    eyes(fx, 0.3, fz + 0.32, 0xffe08a);
   }
   if (lv >= 6) {
-    // resonance spire on the ridge: stone plinth, a floating island-heart shard and a ring of small crystals
-    const top = h + 1.0;
-    k.fill(-0.25, 0.25, top - 0.1, top + 0.4, -0.25, 0.25, () => st.stone, false);
-    for (let t = 0; t < 1.1; t += 0.1) k.glow(0, top + 0.75 + t, 0, 0.32 * (1 - Math.abs(t - 0.4) / 0.75), t > 0.7 ? 0xfff2fa : 0xff8ad8, 2.6);
-    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; k.glow(Math.cos(a) * 0.7, top + 1.1 + Math.sin(a * 2) * 0.08, Math.sin(a) * 0.7, 0.12, 0xffd6f0, 2.2); }
-    k.lights.push({ x: 0, y: top + 1.2, z: 0, color: 0xff9ad8, power: 3 });
+    // round-ish stone tower at the back left: glowing windows, a pointed roof, lightning rod and the floating resonance shard
+    const cx = -w - 0.75, cz = -0.75, tr = 0.6, H = 3.6;
+    k.fill(cx - tr, cx + tr, 0, H, cz - tr, cz + tr, (x, y, z) => {
+      if (Math.hypot(x - cx, z - cz) > tr + 0.05) return null;
+      const win = Math.abs(y - 1.4) < 0.2 || Math.abs(y - 2.7) < 0.2;
+      if (win && Math.abs(x - cx) < 0.15 && z > cz) return y > 2 ? 0xc8a0ff : st.glow;
+      return y > H - 0.3 ? st.frame : st.stone;
+    });
+    k.glow(cx, 1.4, cz + tr + 0.05, 0.12, st.glow, 2); k.glow(cx, 2.7, cz + tr + 0.05, 0.12, 0xc8a0ff, 2);
+    k.peak(cx, cz, tr + 0.2, H, 0.8);
+    const rt = H + 2.0;
+    vb.add(cx, rt, cz, 0.06, st.metal, { sy: 0.9 });
+    for (let i = 0; i < 4; i++) k.glow(cx + (i % 2 ? 0.08 : -0.08), rt + 0.45 - i * 0.15, cz, 0.06, 0xfff07a, 2.4);
+    for (let t = 0; t < 1.0; t += 0.1) k.glow(cx + 0.9, H + 0.6 + t, cz, 0.3 * (1 - Math.abs(t - 0.4) / 0.7), t > 0.7 ? 0xfff2fa : 0xff8ad8, 2.6);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28; k.glow(cx + 0.9 + Math.cos(a) * 0.5, H + 1.0 + Math.sin(a * 2) * 0.08, cz + Math.sin(a) * 0.5, 0.1, 0xffd6f0, 2.2); }
+    k.lights.push({ x: cx + 0.9, y: H + 1.1, z: cz, color: 0xff9ad8, power: 3 });
+    top = Math.max(top, rt + 0.6);
   }
-  k.decor(w + (lv >= 4 ? 2.6 : 0.3), h + 1);
-  return h + (lv >= 6 ? 3.4 : 1.2);
+  if (lv === 2) vb.add(w + 0.45, 0.22, 0.6, 0.45, 0xd8b85a, { sx: 0.5, sz: 0.7 });
+  k.decor(w + (lv >= 5 ? 2 : 0.6), top);
+  return top;
 };
 
 const storage: Maker = (k, lv) => {
@@ -430,7 +480,7 @@ const wall: Maker = (k, lv) => {
 export interface BuildingDef { id: string; name: string; desc: string; levels: string[]; make: Maker }
 export const BUILDINGS: BuildingDef[] = [
   { id: 'campfire', name: '營火', desc: '營地的核心。在這裡結束一天、存檔，旁邊的契獸會回復體力。', levels: ['石圈火堆', '圍坐營火', '炊事營火'], make: campfire },
-  { id: 'den', name: '契獸小屋', desc: '讓契獸住下來。等級越高，能帶著的隊伍和留守的契獸越多。', levels: ['草棚', '小木屋', '雙門獸舍', '訓練場獸舍', '契獸窩', '共鳴獸舍'], make: den },
+  { id: 'den', name: '契獸小屋', desc: '讓契獸住下來。等級越高，能帶著的隊伍和留守的契獸越多。', levels: ['草棚', '小木屋', '水池獸舍', '閣樓鳥巢舍', '窩穴與火窯', '共鳴高塔'], make: den },
   { id: 'storage', name: '倉庫', desc: '存放木材、石材和漿果，擴充背包上限。', levels: ['堆貨篷', '開放貨棚', '穀倉'], make: storage },
   { id: 'forge', name: '鍛造爐', desc: '用晶石打造契約道具與裝備。三級會冒出晶石紫火。', levels: ['簡易爐', '鍛造棚', '晶石熔爐'], make: forge },
   { id: 'tower', name: '瞭望塔', desc: '擴大小地圖的視野，夜晚提早發現來襲的契獸。', levels: ['木架台', '瞭望塔', '烽火塔'], make: tower },

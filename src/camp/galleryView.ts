@@ -32,7 +32,7 @@ export function startGallery(stage: Stage, hud: HTMLElement) {
     if (state.mode === 'levels') for (let lv = 1; lv <= BUILDINGS[state.b].levels.length; lv++) items.push({ bi: state.b, lv, si: state.style });
     if (state.mode === 'styles') STYLES.forEach((_, si) => items.push({ bi: state.b, lv: state.lv, si }));
     if (state.mode === 'all') BUILDINGS.forEach((_, bi) => items.push({ bi, lv: state.lv, si: state.style }));
-    const cols = state.mode === 'all' ? 4 : Math.min(3, items.length), gap = state.mode === 'levels' && items.length > 3 ? 7.5 : 5.2;
+    const cols = state.mode === 'all' ? 4 : Math.min(3, items.length), gap = state.mode === 'levels' && items.length > 3 ? 9.5 : 5.2;
     let maxH = 0;
     items.forEach((it, i) => {
       const vb = new VoxelBuilder(new Rng(3)), b = BUILDINGS[it.bi];
@@ -78,7 +78,7 @@ export function startGallery(stage: Stage, hud: HTMLElement) {
       row('比較', ...MODES.map(([m, n]) => btn(n, m === state.mode, () => { state.mode = m; rebuild(); }))),
     );
     const info = document.createElement('div'); info.className = 'info';
-    info.innerHTML = `<div class="name">${b.name}</div><p>${b.desc}</p><p class="note">風格「${STYLES[state.style].name}」：${STYLES[state.style].blurb}</p><p class="note">每棟建築有三個等級（簡陋 → 完整）。</p>`;
+    info.innerHTML = `<div class="name">${b.name}</div><p>${b.desc}</p><p class="note">風格「${STYLES[state.style].name}」：${STYLES[state.style].blurb}</p><p class="note">每棟建築依等級從簡陋長成完整的樣子。</p>`;
     panel.appendChild(info);
   }
 
