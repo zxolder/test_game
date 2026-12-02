@@ -13,11 +13,11 @@ export interface Style {
 // Styles change the shapes, not only the colours: roofs, posts, wall outline and the decorations around each building.
 export const STYLES: Style[] = [
   { id: 'fairy', name: '童話木屋', blurb: '陡峭歪斜的尖屋頂、捲起的屋簷、扭曲的木柱、窗台花箱和掛燈。',
-    wall: [0xf2e6c8, 0xeadcbc], frame: 0x5a3a22, wood: [0x8a5a34, 0x7a4e2c, 0x96643a], roof: [0x3e6a9a, 0x335a86, 0x4a78aa], stone: [0x8c8a84, 0x7c7a74, 0x9c9a92], cloth: 0xd8604a, metal: 0x4a4e56, plant: [0x5f9a30, 0x447a26], glow: 0xffc46a },
+    wall: [0xf2e6c8, 0xeadcbc], frame: 0x5a3a22, wood: [0x8a5a34, 0x7a4e2c, 0x96643a], roof: [0x4e6a90, 0x445e82, 0x5a769a], stone: [0x8c8a84, 0x7c7a74, 0x9c9a92], cloth: 0xd8604a, metal: 0x4a4e56, plant: [0x5f9a30, 0x447a26], glow: 0xffc46a },
   { id: 'crystal', name: '晶石遺跡', blurb: '石砌尖塔屋頂、粗石柱、牆上發光符文帶，屋頂上漂浮著晶石。',
     wall: [0xd6d2c6, 0xc8c4b8, 0xe0dcd0], frame: 0x6a6a74, wood: [0x6a4a30, 0x5a3e28], roof: [0x8a8aa0, 0x7a7a92, 0x9a9ab0], stone: [0xa8a49a, 0x98948a, 0xb4b0a6], cloth: 0x5a7ad8, metal: 0x3a3e46, plant: [0x5f9a30, 0x447a26], glow: 0x8ae8ff },
   { id: 'mushroom', name: '菇菇村', blurb: '圓滾滾的牆、巨大蘑菇傘屋頂、菇柄當柱子，地上長著會發光的小蘑菇。',
-    wall: [0xf0e2c0, 0xe8d8b2], frame: 0x8a6a4a, wood: [0x9a7a50, 0x8a6a44], roof: [0xd8403a, 0xc8362e, 0xe24a42], stone: [0x9a9080, 0x8a8070], cloth: 0x7ac4a0, metal: 0x5a5040, plant: [0x6fa83a, 0x4a7a2a], glow: 0x7af0c8 },
+    wall: [0xf0e2c0, 0xe8d8b2], frame: 0x8a6a4a, wood: [0x9a7a50, 0x8a6a44], roof: [0xb4584a, 0xa44e42, 0xc06252], stone: [0x9a9080, 0x8a8070], cloth: 0x7ac4a0, metal: 0x5a5040, plant: [0x6fa83a, 0x4a7a2a], glow: 0x7af0c8 },
 ];
 
 export interface Built { lights: { x: number; y: number; z: number; color: number; power: number }[]; height: number }
@@ -38,7 +38,7 @@ interface Kit {
 }
 
 function kit(vb: VoxelBuilder, rng: Rng, st: Style): Kit {
-  const s = 0.25, kind = st.id;
+  const s = 0.125, kind = st.id;
   const roofC = (row: number) => (row % 2 ? st.roof[0] : st.roof[1]);
   const spot = (x: number, z: number) => kind === 'mushroom' && Math.sin(x * 5.3 + z * 2.1) * Math.sin(z * 4.7 - x * 1.3) > 0.55;
   const crystalShard = (x: number, y: number, z: number, h: number, tilt = 0) => {
