@@ -7,6 +7,7 @@ import { HOUSE } from './house';
 import { CHUNK, Terrain, dirtness, forestness } from './terrain';
 import type { Wildlife } from './wildlife';
 import { CAMP, RINGS, zoneAt } from './zones';
+import { inside } from './island';
 
 // Step 2, exploration: resource nodes to gather, a minimap with fog of war, name plates on
 // nearby wild creatures, and a banner when you cross into a new region.
@@ -24,7 +25,18 @@ const store = {
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-interface Node { id: string; type: Res; x: number; z: number; g: THREE.Group; amount: number; pop: number }
+interface Node { id: string; type: Res; x: number; z: number; g: THREE.Group; amount: number; pop: number; rich?: boolean }
+
+// 豐饒點: about ten fixed rich spots across the island (2–3 per ring, crystal ones only in the outer ring),
+// plus one beside every lit ruin. Only these take a dispatch beacon. Hand-gathering one gives double and it
+// grows back the next day. Ordinary nodes can only be gathered by hand.
+const RICH_BASE: { type: Res; r: number; a: number }[] = [
+  { type: 'wood', r: 24, a: 0.6 }, { type: 'berry', r: 26, a: 3.4 },
+  { type: 'wood', r: 58, a: 1.7 }, { type: 'stone', r: 62, a: 3.9 }, { type: 'berry', r: 60, a: 5.6 },
+  { type: 'stone', r: 98, a: 0.3 }, { type: 'wood', r: 96, a: 2.6 }, { type: 'berry', r: 100, a: 4.6 },
+  { type: 'crystal', r: 128, a: 1.2 }, { type: 'crystal', r: 128, a: 4.0 },
+];
+interface RichSpec { id: string; type: Res; x: number; z: number; amount: number }
 
 function buildNode(type: Res, rng: Rng): THREE.Group {
   const vb = new VoxelBuilder(rng), g = new THREE.Group();
@@ -69,6 +81,13 @@ export class Explore {
   private taken = new Set<string>(store.get<string[]>('bf.taken', []));
   readonly inv: Record<Res, number> = { wood: 0, stone: 0, berry: 0, crystal: 0, ...store.get('bf.inv', {}) };
   private near: Node | null = null;
+  /** Day each rich spot was last hand-gathered (it grows back the day after). */
+  private richDay: Record<string, number> = store.get('bf.rich', {});
+  private richPos = new Map<string, { x: number; z: number }>();
+  /** Set by the world: today's day number, the ruins, and whether a beacon sits on a rich spot. */
+  day: () => number = () => 1;
+  ruinSpots: () => { x: number; z: number; lit: boolean }[] = () => [];
+  busy: (id: string) => boolean = () => false;
   /** Set by camp buildings: watchtower widens the revealed circle, storage adds to every gather. */
   revealR = 7;
   gatherBonus = 0;
@@ -120,19 +139,53 @@ export class Explore {
     }
   }
 
-  /** The node you stand at, for posting a beacon there: removes it like gathering, without taking anything. */
-  takeNear(): { type: Res; amount: number; x: number; z: number } | null {
-    const nd = this.near; if (!nd || nd.pop) return null;
-    nd.pop = 0.001; this.taken.add(nd.id); store.set('bf.taken', [...this.taken]);
-    return { type: nd.type, amount: nd.amount, x: nd.x, z: nd.z };
+  private richSpecs(): RichSpec[] {
+    const out: RichSpec[] = RICH_BASE.map((b, i) => {
+      let r = b.r; const ax = Math.cos(b.a), az = Math.sin(b.a);
+      while (r > 20 && inside(CAMP.x + ax * r, CAMP.z + az * r) < 10) r -= 4;
+      return { id: `rich${i}`, type: b.type, x: CAMP.x + ax * r, z: CAMP.z + az * r, amount: b.type === 'crystal' ? 1 : 3 };
+    });
+    this.ruinSpots().forEach((s, i) => { if (s.lit) out.push({ id: `richR${i}`, type: i % 2 ? 'stone' : 'crystal', x: s.x + 4, z: s.z + 1, amount: i % 2 ? 3 : 1 }); });
+    return out;
   }
-  get nearNode() { return this.near && !this.near.pop ? this.near : null; }
+  private richReady(id: string) { return (this.richDay[id] ?? -1) < this.day() && !this.busy(id); }
+  /** Rich spots appear when their ground is loaded, nudged off trees, and come back the day after a hand gather. */
+  private spawnRich(inRange: (cx: number, cz: number) => boolean) {
+    for (const r of this.richSpecs()) {
+      if (this.nodes.has(r.id) || !inRange(Math.floor(r.x / CHUNK), Math.floor(r.z / CHUNK)) || !this.richReady(r.id)) continue;
+      if (!this.terrain.loadedChunks().some(c => c.key === this.terrain.keyOf(r.x, r.z))) continue;
+      let pos = this.richPos.get(r.id);
+      if (!pos) {
+        const rng = new Rng(seedOf(Math.round(r.x), Math.round(r.z), 77)); pos = { x: r.x, z: r.z };
+        for (let t = 0; t < 16 && !this.terrain.isOpen(pos.x, pos.z); t++) pos = { x: r.x + rng.range(-4, 4), z: r.z + rng.range(-4, 4) };
+        this.richPos.set(r.id, pos);
+      }
+      const g = buildNode(r.type, new Rng(7)); g.scale.setScalar(2.2);
+      const col = new THREE.Color(RES_INFO[r.type].color);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 3.2, 8, 1, true),
+        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      beam.position.y = 1.6; g.add(beam);
+      g.position.set(pos.x, heightAt(pos.x, pos.z), pos.z); this.scene.add(g);
+      this.nodes.set(r.id, { id: r.id, type: r.type, x: pos.x, z: pos.z, g, amount: r.amount, pop: 0, rich: true });
+    }
+  }
+
+  /** The rich spot you stand at, for posting a beacon there. It disappears until the beacon is packed up. */
+  takeNear(): { type: Res; amount: number; x: number; z: number; node: string } | null {
+    const nd = this.nearNode; if (!nd) return null;
+    nd.pop = 0.001;
+    return { type: nd.type, amount: nd.amount, x: nd.x, z: nd.z, node: nd.id };
+  }
+  /** Only rich spots take a beacon. */
+  get nearNode() { return this.near && !this.near.pop && this.near.rich ? this.near : null; }
+  get nearAny() { return this.near && !this.near.pop ? this.near : null; }
 
   private gather() {
     const nd = this.near; if (!nd || nd.pop) return;
     nd.pop = 0.001;
-    const got = nd.amount + this.gatherBonus; this.inv[nd.type] = Math.min(Math.max(this.cap(), this.inv[nd.type]), this.inv[nd.type] + got);
-    this.taken.add(nd.id);
+    const got = (nd.rich ? nd.amount * 2 : nd.amount) + this.gatherBonus;
+    if (nd.rich) { this.richDay[nd.id] = this.day(); store.set('bf.rich', this.richDay); } this.inv[nd.type] = Math.min(Math.max(this.cap(), this.inv[nd.type]), this.inv[nd.type] + got);
+    if (!nd.rich) this.taken.add(nd.id);
     store.set('bf.taken', [...this.taken]); store.set('bf.inv', this.inv);
     this.renderInv(nd.type);
     this.toast(`+${got} ${RES_INFO[nd.type].name}`, RES_INFO[nd.type].color);
@@ -197,7 +250,13 @@ export class Explore {
     c.setLineDash([]);
     // camp
     { const [x, z] = at((HOUSE.x0 + HOUSE.x1) / 2, (HOUSE.z0 + HOUSE.z1) / 2); c.fillStyle = '#ffb45a'; c.beginPath(); c.moveTo(x, z - 7); c.lineTo(x + 6, z); c.lineTo(x - 6, z); c.fill(); c.fillRect(x - 4, z, 8, 5); }
-    for (const nd of this.nodes.values()) if (!nd.pop && this.seen(nd.x, nd.z)) {
+    for (const r of this.richSpecs()) {
+      const q = this.richPos.get(r.id) ?? r; if (!this.seen(q.x, q.z)) continue;
+      const [x, z] = at(q.x, q.z), ok = this.richReady(r.id);
+      c.fillStyle = '#3a2a1a'; c.fillRect(x - 0.75, z - 8, 1.5, 9);
+      c.fillStyle = ok ? RES_INFO[r.type].color : '#6a6a6a'; c.beginPath(); c.moveTo(x + 0.75, z - 8); c.lineTo(x + 7, z - 5.5); c.lineTo(x + 0.75, z - 3); c.fill();
+    }
+    for (const nd of this.nodes.values()) if (!nd.pop && !nd.rich && this.seen(nd.x, nd.z)) {
       const [x, z] = at(nd.x, nd.z); c.fillStyle = RES_INFO[nd.type].color; c.fillRect(x - 2, z - 2, 4, 4);
     }
     for (const w of this.wild.list) {
@@ -227,17 +286,18 @@ export class Explore {
     const inRange = (cx: number, cz: number) => Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= 2;
     for (const { cx, cz, key } of this.terrain.loadedChunks()) if (!this.chunksDone.has(key) && inRange(cx, cz)) { this.chunksDone.add(key); this.spawnChunk(cx, cz); }
     for (const key of [...this.chunksDone]) { const [cx, cz] = key.split(',').map(Number); if (!inRange(cx, cz)) this.chunksDone.delete(key); }
+    this.spawnRich(inRange);
     let best: Node | null = null, bd = 1.5;
     for (const nd of [...this.nodes.values()]) {
       if (!inRange(Math.floor(nd.x / CHUNK), Math.floor(nd.z / CHUNK))) { dropNode(nd); this.nodes.delete(nd.id); continue; }
       if (nd.pop) {
         nd.pop += dt * 3; const k = nd.pop;
-        nd.g.scale.setScalar(1.45 * Math.max(0.01, k < 0.3 ? 1 + k : 1.3 - (k - 0.3) * 2)); nd.g.position.y = k * 0.6;
+        nd.g.scale.setScalar((nd.rich ? 2.2 : 1.45) * Math.max(0.01, k < 0.3 ? 1 + k : 1.3 - (k - 0.3) * 2)); nd.g.position.y = k * 0.6;
         if (k > 0.95) { dropNode(nd); this.nodes.delete(nd.id); }
         continue;
       }
       const gem = nd.g.getObjectByName('gem')!; gem.position.y = 0.95 + Math.sin(time * 2.5 + nd.x) * 0.06; gem.rotation.y = time * 1.5;
-      const d = Math.hypot(nd.x - p.x, nd.z - p.z); if (d < bd) { bd = d; best = nd; }
+      const d = Math.hypot(nd.x - p.x, nd.z - p.z); if (d < (nd.rich ? 2.4 : bd)) { bd = d; best = nd; }
     }
     this.near = best;
     const v = new THREE.Vector3();
@@ -245,7 +305,9 @@ export class Explore {
       v.set(best.x, 0.9, best.z).project(camera);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
-      this.prompt.innerHTML = `<kbd>F</kbd> 採集 ${RES_INFO[best.type].name} ×${best.amount} · <kbd>V</kbd> 派駐契獸`;
+      this.prompt.innerHTML = best.rich
+        ? `<b>${RES_INFO[best.type].name}豐饒點</b><br><kbd>F</kbd> 手採 ×${best.amount * 2}（明天才長回來） · <kbd>V</kbd> 派駐契獸`
+        : `<kbd>F</kbd> 採集 ${RES_INFO[best.type].name} ×${best.amount}`;
     } else this.prompt.style.display = 'none';
 
     // name plates on wild creatures within 7 m

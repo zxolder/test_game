@@ -11,7 +11,7 @@ import { heightAt } from '../world/height';
 // beacon is packed up and the haul brought home. A posted beast still takes one of the 5 out-of-camp places.
 
 const SHARE_SEC = 60, MAX_STOCK = 3;
-export interface Beacon { seed: number; type: Res; amount: number; x: number; z: number; stock: number; t: number; g?: THREE.Group; m?: Member }
+export interface Beacon { seed: number; node?: string; type: Res; amount: number; x: number; z: number; stock: number; t: number; g?: THREE.Group; m?: Member }
 
 export class Beacons {
   list: Beacon[] = [];
@@ -38,7 +38,8 @@ export class Beacons {
   private candidates() { return this.battle.party.filter(m => !m.stay && !m.away && m.hp > 0); }
 
   private openPicker() {
-    const nd = this.explore.nearNode; if (!nd) return;
+    const nd = this.explore.nearNode;
+    if (!nd) { if (this.explore.nearAny) this.ui.toast('只有豐饒點（發光的大資源點，小地圖上插旗子）才能派駐', '#ffd27a'); return; }
     if (this.ui.isNight()) return this.ui.toast('天黑了，契獸不肯留在野外', '#ff8a7a');
     const list = this.candidates();
     if (!list.length) return this.ui.toast('身邊沒有可以派駐的契獸', '#ff8a7a');
@@ -51,8 +52,8 @@ export class Beacons {
   private place(i: number) {
     const m = this.candidates()[i], nd = this.pending; if (!m || !nd) return;
     this.menu.remove(); this.pending = null;
-    if (!this.explore.takeNear()) return;
-    const b: Beacon = { seed: m.seed, ...nd, stock: 0, t: 0 };
+    const tk = this.explore.takeNear(); if (!tk) return;
+    const b: Beacon = { seed: m.seed, ...nd, node: tk.node, stock: 0, t: 0 };
     this.list.push(b); this.attach(b); this.save();
     this.ui.toast(`${m.c.name} 留在這裡採${RES_INFO[nd.type].name}，回來按 F 領取`, '#ffe7a0');
   }
