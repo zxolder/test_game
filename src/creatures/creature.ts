@@ -84,6 +84,7 @@ export class Creature {
   private fog = 0;
   private evolved = false;
   /** 霧蝕獸 knocked out: the fog clears and the beast's own colours show. */
+  get fogged() { return this.fog > 0; }
   unfog() { this.fog = 0; this.pix?.unfog(); }
 
   /** Fixed per beast; also sets its individual aptitude. */

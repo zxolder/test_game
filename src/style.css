@@ -262,3 +262,16 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .bigmap header h3 { margin: 0; font-size: 17px; color: #ffe7a0; letter-spacing: .15em; }
 .bigmap header small { color: var(--parch); opacity: .7; }
 .bigmap canvas { display: block; margin: 0 12px; width: min(640px, calc(100vw - 56px), calc(100vh - 110px)); aspect-ratio: 1; image-rendering: pixelated; border-radius: 6px; box-shadow: 0 0 0 2px var(--wood-edge); }
+
+/* batch 3 battle feedback: wider, thicker bars, trailing white health, glowing full energy, bigger numbers */
+.ubar { width: 100px; }
+.ubar .hp { height: 8px; position: relative; border-radius: 3px; }
+.ubar .hp s { position: absolute; left: 0; top: 0; bottom: 0; background: #fff6e4; transition: none; }
+.ubar .hp i { position: relative; }
+.ubar .mp { height: 4px; border-radius: 2px; margin-top: 2px; }
+.ubar.full .mp i { background: #8fd8ff; box-shadow: 0 0 6px #8fd8ff, 0 0 12px #5ab4ff; animation: mpfull .35s ease-in-out infinite alternate; }
+@keyframes mpfull { from { filter: brightness(1); } to { filter: brightness(1.7); } }
+.ubar.foe.boss .hp { width: 150px; height: 10px; margin-left: -25px; }
+.dmg { font-size: 16px; }
+.dmg.big { font-size: 22px; }
+.party .pm.hero .hp i { background: #ff7a5a; }

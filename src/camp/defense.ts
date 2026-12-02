@@ -5,7 +5,8 @@ import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES } from '../creatures/species';
-import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude } from '../battle/battle';
+import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut } from '../battle/battle';
+import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
 import type { Terrain } from '../world/terrain';
 import { addCollider } from '../world/collision';
@@ -57,6 +58,9 @@ export class Defense {
   private near: Slot | Fence | null = null;
   playerHome = true;
   private fenceHp = 150;
+  /** Set by the camp: a knocked-out raider leaves a 霧晶 half the time. */
+  fogShard?: () => void;
+  private fleeing: { f: Foe; t: number }[] = [];
 
   constructor(private scene: THREE.Scene, terrain: Terrain, private battle: Battle, private explore: Explore, private player: { p: THREE.Vector3 },
     private ui: { toast(t: string, c: string): void; banner(t: string, s: string): void; stolen(): void }) {
@@ -195,18 +199,20 @@ export class Defense {
   private defenders() { return this.slots.filter(s => s.member && s.member.hp > 0) as (Slot & { member: Member })[]; }
 
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member) {
-    const m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * m - f.def * 0.6));
-    f.hp -= dmg; f.hit = 1; f.c.flash(); f.d = Math.min(START_R, f.d + 0.3);
+    const m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * m * defCut(f.c.level, f.def)));
+    f.hp -= dmg; f.hit = 1; f.c.flash(); f.d = Math.min(START_R, f.d + 0.3); sfx('hit');
     this.float(f.c.root.position, f.c.height, `${dmg}${m > 1 ? '!' : ''}`, m > 1 ? '#ffd23a' : '#fff');
     if (f.hp <= 0) {
-      // the fog blows away and shows the beast's real colours for a moment before it flees
-      f.alive = false; f.bar.remove(); f.c.unfog(); setTimeout(() => this.removeFoe(f), 900);
+      // the fog blows away and the little beast underneath runs off; 5% stay and can be contracted directly
+      f.alive = false; f.bar.remove(); f.c.unfog();
+      if (f.boss) setTimeout(() => this.removeFoe(f), 900);
+      else if (Math.random() < 0.05) { this.battle.leaveTame(f.c); this.ui.toast(`霧散了，${f.c.name} 沒有逃走（走近按 C 締約）`, '#ffe7a0'); }
+      else this.fleeing.push({ f, t: 1.6 });
       if (f.boss) { this.explore.give('crystal', 12); this.onBoss?.(); }
       // night kills give XP to the posted beast that landed the blow, and drop loot like any fight
       if (by) { const ups = grantXp(by, xpFor(by.lv, f.c.level, f.c.species.rarity ?? 0)); if (ups.length) { this.battle.save(); this.battle.renderParty(); ups.forEach(t => this.ui.toast(t, '#9ff0a0')); } }
       this.onDrops?.([f.c.species], !!f.boss);
-      const loot: Res = Math.random() < 0.3 ? 'crystal' : Math.random() < 0.5 ? 'wood' : 'stone';
-      this.explore.give(loot, 1);
+      if (!f.boss && Math.random() < 0.5) this.fogShard?.();
       this.float(f.c.root.position, f.c.height + 0.4, `${from} 擊退`, '#9ff0a0');
     }
   }
@@ -219,12 +225,12 @@ export class Defense {
   }
 
   private throwStone() {
-    if (!this.active || this.battle.active || this.sling > 0) return;
-    const p = this.player.p; let best: Foe | null = null, bd = 9;
+    if (!this.active || this.battle.active || this.sling > 0 || this.battle.hero.down > 0) return;
+    const p = this.player.p; let best: Foe | null = null, bd = 6;
     for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
-    if (!best) return;
-    this.sling = 0.7; const t = best;
-    this.fire(p, 1.3, t, '#e8e0c8', () => { if (t.alive) this.hurtFoe(t, 9 + this.battle.party.length, 'none', '主角'); });
+    if (!best) return this.ui.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
+    this.sling = 1.2; const t = best; sfx('throw');
+    this.fire(p, 1.3, t, '#e8e0c8', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * (0.9 + Math.random() * 0.2), 'none', '主角'); });
   }
 
   update(dt: number, time: number, cam: THREE.Camera, prep: boolean) {
@@ -269,6 +275,13 @@ export class Defense {
       f.c.update(dt, time, f.cd > 0.5 ? 0 : 1);
     }
     this.foes = this.foes.filter(f => f.alive);
+    for (const o of [...this.fleeing]) {
+      o.t -= dt; o.f.d += dt * 4; const q = pt(o.f.route, o.f.d), g = o.f.c.root;
+      g.position.x = q.x; g.position.z = q.z; g.rotation.y = Math.atan2(o.f.route.dir[0], o.f.route.dir[1]);
+      if (o.t < 0.5) g.scale.multiplyScalar(0.9);
+      o.f.c.update(dt, time, 1.4);
+      if (o.t <= 0) { this.fleeing.splice(this.fleeing.indexOf(o), 1); this.removeFoe(o.f); }
+    }
   }
 
   private tick(dt: number) {
@@ -287,7 +300,7 @@ export class Defense {
         this.waveT = 10;
       }
     }
-    const eff = this.playerHome ? 1 : 0.7; // nobody giving orders
+    const eff = this.playerHome && this.battle.hero.down <= 0 ? 1 : 0.7; // nobody giving orders (away, or knocked down: the fire burns low)
     const defs = this.defenders();
     // defenders shoot or strike
     for (const s of defs) {
@@ -309,6 +322,13 @@ export class Defense {
     for (const f of this.foes) {
       if (!f.alive) continue;
       f.cd -= dt;
+      // you get hit when you come within 2 m of a raider
+      const pp = this.player.p, fp = f.c.root.position, hero = this.battle.hero;
+      if (hero.hp > 0 && hero.down <= 0 && !this.battle.active && Math.hypot(fp.x - pp.x, fp.z - pp.z) < 2) {
+        if (f.cd <= 0) { f.cd = 1 / f.rate; this.battle.hurtHero(f.atk * (0.9 + Math.random() * 0.2), fp); }
+        f.c.root.rotation.y = Math.atan2(pp.x - fp.x, pp.z - fp.z);
+        continue;
+      }
       const fence = this.fences.find(o => o.route === f.route && o.hp > 0 && f.d > FENCE_R - 0.2 && f.d < FENCE_R + 1.1);
       const pos = f.c.root.position;
       const blocker = defs.find(s => s.kind === 'choke' && s.route === f.route && Math.hypot(s.x - pos.x, s.z - pos.z) < 1.3);
@@ -322,7 +342,7 @@ export class Defense {
       if (target) {
         if (f.cd <= 0) {
           f.cd = 1 / f.rate;
-          const m = target.member, def = memberStats(m), dmg = Math.max(1, Math.round(f.atk * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) - def.def * 0.6));
+          const m = target.member, def = memberStats(m), dmg = Math.max(1, Math.round(f.atk * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => { m.hp = Math.max(0, m.hp - dmg); this.float(m.c.root.position, m.c.height, `-${dmg}`, '#ff8a7a'); this.battle.renderParty(); };
           if (f.range > 2) this.fire(pos, 0.5, target, ELEMENT_INFO[f.c.species.element].color, apply); else apply();
         }

@@ -114,6 +114,8 @@ export class Camp {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), stolen: () => { this.stats.stolen++; },
     });
     this.defense.onBoss = () => this.clearChapter();
+    // knocked down during the night raid: the fire burns low (posts fight at 70%) and you wake beside it 10 s later
+    battle.onHeroDown = () => { battle.hero.down = 10; this.toast('你倒下了！營火變弱（守衛效率 -30%），10 秒後在營火旁醒來', '#ff8a7a'); };
     this.bag = new Bag(explore, battle, (t, c) => this.toast(t, c));
     // the storehouse sets how much of one thing you can carry
     const cap = () => [20, 40, 60, 99][this.lv.storage ?? 0] ?? 99;
@@ -139,6 +141,7 @@ export class Camp {
       const id = baseMat(spById(m.sp)), n = this.bag.addLoot(id, 2);
       if (n) this.toast(`${m.c.name} 留下了 ${itemDef(id).name} +${n}`, '#c8e4ff');
     };
+    this.defense.fogShard = () => { if (this.bag.addLoot('fogshard', 1)) this.toast('霧晶 +1', '#c8d8ff'); };
     this.defense.onDrops = (list, boss) => { const t = loot(list, boss); if (t.length) this.toast(t.join('、'), '#c8e4ff'); };
     this.night = new WildNight(stage.scene, wild, explore, battle, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s),

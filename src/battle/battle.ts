@@ -5,6 +5,7 @@ import { blocked } from '../world/collision';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
 import { CAMP, zoneAt } from '../world/zones';
+import { sfx } from '../core/sfx';
 
 // Step 3, battles happen right where you meet the creature: a ring lights up on the ground,
 // your contracted beasts fight on their own, and you decide when to contract (capture) or retreat.
@@ -43,9 +44,13 @@ export const statsOf = (sp: Species, lv: number, apt = 1) => {
   const b = BASE[sp.id], k = (1 + (lv - 1) * 0.12) * RARITY[sp.rarity ?? 0].mult * apt;
   return { max: Math.round(b.hp * k), atk: b.atk * k, def: b.def * k, rate: b.rate, move: b.move, range: b.range, skill: b.skill };
 };
+/** A stone from the contractor: half the attack of an ordinary beast of that level. */
+export const stoneAtk = (lv: number) => statsOf(SPECIES.find(s => s.id === 'emberfox')!, lv).atk * 0.5;
+/** Proportional defence: damage × K / (K + def), K = 20 × (1 + 0.12 × (Lv − 1)) of the one being hit. */
+export const defCut = (lv: number, def: number) => { const K = 20 * (1 + 0.12 * (lv - 1)); return K / (K + def); };
 export const MAX_LV = 30;
 /** XP to go from Lv L to L+1. */
-export const xpNeed = (lv: number) => Math.round(30 * lv ** 1.6);
+export const xpNeed = (lv: number) => Math.round(50 * lv ** 1.6);
 /** XP one beast of level `mine` gets for knocking out a foe: 15 × foe Lv × rarity × level-gap factor. */
 export function xpFor(mine: number, foeLv: number, rarity = 0) {
   const d = foeLv - mine;
@@ -92,7 +97,11 @@ interface Unit {
   mana: number; cd: number; target?: Unit; alive: boolean; speed: number; lunge: number; hit: number; base: number;
   member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number;
   /** status timers (seconds) and shield points */
-  slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean;
+  slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
+  /** skill wind-up left (foes 0.6 s, allies 0.3 s); a stone during a foe's wind-up cancels it */
+  charge: number;
+  /** white trailing health (catches up 0.5 s after a hit) */
+  lag: number; lagT: number;
 }
 
 interface Fx { obj: THREE.Object3D; life: number; max: number; tick: (k: number, o: THREE.Object3D) => void }
@@ -139,6 +148,12 @@ export class Battle {
   private endT = 0;
   private outcome: '' | 'win' | 'lose' | 'flee' = '';
   private log: string[] = [];
+  /** The contractor: same rules day and night. 100 health, Z throws a stone, foes within 2 m hit you. */
+  hero = { hp: 100, max: 100, down: 0 };
+  private sling = 0;
+  private stones: { m: THREE.Mesh; to: Unit; t: number; a: THREE.Vector3; raw: number }[] = [];
+  /** contract being cast (1 s, broken if you are hit or walk away) */
+  private casting: { u: Unit; t: number; at: THREE.Vector3; line: THREE.Line } | null = null;
 
   constructor(private scene: THREE.Scene, private wild: Wildlife, private explore: Explore, private player: { p: THREE.Vector3 }) {
     this.layer.className = 'labels'; this.panel.className = 'party'; this.hint.className = 'bhint'; this.banner.className = 'banner big';
@@ -149,8 +164,8 @@ export class Battle {
     for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember(d, player.p);
     addEventListener('keydown', e => {
       if (e.code === 'Space') e.preventDefault();
-      if (e.code === 'KeyZ' && !this.active) this.challenge();
-      if (e.code === 'KeyC' && this.active) this.contract();
+      if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else this.challenge(); }
+      if (e.code === 'KeyC') { if (this.active) this.contract(); else this.adoptNear(); }
       if (e.code === 'KeyX' && this.active) this.finish('flee');
     });
     this.renderParty();
@@ -204,18 +219,19 @@ export class Battle {
   // ------------------------------------------------------------------ encounters
   private nearestWild(max: number) {
     const p = this.player.p; let best: Wild | null = null, bd = max;
-    for (const w of this.wild.list) { const d = w.c.root.position.distanceTo(p); if (d < bd && !w.battle) { bd = d; best = w; } }
+    for (const w of this.wild.list) { const d = w.c.root.position.distanceTo(p); if (d < bd && !w.battle && !w.tame) { bd = d; best = w; } }
     return best;
   }
 
   challenge(w = this.nearestWild(6)) {
-    if (!w || this.active) return;
+    if (!w || this.active || this.hero.down > 0) return;
     // only beasts actually with you can fight: if none is up, don't start a fight you lose on the spot
     const ready = (m: Member) => m.hp > 0 && !m.away && (!m.stay || (this.posting && !!m.post));
     if (!this.party.some(ready)) { if (this.cool < 0) { this.cool = 4; this.toast('身邊沒有能戰鬥的契獸（倒下或都留在營地），先回營地休息', '#ff8a7a'); } return; }
     const p = this.player.p, q = w.c.root.position;
     this.center.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
-    const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && o.c.root.position.distanceTo(q) < 5)].slice(0, 3);
+    // the inner ring (near camp) sends at most 2 at once
+    const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
     this.units = [];
     this.party.forEach(m => { if (m.hp > 0 && !m.stay && !m.away && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     // everyone is on a night post: they leave it to help rather than let you fight alone
@@ -230,28 +246,121 @@ export class Battle {
     const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level, aptitude(c.seed)), bar = document.createElement('div');
     if (side === 0) s.atk *= this.atkBuff;
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
-    bar.innerHTML = `<b>${c.name} <small>Lv${c.level}</small></b><div class="hp"><i></i></div><div class="mp"><i></i></div>`;
+    bar.innerHTML = `<b>${c.name} <small>Lv${c.level}</small></b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
     this.layer.appendChild(bar);
-    return { c, side, el: c.species.element, hp: hp < 0 ? s.max : hp, ...s, mana: side ? 20 : 0, slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
+    const h0 = hp < 0 ? s.max : hp;
+    return { c, side, el: c.species.element, hp: h0, charge: 0, lag: h0, lagT: 0, ...s, mana: side ? 20 : 0, slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
   }
 
   // ------------------------------------------------------------------ player actions
   private contract() {
+    if (this.casting || this.hero.down > 0) return;
     const foes = this.units.filter(u => u.side === 1 && u.alive).sort((a, b) => a.hp / a.max - b.hp / b.max);
     const u = foes[0]; if (!u || !u.wild) return;
     const honey = this.useHoney?.(true) ?? false;
     if (!honey && this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (u.hp / u.max > 0.4) return this.toast(`${u.c.name} 還太有精神，先打到血量 40% 以下`, '#ffd27a');
+    // a 1 s cast: a rope of light reaches out; getting hit or walking off breaks it (the berry is kept)
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineBasicMaterial({ color: new THREE.Color('#ffe7a0').multiplyScalar(3), transparent: true }));
+    this.scene.add(line);
+    this.casting = { u, t: 1, at: this.player.p.clone(), line };
+    this.ring(this.player.p, '#ffe7a0', 0.9); sfx('charge');
+  }
+  private stopCasting(why?: string) {
+    if (!this.casting) return;
+    this.casting.line.removeFromParent(); this.casting.line.geometry.dispose(); (this.casting.line.material as THREE.Material).dispose();
+    this.casting = null;
+    if (why) { this.toast(why, '#ff8a7a'); sfx('interrupt'); }
+  }
+  private tickCasting(dt: number) {
+    const c = this.casting; if (!c) return;
+    if (!c.u.alive) return this.stopCasting();
+    if (this.player.p.distanceTo(c.at) > 0.4) return this.stopCasting('走動打斷了締約（漿果沒有用掉）');
+    c.t -= dt;
+    const a = this.player.p, b = c.u.c.root.position, k = Math.min(1, 1 - c.t);
+    const pos = c.line.geometry.attributes.position as THREE.BufferAttribute;
+    pos.setXYZ(0, a.x, a.y + 0.9, a.z); pos.setXYZ(1, a.x + (b.x - a.x) * k, a.y + 0.9 + (b.y + c.u.c.height * 0.5 - a.y - 0.9) * k, a.z + (b.z - a.z) * k); pos.needsUpdate = true;
+    (c.line.material as THREE.LineBasicMaterial).opacity = 0.6 + Math.sin(c.t * 40) * 0.4;
+    if (c.t <= 0) { const u = c.u; this.stopCasting(); this.resolveContract(u); }
+  }
+  private resolveContract(u: Unit) {
+    const honey = this.useHoney?.(true) ?? false;
+    if (!honey && this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (honey) this.useHoney?.(false); else this.explore.spend('berry', 1);
     const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + (honey ? 0.15 : 0) + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
     this.beam(u);
     if (Math.random() < chance) {
+      sfx('bindOk');
       if (this.party.length >= this.outMax() + this.stayMax()) return this.askRelease(u);
       this.bind(u);
     } else {
+      sfx('bindFail');
       u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
     }
   }
+
+  // ------------------------------------------------------------------ the contractor fights too
+  private throwStone() {
+    if (this.sling > 0 || this.hero.down > 0 || this.outcome) return;
+    const p = this.player.p; let t: Unit | undefined, bd = 6;
+    for (const u of this.units) if (u.side === 1 && u.alive) { const d = u.c.root.position.distanceTo(p); if (d < bd) { bd = d; t = u; } }
+    if (!t) return this.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
+    this.sling = 1.2; sfx('throw');
+    const m = new THREE.Mesh(sparkGeo, glowMat('#e8e0c8', 1.3)); m.scale.setScalar(2.2);
+    const a = new THREE.Vector3(p.x, p.y + 1.2, p.z); m.position.copy(a); this.scene.add(m);
+    // half the attack of an ordinary beast of the target's level
+    this.stones.push({ m, to: t, t: 0, a, raw: stoneAtk(t.c.level) });
+  }
+  private tickStones(dt: number) {
+    for (const s of [...this.stones]) {
+      s.t += dt * 6; const b = s.to.c.root.position, k = Math.min(1, s.t);
+      s.m.position.set(s.a.x + (b.x - s.a.x) * k, s.a.y + (b.y + s.to.c.height * 0.5 - s.a.y) * k + Math.sin(k * Math.PI) * 0.5, s.a.z + (b.z - s.a.z) * k);
+      if (k < 1) continue;
+      s.m.removeFromParent(); (s.m.material as THREE.Material).dispose(); this.stones.splice(this.stones.indexOf(s), 1);
+      const t = s.to; if (!t.alive) continue;
+      const dmg = Math.max(1, Math.round(s.raw * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
+      t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.c.flash(); sfx('hit');
+      this.float(t, `${dmg}`, '#e8e0c8');
+      if (t.charge > 0) { t.charge = 0; t.mana = 50; this.float(t, '打斷！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.2); }
+      if (t.hp <= 0) this.ko(t);
+    }
+  }
+  /** A foe hits you (day fights, and the night raid via the camp). */
+  hurtHero(raw: number, from: THREE.Vector3) {
+    if (this.hero.down > 0 || this.hero.hp <= 0) return;
+    const dmg = Math.max(1, Math.round(raw));
+    this.hero.hp = Math.max(0, this.hero.hp - dmg); sfx('hurt');
+    this.shake = Math.max(this.shake, 0.18);
+    this.floatAt(this.player.p, 1.7, `-${dmg}`, '#ff6a5a');
+    const p = this.player.p, dx = p.x - from.x, dz = p.z - from.z, d = Math.hypot(dx, dz) || 1;
+    if (!blocked(p.x + dx / d * 0.3, p.z + dz / d * 0.3, p.y)) { p.x += dx / d * 0.3; p.z += dz / d * 0.3; }
+    if (this.casting) this.stopCasting('被打中，締約中斷了（漿果沒有用掉）');
+    if (this.hero.hp <= 0) {
+      if (this.active) { this.heroDown = true; this.finish('lose'); }
+      else this.onHeroDown?.();
+    }
+    this.renderParty();
+  }
+  private heroDown = false;
+  /** Set by the camp: what happens when you fall outside a fight (the night raid). */
+  onHeroDown?: () => void;
+
+  /** 霧蝕獸 that stayed after its fog cleared: contract it directly, no fight. */
+  private adoptNear() {
+    const p = this.player.p;
+    const w = this.wild.list.find(o => o.tame && o.c.root.position.distanceTo(p) < 3); if (!w) return;
+    if (this.party.length >= this.outMax() + this.stayMax()) return this.toast('小屋住滿了，先放生一隻（契獸總覽）', '#ff8a7a');
+    this.wild.release(w);
+    const stay = this.party.filter(o => !o.stay).length >= this.outMax();
+    w.c.root.rotation.z = 0;
+    this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: Math.floor(Math.random() * 1e6), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay }, w.c.root.position, w.c);
+    sfx('bindOk'); this.ring(w.c.root.position, '#ffe7a0', 1.6);
+    this.toast(`${w.c.name} 願意跟著你！${stay ? '（出營名額滿了，先回小屋留守）' : '加入隊伍'}`, '#ffe7a0');
+    this.renderParty(); this.save();
+  }
+  /** Leave a cleared 霧蝕獸 in the world as a calm beast you can contract (the 5% that stay). */
+  leaveTame(c: Creature) { this.wild.adopt(c); }
 
   /** The contract took, but the den is full: pick one to set free, or give this one up. The fight waits. */
   private askRelease(u: Unit) {
@@ -291,8 +400,14 @@ export class Battle {
     this.shake = Math.max(0, this.shake - dt * 2.5);
     if (this.paused) return;
     if (this.freeze > 0) { this.freeze -= dt; this.tickFx(dt); return; } // hit-stop
-    this.cool -= dt;
+    // a skill winding up slows the whole fight a little
+    if (this.active && this.units.some(u => u.alive && u.charge > 0)) dt *= 0.6;
+    this.cool -= dt; this.sling -= dt;
     const p = this.player.p;
+    if (this.hero.down > 0) {
+      this.hero.down -= dt; p.set(CAMP.x + 1.6, p.y, CAMP.z + 1.2);
+      if (this.hero.down <= 0) { this.hero.hp = 50; this.toast('你在營火旁醒來了', '#ffe7a0'); this.renderParty(); }
+    }
     if (!this.active) {
       this.follow(dt, time, playerMoving);
       // tougher regions: creatures come at you
@@ -300,9 +415,10 @@ export class Battle {
         const w = this.nearestWild(3.2);
         if (w && (w.raid || w.c.species.gait === 'stomp' || zoneAt(w.c.root.position.x, w.c.root.position.z).tier >= 2)) this.challenge(w);
       }
-      const near = this.nearestWild(6);
-      this.hint.style.display = near ? '' : 'none';
-      if (near) this.hint.innerHTML = `<kbd>Z</kbd> 挑戰 ${near.c.name} Lv${near.c.level}`;
+      const near = this.nearestWild(6), tame = this.wild.list.find(o => o.tame && o.c.root.position.distanceTo(p) < 3);
+      this.hint.style.display = near || tame ? '' : 'none';
+      if (tame) this.hint.innerHTML = `<kbd>C</kbd> 締約 ${tame.c.name} Lv${tame.c.level}（霧散後留下來的，不用打）`;
+      else if (near) this.hint.innerHTML = `<kbd>Z</kbd> 挑戰 ${near.c.name} Lv${near.c.level}`;
       // camp heals, the field slowly regenerates
       const atCamp = Math.hypot(p.x - CAMP.x, p.z - CAMP.z) < 12;
       let changed = false;
@@ -312,6 +428,9 @@ export class Battle {
         if (Math.round(m.hp) !== Math.round(before)) changed = true;
         m.c.root.rotation.z = m.hp > 0 ? 0 : 1.4;
       }
+      const hb = this.hero.hp;
+      if (this.hero.down <= 0) this.hero.hp = Math.min(this.hero.max, this.hero.hp + dt * (atCamp && !this.posting ? 25 : this.posting ? 0 : 0.5));
+      if (Math.round(hb) !== Math.round(this.hero.hp)) changed = true;
       if (changed) this.renderParty();
     } else this.fight(dt, time);
     this.tickFx(dt);
@@ -373,22 +492,46 @@ export class Battle {
     this.hint.style.display = '';
     const foes = this.units.filter(u => u.side === 1 && u.alive);
     const low = foes.find(u => u.hp / u.max <= 0.4);
-    this.hint.innerHTML = `<kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
+    this.hint.innerHTML = this.casting ? `締約施法中…（別走動、別被打中）`
+      : `<kbd>Z</kbd> 投石${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
+    this.tickCasting(dt); this.tickStones(dt);
 
     for (const u of this.units) {
       const g = u.c.root;
       if (!u.alive && u.side === 1 && !u.wild) continue; // contracted: it fights for you now
       if (!u.alive) {
         u.dead += dt; g.rotation.z = Math.min(1.4, u.dead * 5);
+        if (u.side === 1 && u.fled) {
+          // a cleared 霧蝕獸 runs off
+          g.rotation.z = 0; const gp = g.position, ox = gp.x - this.center.x, oz = gp.z - this.center.z, ol = Math.hypot(ox, oz) || 1;
+          turnTo(g, Math.atan2(ox, oz), dt * 8); gp.x += ox / ol * dt * 3.5; gp.z += oz / ol * dt * 3.5;
+          g.scale.setScalar(u.base * Math.max(0.01, 1 - Math.max(0, u.dead - 1.2) * 1.5)); u.c.update(dt, time, 1.4); continue;
+        }
         if (u.side === 1) g.scale.setScalar(u.base * Math.max(0.01, 1 - Math.max(0, u.dead - 0.8) * 2));
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
       u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt;
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
+      // winding up a skill: stand still and glow, then cast
+      if (u.charge > 0) {
+        u.charge -= dt; u.c.flash(0.5);
+        if (u.charge <= 0) { u.charge = 0; u.mana = 0; const t = u.target?.alive ? u.target : this.pick(u); if (t) this.cast(u, t); }
+        u.c.update(dt, time, 0); this.place(u); continue;
+      }
+      const sk = u.slow > 0 ? 0.7 : 1;
+      // foes go for the beasts, but hit you when you come within 2 m
+      if (u.side === 1 && u.stun <= 0 && this.hero.hp > 0 && g.position.distanceTo(p) < 2) {
+        turnTo(g, Math.atan2(p.x - g.position.x, p.z - g.position.z), dt * 8);
+        u.cd -= dt * sk;
+        if (u.cd <= 0) { u.cd = 1 / u.rate; u.lunge = 1; this.hurtHero(u.atk * (0.9 + Math.random() * 0.2) * (u.weak > 0 ? 0.8 : 1), g.position); }
+        u.speed += (0 - u.speed) * Math.min(1, dt * 8); u.lunge = Math.max(0, u.lunge - dt * 4); u.hit = Math.max(0, u.hit - dt * 5);
+        g.scale.setScalar(u.base * (1 + u.hit * 0.12)); u.c.update(dt, time, u.speed); this.place(u);
+        if (this.outcome) break;
+        continue;
+      }
       if (!u.target?.alive) u.target = this.pick(u);
       const t = u.stun > 0 ? undefined : u.target;
-      const sk = u.slow > 0 ? 0.7 : 1;
       let speed = 0;
       if (t) {
         const tp = t.c.root.position, gp = g.position, dx = tp.x - gp.x, dz = tp.z - gp.z, d = Math.hypot(dx, dz);
@@ -434,7 +577,11 @@ export class Battle {
     u.bar.style.display = v.z < 1 && u.alive ? '' : 'none';
     u.bar.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
     (u.bar.querySelector('.hp i') as HTMLElement).style.width = `${Math.max(0, u.hp / u.max) * 100}%`;
+    // white trailing health: waits 0.5 s after a hit, then catches up
+    u.lagT -= 1 / 60; if (u.lagT <= 0) u.lag = Math.max(u.hp, u.lag - u.max * 0.02); if (u.lag < u.hp) u.lag = u.hp;
+    (u.bar.querySelector('.hp s') as HTMLElement).style.width = `${Math.max(0, u.lag / u.max) * 100}%`;
     (u.bar.querySelector('.mp i') as HTMLElement).style.width = `${Math.min(100, u.mana)}%`;
+    u.bar.classList.toggle('full', u.mana >= 100 || u.charge > 0);
   }
   cam?: THREE.Camera;
   /** Where the camera should look during a fight (the middle of the ring). */
@@ -451,8 +598,13 @@ export class Battle {
   }
 
   private attack(u: Unit, t: Unit) {
-    const skill = u.mana >= 100;
-    if (skill) { u.mana = 0; this.cast(u, t); return; }
+    if (u.mana >= 100) {
+      // wind-up: foes 0.6 s with a "!" (a stone cancels it), allies 0.3 s with the skill name
+      u.charge = u.side ? 0.6 : 0.3; u.target = t;
+      this.float(u, u.side ? `！${u.skill}` : u.skill, u.side ? '#ff6a5a' : ELEMENT_INFO[u.el].color, true);
+      this.ring(u.c.root.position, ELEMENT_INFO[u.el].color, 1.1); sfx('charge');
+      return;
+    }
     u.mana += 25;
     const dmg = u.atk * (u.weak > 0 ? 0.8 : 1) * (0.9 + Math.random() * 0.2);
     if (u.range > 2) {
@@ -465,7 +617,7 @@ export class Battle {
   private cast(u: Unit, t: Unit) {
     const col = ELEMENT_INFO[u.el].color, allies = this.units.filter(o => o.side === u.side && o.alive);
     const foes = this.units.filter(o => o.side !== u.side && o.alive), at = (o: Unit) => o.c.root.position;
-    this.float(u, u.skill, col, true);
+    sfx('skill');
     const kind = u.boss ? 'boss' : KIND[u.c.species.id] ?? 'burst';
     if (kind === 'burst' || kind === 'boss') {
       this.ring(at(t), col, 2.2);
@@ -523,9 +675,9 @@ export class Battle {
   private damage(u: Unit, t: Unit, raw: number, skill = false) {
     const crit = Math.random() < 0.12;
     const m = mult(u.el, t.el);
-    let dmg = Math.max(1, Math.round(raw * (crit ? 1.6 : 1) * m - t.def * (t.guard > 0 ? 0.9 : 0.6)));
+    let dmg = Math.max(1, Math.round(raw * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
-    t.hp -= dmg; t.hit = 1; t.mana = Math.min(100, t.mana + 8);
+    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.mana = Math.min(100, t.mana + 8); sfx(crit ? 'crit' : 'hit');
     t.c.flash(crit ? 1.4 : 1);
     // knockback, kept inside the ring
     const tp = t.c.root.position, up = u.c.root.position, dx = tp.x - up.x, dz = tp.z - up.z, d = Math.hypot(dx, dz) || 1;
@@ -538,8 +690,13 @@ export class Battle {
     this.sparks(t.c.root.position, crit ? '#ffffff' : ELEMENT_INFO[u.el].color, t.c.height * 0.6);
     if (crit) this.sparks(t.c.root.position, '#ffd23a', t.c.height * 0.6);
     this.float(t, `${crit ? '暴擊 ' : ''}${dmg}${m > 1 ? ' 效果絕佳' : m < 1 ? ' 效果不佳' : ''}`, crit ? '#ff9a3a' : m > 1 ? '#ffd23a' : m < 1 ? '#9aa4b0' : '#ffffff', crit);
-    if (t.hp <= 0) { t.hp = 0; t.alive = false; if (t.member) t.member.hp = 0; else t.c.unfog(); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25); }
+    if (t.hp <= 0) this.ko(t);
     return dmg;
+  }
+  private ko(t: Unit) {
+    t.hp = 0; t.alive = false; t.charge = 0; this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
+    if (t.member) t.member.hp = 0;
+    else if (t.c.fogged) { t.c.unfog(); t.fled = true; } // the fog blows away and the little beast runs
   }
   private heal(t: Unit, amt: number) {
     const a = Math.round(Math.min(t.max - t.hp, amt)); if (a <= 0) return;
@@ -548,6 +705,7 @@ export class Battle {
 
   private finish(outcome: 'win' | 'lose' | 'flee') {
     if (this.outcome) return;
+    this.stopCasting();
     this.outcome = outcome; this.endT = outcome === 'flee' ? 0.3 : 2.2;
     const members = this.units.filter(u => u.side === 0 && u.member);
     for (const u of members) u.member!.hp = Math.max(0, Math.round(u.hp));
@@ -562,12 +720,13 @@ export class Battle {
         lines.push(...grantXp(m, xp));
       }
       const xp = xpShown;
+      if (lines.length) setTimeout(() => sfx('levelup'), 500);
       const dropLines = this.onDrops?.(foes.map(f => f.c.species)) ?? [];
-      const berries = foes.length + Math.floor(Math.random() * 2), crystals = foes.filter(u => u.c.level >= 3 || Math.random() < 0.15).length;
-      this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
-      this.show('勝利', [`經驗最多 +${xp}`, `漿果 +${berries}`, crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
+      const berries = Math.random() < 0.5 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.3 : 0.15)).length;
+      if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
+      this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
     } else if (outcome === 'lose') {
-      this.show('全員倒下', '你被送回營地，契獸剩 30% 體力');
+      this.show(this.heroDown ? '你倒下了' : '全員倒下', this.heroDown ? '全隊撤退回營地，契獸剩 30% 體力' : '你被送回營地，契獸剩 30% 體力');
     } else this.toast('撤退了', '#c9bfae');
     this.save();
   }
@@ -577,14 +736,20 @@ export class Battle {
     for (const u of this.units) {
       u.bar.remove();
       if (u.side === 1 && u.wild) {
-        if (!u.alive) { this.wild.release(u.wild); u.c.dispose(); }
+        if (!u.alive && u.fled && Math.random() < 0.05) {
+          // 5% of cleared 霧蝕獸 stay behind: contract them directly
+          u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0; u.wild.battle = false; u.wild.raid = false; u.wild.shadow = false; u.wild.tame = true; u.wild.state = 'idle';
+          this.toast(`霧散了，${u.c.name} 沒有逃走，靜靜看著你（走近按 C 締約）`, '#ffe7a0');
+        } else if (!u.alive) { this.wild.release(u.wild); u.c.dispose(); }
         else { u.wild.battle = false; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0; }
       }
     }
     // level-ups rebuild the creature (Lv3 changes its whole look)
     this.rebuildLevels();
     for (const m of this.party) m.c.root.rotation.z = 0;
+    for (const s of this.stones) { s.m.removeFromParent(); (s.m.material as THREE.Material).dispose(); } this.stones = [];
     if (lose) {
+      if (this.hero.hp <= 0) this.hero.hp = 30; this.heroDown = false;
       this.player.p.set(CAMP.x - 3, 0, CAMP.z);
       for (const m of this.party) { m.hp = Math.round(memberStats(m).max * 0.3); m.c.root.position.set(CAMP.x - 3 + Math.random() * 2, 0, CAMP.z + 1.5); }
     } else for (const m of this.party) if (m.hp <= 0) m.hp = 1;
@@ -595,12 +760,14 @@ export class Battle {
   /** Morning at camp: everyone gets back a share of their health (fainted ones too). */
   healAll(frac: number) {
     for (const m of this.party) { const max = memberStats(m).max; m.hp = Math.min(max, Math.max(m.hp, 0) + max * frac); }
+    this.hero.hp = this.hero.max; this.hero.down = 0;
     this.renderParty(); this.save();
   }
 
   // ------------------------------------------------------------------ UI
   renderParty() {
-    this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + this.party.map(m => {
+    const h = this.hero;
+    this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + `<div class="pm hero ${h.hp <= 0 || h.down > 0 ? 'down' : ''}"><div>主角 <small>${Math.ceil(h.hp)} / ${h.max}</small></div><div class="hp"><i style="width:${(h.hp / h.max) * 100}%"></i></div></div>` + this.party.map(m => {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
       return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.c.name} <small>Lv${m.lv}</small></div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
@@ -615,8 +782,10 @@ export class Battle {
     const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
     t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 1600);
   }
-  private float(u: Unit, text: string, color: string, big = false) {
-    const v = u.c.root.position.clone(); v.y += u.c.height + 0.2; v.project(this.cam!);
+  private float(u: Unit, text: string, color: string, big = false) { this.floatAt(u.c.root.position, u.c.height, text, color, big); }
+  floatAt(at: THREE.Vector3, h: number, text: string, color: string, big = false) {
+    if (!this.cam) return;
+    const v = at.clone(); v.y += h + 0.2; v.project(this.cam);
     const t = Object.assign(document.createElement('div'), { className: `dmg${big ? ' big' : ''}`, textContent: text });
     t.style.color = color; t.style.left = `${(v.x * 0.5 + 0.5) * innerWidth + (Math.random() - 0.5) * 30}px`; t.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
     this.layer.appendChild(t); setTimeout(() => t.remove(), 900);

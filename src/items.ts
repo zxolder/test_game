@@ -23,6 +23,7 @@ const BASE: Record<string, ItemDef> = {
   fine_stone: { name: '紋石', icon: 'stone', desc: '派駐契獸在石材豐饒點找到的紋石。立柵欄時自動用掉 1 個，柵欄耐久 ×2。' },
   honeyberry: { name: '蜜漿果', icon: 'berry', desc: '派駐契獸在漿果豐饒點找到的上等漿果。締約時優先使用，成功率 +15%。' },
   purecrystal: { name: '純晶', icon: 'crystal', tint: '#e8f4ff', desc: '派駐契獸在晶石豐饒點找到的純淨晶石。打第 2 枚護符時需要 1 個。' },
+  fogshard: { name: '霧晶', icon: 'crystal', tint: '#b8a8e8', desc: '霧蝕獸被擊倒、霧散開時凝成的晶體。夜裡擊倒霧蝕獸有一半機會掉落。' },
   isleheart: { name: '島心碎片', icon: 'heart', desc: '首領守護的島心碎片。湊齊能修復島嶼的核心。' },
 };
 

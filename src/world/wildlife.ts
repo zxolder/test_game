@@ -9,7 +9,7 @@ import { BiomeId, CAMP, biomeAt, zoneAt } from './zones';
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
@@ -41,6 +41,7 @@ export class Wildlife {
   private seen = new Set<string>();
   /** Hour of the day (set by the camp clock): some species only come out at dawn or at night. */
   hour: () => number = () => 12;
+  day: () => number = () => 1;
   constructor(private scene: THREE.Scene, private terrain: Terrain) {}
 
   update(dt: number, time: number, player: THREE.Vector3) {
@@ -56,7 +57,9 @@ export class Wildlife {
         const x = cx * CHUNK + rng.range(1, CHUNK - 1), z = cz * CHUNK + rng.range(1, CHUNK - 1);
         if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6) continue;
         const sp = speciesFor(x, z, rng, this.hour());
-        const [lo, hi] = zoneAt(x, z).lv, level = Math.min(hi, lo + (rng.next() < 0.35 ? 1 : 0));
+        // day 1 near camp: no +1 (a gentler first day)
+        const zn = zoneAt(x, z), [lo, hi] = zn.lv, up = rng.next() < 0.35 && (zn.tier >= 1 || this.day() >= 2);
+        const level = Math.min(hi, lo + (up ? 1 : 0));
         const c = new Creature(sp, { level, seed: seedOf(cx, cz, i), shiny: rng.next() < 0.03 });
         c.root.position.set(x, 0, z); c.root.rotation.y = rng.range(0, 6.28);
         this.scene.add(c.root);
@@ -78,6 +81,14 @@ export class Wildlife {
     this.list.push(w); return w;
   }
 
+  /** Put an existing creature (a cleared 霧蝕獸 that stayed) into the wild as a calm, contractable beast. */
+  adopt(c: Creature): Wild {
+    const p = c.root.position;
+    if (!c.root.parent) this.scene.add(c.root);
+    const w: Wild = { c, chunk: this.terrain.keyOf(p.x, p.z), state: 'idle', t: 2, tx: p.x, tz: p.z, speed: 0, tame: true };
+    this.list.push(w); return w;
+  }
+
   /** Take a creature out of the wild (defeated or contracted); the caller owns its Creature now. */
   release(w: Wild) { this.list = this.list.filter(o => o !== w); }
 
@@ -90,10 +101,10 @@ export class Wildlife {
       if (d > 0.6) { turnTo(g, Math.atan2(mx, mz), dt * 5); const st = Math.min(d, dt * 1.3); p.x += mx / d * st; p.z += mz / d * st; speed = 1; }
       w.speed += (speed - w.speed) * Math.min(1, dt * 6); w.c.update(dt, time, w.speed); return;
     }
-    const shy = sp.gait === 'trot';
+    const shy = sp.gait === 'trot' && !w.tame;
     // creatures stay in their own eco-zone
     const homeOk = (x: number, z: number) => !w.home || biomeAt(x, z) === w.home;
-    if (dd < (shy ? 3.2 : 2.2) && w.state !== 'flee' && player.y < 0.5) {
+    if (!w.tame && dd < (shy ? 3.2 : 2.2) && w.state !== 'flee' && player.y < 0.5) {
       if (sp.gait === 'stomp') { w.state = 'watch'; w.t = 1.5; }
       else {
         const tx = p.x + (dx / dd) * 4, tz = p.z + (dz / dd) * 4;
