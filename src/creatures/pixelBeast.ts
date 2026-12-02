@@ -150,7 +150,140 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.9,.02,s*.43];return {p:[6.2*n[0],11*P.sq+P.jy+7.2*n[1],6.2*n[2]],n,w:2,blush:true}})},
     nose(P){return null},
     fx(P){return [{p:[0,26+P.jy,0],kind:'spore'}]}},
+  voltrhino:{keys:['base','belly','hard','dark'],
+    pose(f){const T=trot(f,1.8,1.2),hy=10.5+T.br*.3;
+      return {...T,hy,legs:[[6,4.5,1],[-6,4.5,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,7,s*z],[fx,fy,s*z]]}))}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdEll(x+1,y-(10.5+P.br*.2),z,10,7,7); best=d; m=0;
+      const hu=sdEll(x-4,y-12.5,z,6.5,7.5,6.8); if(hu<best){best=hu;m=0} d=smin(d,hu,3);
+      if(m===0&&y<7.5)m=1;
+      const hy=P.hy, h=sdEll(x-12,y-hy,z,5.6,5,5.2); if(h<best){best=h;m=0} d=smin(d,h,2.5);
+      const sn=sdEll(x-16,y-(hy-1.2),z,3,3,3.6); if(sn<best){best=sn;m=1} d=smin(d,sn,1.5);
+      const hn=sdRC(x,y,z,[16.5,hy+1.5,0],[18.5,hy+8,0],1.9,.3); if(hn<best){best=hn;m=2} d=smin(d,hn,.6);
+      const h2=sdRC(x,y,z,[13.5,hy+4,0],[14,hy+6.5,0],1.2,.3); if(h2<best){best=h2;m=2} d=smin(d,h2,.5);
+      for(const s of [-1,1]){const e=sdEll(x-10,y-(hy+4.5),z-s*3.8,1.4,2,1);if(e<best){best=e;m=0}d=smin(d,e,.8)}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],2.9,3.1);if(v<best){best=v;m=y<2.5?3:0}d=smin(d,v,1.2)}
+      for(const [cx,cy,hh] of [[4,18.5,5],[0,17.5,4.5],[-4,16.5,3.8],[-7.5,15,3]]){const v=sdRC(x,y,z,[cx,cy-1.5,0],[cx-1,cy+hh,0],1.6,.25);if(v<best){best=v;m=4}d=Math.min(d,v)}
+      const tl=sdRC(x,y,z,[-10,10,0],[-12.5,7,0],1,.6); if(tl<best){best=tl;m=0} d=smin(d,tl,.8);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.5,.3,s*.81];return {p:[12+5.6*n[0],P.hy+5*n[1],5.2*n[2]],n,w:2}})},
+    nose(P){return null}},
+
+  dawnwing:{keys:['base','belly','hard','accent'],
+    pose(f){return fly(f)},
+    map(x,y,z,P){
+      let best,m; const b=P.b;
+      let d=sdEll(x,y-(13+b),z,5.4,6.4,5.4); best=d; m=x>2.5&&y<15+b?1:0;
+      const hd=sdEll(x-.5,y-(21+b),z,5.6,5.2,5.6); if(hd<best){best=hd;m=0} d=smin(d,hd,2.2);
+      for(const [a,l] of [[-.3,5.5],[0,6.5],[.35,5]]){const v=sdRC(x,y,z,[-1,25+b,0],[-3.5,25+b+l,a*6],1.1,.3);if(v<best){best=v;m=2}d=smin(d,v,.6)}
+      const bk=sdRC(x,y,z,[5.5,20.5+b,0],[7.6,19.6+b,0],1,.3); if(bk<best){best=bk;m=3} d=smin(d,bk,.4);
+      for(const s of [-1,1]){
+        const sh=[-1,17+b,s*4.8], tip=[-4.5,17+b+P.flap*6,s*13];
+        const w=sdRC(x,y,z,sh,tip,2.8,1.4), w2=sdRC(x,y,z,[sh[0]-1.5,sh[1]-1.5,sh[2]],[tip[0]-2.5,tip[1]-3.5,tip[2]*.85],2.2,1);
+        const wd=Math.min(w,w2); if(wd<best){best=wd;m=Math.abs(z)>10.5?3:0} d=smin(d,wd,1.2);
+        const lg=sdRC(x,y,z,[.5,8+b,s*2],[1,4.6+b,s*2.2],.8,.6); if(lg<best){best=lg;m=2} d=smin(d,lg,.5);
+      }
+      const tl=sdRC(x,y,z,[-4,10+b,0],[-8.5,7+b,0],1.6,.6); if(tl<best){best=tl;m=3} d=smin(d,tl,.8);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.85,.05,s*.52];return {p:[.5+5.6*n[0],21+P.b+5.2*n[1],5.6*n[2]],n,w:2,blush:true}})},
+    nose(P){return null}},
+
+  windweasel:{keys:['base','belly','dark','accent'],
+    pose(f){const T=trot(f,2.4,1.2),hy=8.5+T.br*.3;
+      return {...T,hy,legs:[[6,2.6,1],[-6,2.6,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,4.5,s*z],[fx,fy,s*z]]})),
+        tail:[[-10,7,0],[-15,9.5,T.sw*.5],[-17.5,14,T.sw*.8],[-15.5,18,T.sw*.6],[-12.5,16.5,T.sw*.2]]}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdEll(x,y-(6.5+P.br*.15),z,10.5,3.9,3.9); best=d; m=y<5.2?1:0;
+      const hy=P.hy, h=sdEll(x-11,y-hy,z,4.4,3.9,4.1); if(h<best){best=h;m=0} d=smin(d,h,2.4);
+      const sn=sdEll(x-14.6,y-(hy-1),z,2.2,1.7,2); if(sn<best){best=sn;m=1} d=smin(d,sn,1.2);
+      for(const s of [-1,1]){const e=sdEll(x-10,y-(hy+3.5),z-s*2.8,1.3,1.8,1.6);if(e<best){best=e;m=0}d=smin(d,e,.8)}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],1.4,1.2);if(v<best){best=v;m=0}d=smin(d,v,1)}
+      const tp=P.tail; for(let i=0;i<4;i++){const v=sdRC(x,y,z,tp[i],tp[i+1],2.2-i*.35,1.9-i*.35);if(v<best){best=v;m=i>=2?3:0}d=smin(d,v,1.2)}
+      const bell=sdEll(x-8.8,y-(hy-4),z,1.3,1.4,1.3); if(bell<best){best=bell;m=4} d=Math.min(d,bell);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.62,.25,s*.74];return {p:[11+4.4*n[0],P.hy+3.9*n[1],4.1*n[2]],n,w:2,blush:true}})},
+    nose(P){return [16.8,P.hy-.6,0]}},
+
+  shardcrab:{keys:['base','belly','hard','dark'],
+    pose(f){const T=trot(f,1.4,1.2);return {...T,
+      legs:[2.5,-.5,-3.5].flatMap((x,i)=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,i%2===0);return [[x,5.5,s*7.5],[fx-1,fy-.9,s*12]]}))}},
+    map(x,y,z,P){
+      let best,m; const lb=P.br*.3;
+      let d=sdEll(x,y-(6.5+lb),z,7.2,4.2,9.2); best=d; m=y<5.2?1:0;
+      for(const [cx,cy,cz,r] of [[0,10.5,-3.2,3],[-1,11,3,3.3],[2.5,11.5,0,2.6],[-3,10,0,2.4]]){let v=sdEll(x-cx,y-(cy+lb),z-cz,r*1.1,r*.9,r);v=v<1?v+(vnoise(x*.8+cx,y*.8,z*.8)-.5)*.9:v;if(v<best){best=v;m=2}d=smin(d,v,.6)}
+      for(const s of [-1,1]){
+        const ar=sdRC(x,y,z,[4,6.5+lb,s*7],[8.5,7.5+lb,s*9],1.6,1.4); if(ar<best){best=ar;m=0} d=smin(d,ar,1);
+        const cl=sdEll(x-11.5,y-(8.5+lb),z-s*9.5,3.6,2.8,2.4); if(cl<best){best=cl;m=0} d=smin(d,cl,1);
+        const ct=sdEll(x-14.5,y-(9.6+lb),z-s*9.5,1.8,1.2,1.4); if(ct<best){best=ct;m=3} d=smin(d,ct,.6);
+        const st=sdRC(x,y,z,[5,8.5+lb,s*2.4],[6,12+lb,s*2.8],.7,.6); if(st<best){best=st;m=0} d=smin(d,st,.4);
+        const eb=sdEll(x-6.2,y-(12.8+lb),z-s*2.9,1.6,1.6,1.6); if(eb<best){best=eb;m=1} d=smin(d,eb,.4);
+      }
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],1.1,.7);if(v<best){best=v;m=0}d=smin(d,v,.8)}
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.75,.3,s*.6],lb=P.br*.3;return {p:[6.2+1.6*n[0],12.8+lb+1.6*n[1],s*2.9+1.6*n[2]],n,w:1}})},
+    nose(P){return null}},
+
+  glowmoth:{keys:['base','soft','hard','hard'],
+    pose(f){return fly(f)},
+    map(x,y,z,P){
+      let best,m; const b=P.b;
+      let d=noiseBump(sdEll(x,y-(13+b),z,5.2,5.4,4.6),x,y,z,1.1,.9); best=d; m=0;
+      const hd=noiseBump(sdEll(x-4.8,y-(16.5+b),z,3.9,3.7,3.9),x,y,z,1.1,.8,4); if(hd<best){best=hd;m=0} d=smin(d,hd,1.6);
+      for(const s of [-1,1]){
+        const an=sdRC(x,y,z,[6,19.5+b,s*1.4],[7.5,25+b,s*4.2],.9,.6); if(an<best){best=an;m=2} d=smin(d,an,.5);
+        const af=sdEll(x-7.2,y-(23.5+b),z-s*3.6,1.4,2.6,.9); if(af<best){best=af;m=2} d=smin(d,af,.5);
+        const az=Math.abs(z), wy=y-(16+b)-(az-4)*P.flap*.55;
+        const w=sdEll(x+1.5,wy,az-9,6.2,5.4,1); if(w<best){best=w;const rr=Math.hypot((x+1.5)/6.2,wy/5.4,(az-9)/3.5);m=rr>.9?4:rr>.55&&vnoise(x*.9,wy*.9,az)>.62?2:1} d=smin(d,w,1);
+        const w2=sdEll(x+3.5,wy+5,az-7.5,3.6,3,.9); if(w2<best){best=w2;m=3} d=smin(d,w2,.8);
+      }
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.8,.15,s*.58];return {p:[4.8+3.9*n[0],16.5+P.b+3.7*n[1],3.9*n[2]],n,w:2}})},
+    nose(P){return null},
+    fx(P){return [{p:[-2,10+P.b,0],kind:'dust'}]}},
+
+  mossdeer:{keys:['base','belly','hard','dark'],
+    pose(f){const T=trot(f,2.8,1.8),hy=24+T.br*.35;
+      return {...T,hy,legs:[[5.8,2.8,1.5,1],[-6,3,1.7,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,12,s*z],[fx,fy,s*z],r+.4,r]}))}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdEll(x,y-(14+P.br*.2),z,9,5.4,5); best=d; m=y<12?1:0;
+      const nk=sdRC(x,y,z,[6,15,0],[9,P.hy-2,0],3.1,2.4); if(nk<best){best=nk;m=x>7.5&&y<P.hy-4?1:0} d=smin(d,nk,2);
+      const hy=P.hy, h=sdEll(x-10,y-hy,z,4.6,4,4.2); if(h<best){best=h;m=0} d=smin(d,h,1.6);
+      const sn=sdEll(x-13.6,y-(hy-1.4),z,2.5,2,2.2); if(sn<best){best=sn;m=1} d=smin(d,sn,1.2);
+      for(const s of [-1,1]){
+        const e=sdEll(x-8.5,y-(hy+2.5),z-s*4.4,1.2,1,2.4); if(e<best){best=e;m=0} d=smin(d,e,.6);
+        for(const [a,b2,r1,r2] of [[[9.5,hy+3.5,s*1.8],[8.2,hy+9,s*3.8],1,.7],[[8.6,hy+7,s*3.2],[11.2,hy+10,s*4.4],.7,.5],[[8.2,hy+9,s*3.8],[6,hy+11.5,s*5.8],.7,.5]]){
+          const v=sdRC(x,y,z,a,b2,r1,r2); if(v<best){best=v;m=2} d=Math.min(d,v);}
+        for(const q of [[11.2,hy+10.2,s*4.4],[6,hy+11.7,s*5.8]]){const v=sdEll(x-q[0],y-q[1],z-q[2],1.1,1.1,1.1);if(v<best){best=v;m=10}d=Math.min(d,v)}
+      }
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=y<2.2?3:0}d=smin(d,v,1.2)}
+      const tl=sdEll(x+9.5,y-16,z,1.6,2,1.4); if(tl<best){best=tl;m=1} d=smin(d,tl,.8);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.5,.2,s*.84];return {p:[10+4.6*n[0],P.hy+4*n[1],4.2*n[2]],n,w:2}})},
+    nose(P){return [16,P.hy-1,0]}},
+
+  stonehound:{keys:['base','belly','hard','dark'],eye:{5:[128,232,255],6:[240,255,255],7:[60,150,210]},eyeGlow:true,
+    pose(f){const T=trot(f,1.8,1.3),hy=15+T.br*.3;
+      return {...T,hy,legs:[[5.5,3.2,1],[-5.5,3.2,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [fx,fy-1.7,s*z]}))}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdRB(x,y-(10.5+P.br*.2),z,8,4.4,4.6,1.4); best=d; m=0;
+      const hy=P.hy, h=sdRB(x-10,y-hy,z,4.4,4,4.2,1.1); if(h<best){best=h;m=0} d=smin(d,h,1);
+      const sn=sdRB(x-14.2,y-(hy-1.6),z,2.2,1.9,2.6,.6); if(sn<best){best=sn;m=1} d=smin(d,sn,.6);
+      for(const s of [-1,1]){const e=sdRB(x-8.4,y-(hy+4.8),z-s*2.9,1,1.6,1.2,.3);if(e<best){best=e;m=0}d=smin(d,e,.5)}
+      for(const l of P.legs){const v=sdRB(x-l[0],y-(4+l[1]),z-l[2],1.8,4,1.8,.5);if(v<best){best=v;m=y<1.6+l[1]?3:0}d=smin(d,v,.8)}
+      const tl=sdRB(x+9.5,y-14,z,1.2,2,1.2,.4); if(tl<best){best=tl;m=0} d=smin(d,tl,.6);
+      if(m===0&&best<.3){const side=Math.abs(z)>4.2&&y>7&&y<14.5,band=((Math.floor((x+30)/3)+Math.floor(y/2.5))%4===0)&&Math.abs(((x+30)%3)-1.5)<.55;
+        if(side&&band)m=4; if(x>13.7&&y>hy+1&&y<hy+2.6&&Math.abs(z)<.8)m=4;}
+      if(m===0&&vnoise(x*.7,y*.7,z*.7)>.7)m=2;
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>({p:[14.4,P.hy+.8,s*2],n:[.86,.1,s*.5],w:2}))},
+    nose(P){return [16.4,P.hy-1,0]}},
 };
+function fly(f){const walk=f>=4,i=f%4;return {walk,flap:[1,.25,-.7,.25][i],b:(walk?[0,.6,1,.6]:[0,.4,.8,.4])[i]}}
+function sdRB(px,py,pz,bx,by,bz,r){const qx=Math.abs(px)-bx+r,qy=Math.abs(py)-by+r,qz=Math.abs(pz)-bz+r;return Math.hypot(Math.max(qx,0),Math.max(qy,0),Math.max(qz,0))+Math.min(Math.max(qx,qy,qz),0)-r}
 const SPOTS=[];{for(let i=0;i<9;i++){const a=i*2.39996,r=Math.sqrt((i+.5)/9)*.92;const dx=Math.cos(a)*r,dz=Math.sin(a)*r;const dy=Math.sqrt(Math.max(0,1-dx*dx-dz*dz));SPOTS.push([dx*10.5,18.5+dy*6.6,dz*10.5])}}
 
 function cam(yaw){const p=.42,cp=Math.cos(p),sp=Math.sin(p),sa=Math.sin(yaw),ca=Math.cos(yaw);
@@ -216,6 +349,7 @@ function paint(g,spec,pal){const R={};spec.keys.forEach((k,i)=>R[i]=ramp(pal[k])
 const FIRE=['#fff6c8','#ffe27a','#ffb03a','#ff7a2a','#d8442a'];
 const BLUE=['#f0ffff','#b8f0ff','#6cd4ff','#3a8ae8','#2a4ab8'];
 const VIOLET=['#fff0ff','#e8c0ff','#c48cff','#9a5ae8','#5a2a9a'];
+const DUST=['#ffffff','#fff6c0','#ffe07a','#e8b840','#a07820'];
 const SPORE=['#fff8ff','#e8d8ff','#c4a0ff','#a07ae0','#7a5ab8'];
 function flame(ctx,gctx,x,y,t,n,h,w,cols,seed){
   for(let i=0;i<n;i++){const ph=(t*1.3+i/n+h3(i,seed,1)*.5)%1;const sway=Math.sin(i*12.9+t*5+seed)*(1-ph)*w*.5;
@@ -237,6 +371,7 @@ function drawFx(ctx,gctx,F,t,seed){
   if(F.kind==='fire')flame(ctx,gctx,F.x,F.y,t,16,9,5,FIRE,seed);
   else if(F.kind==='violet')flame(ctx,gctx,F.x,F.y,t,10,6,3.5,VIOLET,seed);
   else if(F.kind==='spore')sparkle(ctx,gctx,F.x,F.y,t,7,12,16,SPORE,seed);
+  else if(F.kind==='dust')sparkle(ctx,gctx,F.x,F.y+8,t,8,-10,14,DUST,seed);
   else if(F.kind==='bubble')bubble(ctx,gctx,F.x,F.y,t,seed,BLUE);
 }
 
