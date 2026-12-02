@@ -401,8 +401,43 @@ function drawFx(ctx,gctx,F,t,seed){
 }
 
 const DIRS = 8, FR = 8;
-type Atlas = { map: THREE.Texture; emi: THREE.Texture; h: number };
+type Atlas = { map: THREE.Texture; emi: THREE.Texture; base: HTMLCanvasElement; glow: HTMLCanvasElement; subs: THREE.Texture[]; done: boolean };
 const cache: Record<string, Atlas> = {};
+
+/* Rendering a sheet (8 directions x 8 frames of ray-marched sprites) is heavy, so it no longer blocks loading:
+   each sheet is drawn a frame at a time in the background, and once finished it is stored in IndexedDB so the
+   next visit loads it in a few milliseconds. The cache key includes a hash of this file, so any art change
+   invalidates it automatically. */
+declare const __PB_HASH__: string;
+const VER = typeof __PB_HASH__ === 'string' ? __PB_HASH__ : 'dev';
+// one queue per sheet, served round-robin so every beast on screen fills in at the same pace
+const queues: (() => void)[][] = []; let pumping = false; const dirty = new Set<Atlas>();
+function pump() {
+  const t = performance.now();
+  while (queues.length && performance.now() - t < 12) {
+    const q = queues.shift()!; q.shift()!();
+    if (q.length) queues.push(q);
+  }
+  for (const a of dirty) touch(a); dirty.clear();
+  if (queues.length) setTimeout(pump, 0); else pumping = false;
+}
+function enqueue(list: (() => void)[]) { queues.push(list); if (!pumping) { pumping = true; setTimeout(pump, 0); } }
+let dbP: Promise<IDBDatabase | null> | null = null;
+function db() {
+  return dbP ??= new Promise(res => {
+    try { const r = indexedDB.open('bf-sprites', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); }
+  });
+}
+async function idbGet(k: string): Promise<{ base: Blob; glow: Blob } | undefined> {
+  const d = await db(); if (!d) return undefined;
+  return new Promise(res => { try { const q = d.transaction('s').objectStore('s').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); } catch { res(undefined); } });
+}
+async function idbPut(k: string, v: { base: Blob; glow: Blob }) {
+  const d = await db(); if (!d) return;
+  try { d.transaction('s', 'readwrite').objectStore('s').put(v, k); } catch { /* full or blocked: just render next time */ }
+}
+const blobOf = (c: HTMLCanvasElement) => new Promise<Blob | null>(res => c.toBlob(res));
+function touch(a: Atlas) { a.map.needsUpdate = a.emi.needsUpdate = true; for (const t of a.subs) t.needsUpdate = true; }
 
 /* ===== evolved forms: each species keeps its body and gains the features its codex blurb promises.
    add(): extra shapes [d, material, blend]; glow: a material that turns into glowing material 4; zs grows 15%. ===== */
@@ -486,24 +521,43 @@ function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atla
   const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
   const bx = base.getContext('2d'), gx = glow.getContext('2d');
   gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, glow.height);
-  let top = S, lift = 0, G = [];
-  for (let d = 0; d < DIRS; d++) for (let f = 0; f < FR; f++) {
-    if (f === 0) G = Array.from({ length: FR }, (_, ff) => renderBeast(spec, d * Math.PI / 4, ff));
-    const g = G[f], { c: sp, gc } = paint(g, spec, pal, fog);
-    if (f === 0) for (let i = 0; i < S * S; i++) if (g.mat[i] >= 0) { top = Math.min(top, Math.floor(i / S) - lift); break; }
+  const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
+  const a: Atlas = cache[key] = { map: tex(base), emi: tex(glow), base, glow, subs: [], done: false };
+  const cell = (d: number, f: number) => () => {
+    if (a.done) return;
+    const g = renderBeast(spec, d * Math.PI / 4, f), { c: sp, gc } = paint(g, spec, pal, fog);
     const fl = mk(S, S), fc = fl.getContext('2d'), gl = mk(S, S), glc = gl.getContext('2d');
     g.fx.forEach((F, i) => drawFx(fc, glc, F, (f % 4) * 0.25, d + i * 7));
     if (fog) fogWisps(fc, g, fog, f, d);
-    const x0 = f * S, y0 = d * S - lift, behind = g.fx.some(F => F.behind);
+    const x0 = f * S, y0 = d * S, behind = g.fx.some(F => F.behind);
     if (behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
     else { bx.drawImage(sp, x0, y0); bx.drawImage(fl, x0, y0); }
     gx.drawImage(gc, x0, y0); gx.drawImage(fl, x0, y0);
-    if (lift > 0) { for (const c of [bx, gx]) { c.clearRect(x0, d * S + S - lift, S, lift); } gx.fillStyle = '#000'; gx.fillRect(x0, d * S + S - lift, S, lift); }
-  }
-  const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
-  return cache[key] = { map: tex(base), emi: tex(glow), h: OY - top, base, glow };
+    dirty.add(a);
+  };
+  // idle frames for every direction first, then the walk cycle
+  const list: (() => void)[] = [];
+  for (let f = 0; f < FR; f++) for (let d = 0; d < DIRS; d++) list.push(cell(d, f));
+  list.push(() => { if (a.done) return; touch(a); a.done = true; a.subs = []; Promise.all([blobOf(base), blobOf(glow)]).then(([b, g]) => { if (b && g) idbPut(VER + ':' + key, { base: b, glow: g }); }); });
+  const dbKey = VER + ':' + key;
+  idbGet(dbKey).then(async hit => {
+    if (hit && !a.done) {
+      try {
+        const [ib, ig] = await Promise.all([createImageBitmap(hit.base), createImageBitmap(hit.glow)]);
+        a.done = true;
+        bx.clearRect(0, 0, base.width, base.height); bx.drawImage(ib, 0, 0);
+        gx.fillRect(0, 0, glow.width, glow.height); gx.drawImage(ig, 0, 0);
+        touch(a); a.subs = [];
+        return;
+      } catch { /* fall back to rendering */ }
+    }
+    enqueue(list);
+  });
+  return a;
 }
 export function beastSheet(id: string, pal: any, fog = 0, evo = false) { return atlas(id, false, pal, fog, evo); }
+/** Track a cloned texture so it refreshes while its sheet is still being drawn. */
+function follow(a: Atlas, ...t: THREE.Texture[]) { if (!a.done) a.subs.push(...t); }
 /** fog motes drifting up off the silhouette edge */
 function fogWisps(ctx, g, hue, f, d) {
   const edge = [];
@@ -529,7 +583,7 @@ export class PixelBeast {
   private mat: THREE.MeshLambertMaterial; private src: any;
   constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any, fog = 0, evo = false) {
     const a = atlas(id, shiny, pal, fog, evo); this.src = { id, shiny, pal, evo };
-    this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
+    this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true; follow(a, this.map, this.emi);
     const px = 0.021 * (evo ? 1.15 : 1);
     const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
     const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
@@ -559,7 +613,7 @@ export class PixelBeast {
   /** 霧散開: swap the fog-eroded sheet back to the creature's own colours (call when it is knocked out). */
   unfog() {
     const a = atlas(this.src.id, this.src.shiny, this.src.pal, 0, this.src.evo);
-    this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
+    this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true; follow(a, this.map, this.emi);
     this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
   }
   update(time: number, moving: boolean) {
