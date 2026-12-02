@@ -50,7 +50,7 @@ function varyPalette(p: Palette, rng: Rng): Palette {
 interface Emitter { obj: THREE.Object3D; local: THREE.Vector3 }
 
 /** stage: the codex's look preview (1 young … 3 evolved, 4 evolved with aura). In play the look follows the level. */
-export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean; stage?: number }
+export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean; stage?: number; /** 霧蝕獸: fog hue (FOG_HUE[chapter]); 0 = normal */ fog?: number }
 
 const WHITE = new THREE.Color(1, 1, 1);
 export class Creature {
@@ -81,13 +81,16 @@ export class Creature {
   private rng: Rng;
   private pixelHeight = 0;
   private pix?: PixelBeast;
+  private fog = 0;
+  /** 霧蝕獸 knocked out: the fog clears and the beast's own colours show. */
+  unfog() { this.fog = 0; this.pix?.unfog(); }
 
   /** Fixed per beast; also sets its individual aptitude. */
   seed = 1;
   constructor(sp: Species, o: CreatureOptions = {}) {
     this.species = sp;
     this.level = Math.max(1, Math.min(30, o.level ?? 1));
-    this.shiny = !!o.shiny;
+    this.shiny = !!o.shiny; this.fog = o.fog ?? 0;
     // in play there is no automatic evolution: the young form grows a little every level up to Lv8
     // and its markings start to glow from Lv6. Evolved looks are only previewed in the codex for now.
     const lv = o.stage ? LEVELS[Math.min(4, o.stage) - 1]
@@ -497,7 +500,7 @@ export class Creature {
     for (const m of this.flashMats) { m.emissive.copy(m.userData.e0).lerp(WHITE, k); m.emissiveIntensity = m.userData.i0 + k * 1.6; }
   }
   update(dt: number, time: number, speed: number) {
-    if (this.pixelHeight && !this.pix) { this.pix = new PixelBeast(this.root, this.pixelHeight, this.shiny, this.species.id, this.shiny ? this.species.shiny : this.species.palette); this.root.children.forEach(o => { if (o !== this.pix!.mesh) o.visible = false; }); }
+    if (this.pixelHeight && !this.pix) { this.pix = new PixelBeast(this.root, this.pixelHeight, this.shiny, this.species.id, this.shiny ? this.species.shiny : this.species.palette, this.fog); this.root.children.forEach(o => { if (o !== this.pix!.mesh) o.visible = false; }); }
     if (this.pix) this.pix.update(time, speed > 0.05);
     if (this.flashK > 0 || this.flashMats) { if (this.flashK > 0 || this.flashMats!.some(m => m.emissiveIntensity !== m.userData.i0)) this.applyFlash(dt); }
     if (Creature.ground) this.root.position.y = Creature.ground(this.root.position.x, this.root.position.z) + this.lift;

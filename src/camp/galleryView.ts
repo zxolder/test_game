@@ -29,17 +29,17 @@ export function startGallery(stage: Stage, hud: HTMLElement) {
     tags.forEach(t => t.el.remove()); tags = [];
     const items: { bi: number; lv: number; si: number }[] = [];
     if (state.mode === 'single') items.push({ bi: state.b, lv: state.lv, si: state.style });
-    if (state.mode === 'levels') for (let lv = 1; lv <= 3; lv++) items.push({ bi: state.b, lv, si: state.style });
+    if (state.mode === 'levels') for (let lv = 1; lv <= BUILDINGS[state.b].levels.length; lv++) items.push({ bi: state.b, lv, si: state.style });
     if (state.mode === 'styles') STYLES.forEach((_, si) => items.push({ bi: state.b, lv: state.lv, si }));
     if (state.mode === 'all') BUILDINGS.forEach((_, bi) => items.push({ bi, lv: state.lv, si: state.style }));
-    const cols = state.mode === 'all' ? 4 : items.length, gap = 5.2;
+    const cols = state.mode === 'all' ? 4 : Math.min(3, items.length), gap = state.mode === 'levels' && items.length > 3 ? 7.5 : 5.2;
     let maxH = 0;
     items.forEach((it, i) => {
       const vb = new VoxelBuilder(new Rng(3)), b = BUILDINGS[it.bi];
       const built = buildInto(vb, b, it.lv, STYLES[it.si], 7 + it.bi);
       const g = vb.build(scene);
       const r = Math.floor(i / cols), c = i % cols, rowN = Math.min(cols, items.length - r * cols);
-      g.position.set(CENTER.x + (c - (rowN - 1) / 2) * gap, 0, CENTER.z + (r - 0.5) * (state.mode === 'all' ? gap : 0));
+      g.position.set(CENTER.x + (c - (rowN - 1) / 2) * gap, 0, CENTER.z + (r - (Math.ceil(items.length / cols) - 1) / 2) * gap * 1.3);
       g.rotation.y = -0.35;
       groups.push(g); maxH = Math.max(maxH, built.height);
       for (const L of built.lights.slice(0, 3)) {
@@ -73,7 +73,7 @@ export function startGallery(stage: Stage, hud: HTMLElement) {
     const b = BUILDINGS[state.b];
     panel.append(
       row('建築', ...BUILDINGS.map((x, i) => btn(x.name, i === state.b, () => { state.b = i; if (state.mode === 'all') state.mode = 'single'; rebuild(); }))),
-      row('等級', ...[1, 2, 3].map(lv => btn(`Lv${lv} ${b.levels[lv - 1]}`, lv === state.lv, () => { state.lv = lv; rebuild(); }))),
+      row('等級', ...b.levels.map((_, i) => i + 1).map(lv => btn(`Lv${lv} ${b.levels[lv - 1]}`, lv === state.lv, () => { state.lv = lv; rebuild(); }))),
       row('風格', ...STYLES.map((s, i) => btn(s.name, i === state.style, () => { state.style = i; rebuild(); }))),
       row('比較', ...MODES.map(([m, n]) => btn(n, m === state.mode, () => { state.mode = m; rebuild(); }))),
     );

@@ -344,14 +344,21 @@ function renderBeast(spec,yaw,f){
   return {mat,tone:out,fx};
 }
 const FIX={5:[42,20,8],6:[255,252,240],7:[150,78,30],8:[242,150,140],9:[40,22,18]};
-function paint(g,spec,pal){const R={};spec.keys.forEach((k,i)=>R[i]=ramp(pal[k]));R[4]=ramp(pal.glow);R[10]=ramp(pal.accent);
-  const FX={...FIX,...(spec.eye||{})};
+function paint(g,spec,pal,fog=0){const R={};spec.keys.forEach((k,i)=>R[i]=ramp(pal[k]));R[4]=ramp(pal.glow);R[10]=ramp(pal.accent);
+  const FX={...FIX,...(spec.eye||{}),...(fog?FOG_EYE:{})};
+  /* 霧蝕獸: same body, recoloured into a cool fog ramp (25% of the original kept so the species still reads),
+     dithered see-through holes, crystal-light eyes, and a faint self-glow so it never vanishes in the dark */
+  const FR_=fog?ramp(rgbHex(hslRgb(fog,.5,.5))):null;
   const c=mk(S,S),x=c.getContext('2d'),im=x.createImageData(S,S),D=im.data;
   const gc=mk(S,S),gx=gc.getContext('2d'),gi=gx.createImageData(S,S),G=gi.data;
   for(let i=0;i<S*S;i++){const m=g.mat[i];if(m<0)continue;
-    const col=(m<5||m===10)?R[m][g.tone[i]]:FX[m];
+    let col=(m<5||m===10)?R[m][g.tone[i]]:FX[m];
+    const eye=m>=5&&m<=8;
+    if(fog&&!eye&&m!==9){const f=FR_[g.tone[i]];col=[f[0]*.68+col[0]*.32|0,f[1]*.68+col[1]*.32|0,f[2]*.68+col[2]*.32|0];
+      if(g.tone[i]>1&&bayer(i%S,(i/S)|0)>.3)continue;}
     D[i*4]=col[0];D[i*4+1]=col[1];D[i*4+2]=col[2];D[i*4+3]=255;
-    if(m===4||spec.eyeGlow&&(m===5||m===6||m===7)){G[i*4]=col[0];G[i*4+1]=col[1];G[i*4+2]=col[2];G[i*4+3]=255}}
+    if(m===4||(spec.eyeGlow||fog)&&(m===5||m===6||m===7)){G[i*4]=col[0];G[i*4+1]=col[1];G[i*4+2]=col[2];G[i*4+3]=255}
+    else if(fog){G[i*4]=col[0]*.18;G[i*4+1]=col[1]*.18;G[i*4+2]=col[2]*.24;G[i*4+3]=255}}
   x.putImageData(im,0,0);gx.putImageData(gi,0,0);return {c,gc}}
 
 /* ---------- particles ---------- */
@@ -388,8 +395,8 @@ const DIRS = 8, FR = 8;
 type Atlas = { map: THREE.Texture; emi: THREE.Texture; h: number };
 const cache: Record<string, Atlas> = {};
 export const PIXEL_IDS = Object.keys(SPECS);
-function atlas(id: string, shiny: boolean, pal: any): Atlas {
-  const key = id + (shiny ? ':s' : '');
+function atlas(id: string, shiny: boolean, pal: any, fog = 0): Atlas {
+  const key = id + (shiny ? ':s' : '') + (fog ? ':f' + fog : '');
   if (cache[key]) return cache[key];
   const spec = SPECS[id];
   const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
@@ -398,10 +405,11 @@ function atlas(id: string, shiny: boolean, pal: any): Atlas {
   let top = S, lift = 0, G = [];
   for (let d = 0; d < DIRS; d++) for (let f = 0; f < FR; f++) {
     if (f === 0) G = Array.from({ length: FR }, (_, ff) => renderBeast(spec, d * Math.PI / 4, ff));
-    const g = G[f], { c: sp, gc } = paint(g, spec, pal);
+    const g = G[f], { c: sp, gc } = paint(g, spec, pal, fog);
     if (f === 0) for (let i = 0; i < S * S; i++) if (g.mat[i] >= 0) { top = Math.min(top, Math.floor(i / S) - lift); break; }
     const fl = mk(S, S), fc = fl.getContext('2d'), gl = mk(S, S), glc = gl.getContext('2d');
     g.fx.forEach((F, i) => drawFx(fc, glc, F, (f % 4) * 0.25, d + i * 7));
+    if (fog) fogWisps(fc, g, fog, f, d);
     const x0 = f * S, y0 = d * S - lift, behind = g.fx.some(F => F.behind);
     if (behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
     else { bx.drawImage(sp, x0, y0); bx.drawImage(fl, x0, y0); }
@@ -411,15 +419,32 @@ function atlas(id: string, shiny: boolean, pal: any): Atlas {
   const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
   return cache[key] = { map: tex(base), emi: tex(glow), h: OY - top, base, glow };
 }
-export function beastSheet(id: string, pal: any) { return atlas(id, false, pal); }
+export function beastSheet(id: string, pal: any, fog = 0) { return atlas(id, false, pal, fog); }
+/** fog motes drifting up off the silhouette edge */
+function fogWisps(ctx, g, hue, f, d) {
+  const edge = [];
+  for (let i = 0; i < S * S; i++) { if (g.mat[i] < 0) continue; const x = i % S, y = (i / S) | 0; if (x < 1 || y < 1 || x > S - 2 || y > S - 2) continue; if (g.mat[i - 1] < 0 || g.mat[i + 1] < 0 || g.mat[i - S] < 0) edge.push(i); }
+  if (!edge.length) return;
+  const cols = [hslRgb(hue, .5, .9), hslRgb(hue, .45, .78), hslRgb(hue + 20, .4, .66)];
+  for (let n = 0; n < 14; n++) {
+    const e = edge[Math.floor(h3(n, d, 5) * edge.length)], ph = ((f % 4) / 4 + h3(n, d, 9)) % 1;
+    const x = (e % S) + Math.round(Math.sin(ph * 6 + n) * 1.5), y = ((e / S) | 0) - Math.round(ph * 7);
+    const c = cols[n % 3]; ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${ph < .7 ? 1 : .6})`; ctx.fillRect(x, y, 1, 1);
+  }
+}
+const FOG_EYE = { 5: [190, 245, 255], 6: [255, 255, 255], 7: [130, 170, 255] };
+const rgbHex = c => (c[0] << 16) | (c[1] << 8) | c[2];
+/** chapter fog colours: 1 blue-violet, 2 sea-blue, 3 violet, 4 magenta */
+export const FOG_HUE = [0, 250, 212, 280, 318];
 
 /** Billboard that replaces the voxel body. `localHeight` is the creature height in root-local units. */
 export class PixelBeast {
   readonly mesh: THREE.Mesh;
   private map: THREE.Texture; private emi: THREE.Texture;
   private dir = 0; private frame = 0; private bob = 0;
-  constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any) {
-    const a = atlas(id, shiny, pal);
+  private mat: THREE.MeshLambertMaterial; private src: any;
+  constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any, fog = 0) {
+    const a = atlas(id, shiny, pal, fog); this.src = { id, shiny, pal };
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
     const px = 0.021;
     const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
@@ -429,7 +454,7 @@ export class PixelBeast {
       // depth bias toward the camera so parts drawn below the ground line (nearer the camera) are not hidden by terrain
       sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n mvPosition.xyz *= max(0.2, 1.0 - 0.55 / length(mvPosition.xyz));\n gl_Position = projectionMatrix * mvPosition;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
-    this.mesh = new THREE.Mesh(geo, mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    this.mat = mat; this.mesh = new THREE.Mesh(geo, mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     const v = new THREE.Vector3();
     this.mesh.onBeforeRender = (_r, _s, cam) => {
       if (!(cam as THREE.PerspectiveCamera).isPerspectiveCamera) return;
@@ -446,6 +471,12 @@ export class PixelBeast {
       this.mesh.normalMatrix.getNormalMatrix(this.mesh.modelViewMatrix);
     };
     root.add(this.mesh);
+  }
+  /** 霧散開: swap the fog-eroded sheet back to the creature's own colours (call when it is knocked out). */
+  unfog() {
+    const a = atlas(this.src.id, this.src.shiny, this.src.pal);
+    this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
+    this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
   }
   update(time: number, moving: boolean) {
     this.frame = moving ? 4 + Math.floor(time * 10) % 4 : Math.floor(time * 4) % 4;

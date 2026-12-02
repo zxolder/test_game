@@ -232,11 +232,50 @@ const den: Maker = (k, lv) => {
   for (const dx of [0]) for (let a = 0; a <= Math.PI; a += 0.3) k.vb.add(dx + Math.cos(a) * 0.45, 0.6 + Math.sin(a) * 0.45, d + 0.05, 0.12, st.frame);
   const sign = (x: number) => { k.vb.add(x, h - 0.15, d + 0.15, 0.4, k.c(st.wood), { sz: 0.08, sy: 0.32 }); k.glow(x, h - 0.15, d + 0.2, 0.08, st.cloth, lv >= 3 ? 2 : 1.1); for (const [ox, oy] of [[-0.09, 0.08], [0, 0.11], [0.09, 0.08]]) k.glow(x + ox, h - 0.15 + oy, d + 0.2, 0.05, st.cloth, lv >= 3 ? 2 : 1.1); };
   sign(0);
-  // hay bales
-  for (const x of [-w - 0.45, w + 0.45]) k.vb.add(x, 0.22, 0.6, 0.45, 0xd8b85a, { sx: 0.5, sz: 0.7 });
+  // hay bales (the yard and the nests take their places from Lv4 / Lv5)
+  for (const x of [-w - 0.45, w + 0.45]) if (!(lv >= 4 && x > 0) && !(lv >= 5 && x < 0)) k.vb.add(x, 0.22, 0.6, 0.45, 0xd8b85a, { sx: 0.5, sz: 0.7 });
   if (lv >= 3) { k.fill(1, 1.5, h, h + 1.6, -0.6, -0.1, () => st.stone, false); lantern(k, -w - 0.1, 1.3, d + 0.2); }
-  k.decor(w + 0.3, h + 1);
-  return h + 1.2;
+  if (lv >= 3) {
+    // feeding trough with berries + a bond-heart plaque above the door (Lv3: bond display & feeding)
+    k.vb.add(-0.95, 0.2, d + 0.55, 0.25, k.c(st.wood), { sx: 0.9, sy: 0.3, sz: 0.4 });
+    for (let x = -1.3; x < -0.6; x += 0.12) k.vb.add(x, 0.38, d + 0.55, 0.1, k.rng.next() < 0.5 ? 0xd83a5a : 0x8a3ad8);
+    for (const [ox, oy] of [[-0.08, 0], [0.08, 0], [0, -0.08], [-0.12, 0.06], [0.12, 0.06]]) k.glow(ox, h + 0.25 + oy, d + 0.2, 0.07, 0xff7aa8, 1.8);
+  }
+  if (lv >= 4) {
+    // training yard on the right: low fence, a straw dummy on a post and a target disc
+    const x0 = w + 0.4, x1 = w + 2.3, z0 = -1, z1 = 1.3;
+    for (let x = x0; x <= x1 + 0.01; x += 0.47) for (const z of [z0, z1]) k.post(x, z, 0.55, st.frame, 0.12);
+    for (let z = z0; z <= z1 + 0.01; z += 0.46) k.post(x1, z, 0.55, st.frame, 0.12);
+    for (const z of [z0, z1]) k.vb.add((x0 + x1) / 2, 0.45, z, 0.08, k.c(st.wood), { sx: (x1 - x0) / 0.08 * 0.08 + 0.1 });
+    k.vb.add(x1, 0.45, (z0 + z1) / 2, 0.08, k.c(st.wood), { sz: z1 - z0 + 0.1 });
+    k.post(x0 + 0.7, 0, 1.3, k.c(st.wood), 0.14);
+    k.vb.add(x0 + 0.7, 1.05, 0, 0.1, k.c(st.wood), { sx: 0.8 });
+    k.vb.add(x0 + 0.7, 0.85, 0, 0.3, 0xd8b85a, { sy: 0.45, sz: 0.28 });
+    k.vb.add(x0 + 0.7, 1.25, 0, 0.24, 0xe0c46a);
+    for (let a = 0; a < 6.28; a += 0.35) for (const r of [0.32, 0.2, 0.08]) k.vb.add(x1 - 0.45 + Math.cos(a) * r, 0.75 + Math.sin(a) * r, z0 + 0.3, 0.09, r > 0.25 ? 0xf2e6c8 : r > 0.15 ? 0xd83a3a : 0xf2e6c8);
+    k.post(x1 - 0.45, z0 + 0.3, 0.45, st.frame, 0.1);
+  }
+  if (lv >= 5) {
+    // nest burrows on the left: mossy domes with round openings and glowing spores drifting up
+    for (const [cx, cz, r] of [[-w - 1, 0.6, 0.75], [-w - 1.15, -0.85, 0.6]] as const) {
+      k.fill(cx - r, cx + r, 0, r * 1.1, cz - r, cz + r, (x, y, z) => {
+        const q = Math.hypot((x - cx) / r, y / (r * 1.1), (z - cz) / r); if (q > 1) return null;
+        if (z > cz + r * 0.35 && Math.hypot(x - cx, y - r * 0.38) < r * 0.42) return null;
+        return y > r * 0.75 ? st.plant : q > 0.85 && y > r * 0.4 ? st.plant[0] : st.stone;
+      });
+      for (let i = 0; i < 4; i++) k.glow(cx + k.rng.range(-0.4, 0.4), r * 1.2 + 0.2 + i * 0.18, cz + k.rng.range(-0.3, 0.3), 0.07, i % 2 ? 0xc4a0ff : st.glow, 2);
+    }
+  }
+  if (lv >= 6) {
+    // resonance spire on the ridge: stone plinth, a floating island-heart shard and a ring of small crystals
+    const top = h + 1.0;
+    k.fill(-0.25, 0.25, top - 0.1, top + 0.4, -0.25, 0.25, () => st.stone, false);
+    for (let t = 0; t < 1.1; t += 0.1) k.glow(0, top + 0.75 + t, 0, 0.32 * (1 - Math.abs(t - 0.4) / 0.75), t > 0.7 ? 0xfff2fa : 0xff8ad8, 2.6);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; k.glow(Math.cos(a) * 0.7, top + 1.1 + Math.sin(a * 2) * 0.08, Math.sin(a) * 0.7, 0.12, 0xffd6f0, 2.2); }
+    k.lights.push({ x: 0, y: top + 1.2, z: 0, color: 0xff9ad8, power: 3 });
+  }
+  k.decor(w + (lv >= 4 ? 2.6 : 0.3), h + 1);
+  return h + (lv >= 6 ? 3.4 : 1.2);
 };
 
 const storage: Maker = (k, lv) => {
@@ -388,10 +427,10 @@ const wall: Maker = (k, lv) => {
   return 2.6;
 };
 
-export interface BuildingDef { id: string; name: string; desc: string; levels: [string, string, string]; make: Maker }
+export interface BuildingDef { id: string; name: string; desc: string; levels: string[]; make: Maker }
 export const BUILDINGS: BuildingDef[] = [
   { id: 'campfire', name: '營火', desc: '營地的核心。在這裡結束一天、存檔，旁邊的契獸會回復體力。', levels: ['石圈火堆', '圍坐營火', '炊事營火'], make: campfire },
-  { id: 'den', name: '契獸小屋', desc: '讓契獸住下來。等級越高，能帶著的隊伍和留守的契獸越多。', levels: ['草棚', '小木屋', '雙門獸舍'], make: den },
+  { id: 'den', name: '契獸小屋', desc: '讓契獸住下來。等級越高，能帶著的隊伍和留守的契獸越多。', levels: ['草棚', '小木屋', '雙門獸舍', '訓練場獸舍', '契獸窩', '共鳴獸舍'], make: den },
   { id: 'storage', name: '倉庫', desc: '存放木材、石材和漿果，擴充背包上限。', levels: ['堆貨篷', '開放貨棚', '穀倉'], make: storage },
   { id: 'forge', name: '鍛造爐', desc: '用晶石打造契約道具與裝備。三級會冒出晶石紫火。', levels: ['簡易爐', '鍛造棚', '晶石熔爐'], make: forge },
   { id: 'tower', name: '瞭望塔', desc: '擴大小地圖的視野，夜晚提早發現來襲的契獸。', levels: ['木架台', '瞭望塔', '烽火塔'], make: tower },
