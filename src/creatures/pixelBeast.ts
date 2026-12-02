@@ -394,11 +394,60 @@ function drawFx(ctx,gctx,F,t,seed){
 const DIRS = 8, FR = 8;
 type Atlas = { map: THREE.Texture; emi: THREE.Texture; h: number };
 const cache: Record<string, Atlas> = {};
+
+/* ===== evolved forms: each species keeps its body and gains the features its codex blurb promises.
+   add(): extra shapes [d, material, blend]; glow: a material that turns into glowing material 4; zs grows 15%. ===== */
+type EvoShape = [number, number, number];
+const EVO: Record<string, { add?: (x: number, y: number, z: number, P: any) => EvoShape[]; glow?: number; fx?: (P: any) => any[] }> = {
+  emberfox: { // three tails and a flame mane
+    add(x, y, z, P) { const o: EvoShape[] = [], tp = P.tail;
+      for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const a = tp[i], b = tp[i + 1], ka = i * 2.6, kb = (i + 1) * 2.6;
+        o.push([sdRC(x, y, z, [a[0] + ka * .3, a[1] - ka * .4, a[2] + s * ka], [b[0] + kb * .3, b[1] - kb * .4, b[2] + s * kb], P.tr[i] * .8, P.tr[i + 1] * .8), i === 2 && y > 17 ? 3 : 0, 1.6]); }
+      for (const [a, b] of [[[6.5, P.hy + 3, 0], [2, P.hy + 9, 0]], [[4.5, P.hy + 1, -2.6], [.5, P.hy + 6, -4.2]], [[4.5, P.hy + 1, 2.6], [.5, P.hy + 6, 4.2]], [[2, P.hy - 1, 0], [-2, P.hy + 4, 0]]] as any) o.push([sdRC(x, y, z, a, b, 2, .4), 3, 1]);
+      return o; },
+    fx(P) { const t = P.tail[3]; return [-1, 1].map(s => ({ p: [t[0] + 1.5, t[1] - 2, t[2] + s * 4.8], kind: 'fire' })); } },
+  shadecat: { // the tail splits in two
+    add(x, y, z, P) { const tp = P.tail, o: EvoShape[] = []; for (let i = 1; i < 3; i++) o.push([sdRC(x, y, z, [tp[i][0], tp[i][1], tp[i][2] + (i - 1) * 2.4], [tp[i + 1][0], tp[i + 1][1] - 1, tp[i + 1][2] + i * 2.4], 1.5 - i * .15, 1.35 - i * .15), 0, 1]); return o; },
+    fx(P) { const t = P.tail[3]; return [{ p: [t[0], t[1], t[2] + 4.8], kind: 'violet' }]; } },
+  mossshell: { // a little tree grows on the shell
+    add(x, y, z) { return [[sdRC(x, y, z, [0, 15.5, 0], [-.6, 22, 0], 1.4, 1), 2, .8], [noiseBump(sdEll(x + .6, y - 24.5, z, 5, 3.8, 5), x, y, z, .7, 1.2, 3), 3, .8], [sdEll(x - 2, y - 26.5, z - 1.5, 1, 1, 1), 10, .3], [sdEll(x + 3, y - 25, z + 2, 1, 1, 1), 10, .3]]; } },
+  bubblefrog: { // a glowing water crown on the back
+    add(x, y, z, P) { const b = 11.5 * P.sq + P.jy; return [[sdRC(x, y, z, [-1, b - 2, 0], [-1.5, b + 3.5, 0], 2.4, .6), 4, .6], [sdRC(x, y, z, [-2.5, b - 2.5, -3], [-3.5, b + 1.8, -4.2], 1.8, .5), 4, .6], [sdRC(x, y, z, [-2.5, b - 2.5, 3], [-3.5, b + 1.8, 4.2], 1.8, .5), 4, .6]]; } },
+  mushkin: { glow: 3, // glowing spots and little mushrooms on the shoulders
+    add(x, y, z, P) { const o: EvoShape[] = []; for (const s of [-1, 1]) { const c = [s * 2.5, 26.5 * P.sq + P.jy, s * 3.5];
+      o.push([sdRC(x, y, z, [c[0], c[1] - 2, c[2]], [c[0], c[1], c[2]], .7, .6), 1, .5], [Math.max(sdEll(x - c[0], y - (c[1] + .6), z - c[2], 2.2, 1.6, 2.2), c[1] - .1 - y), 3, .5]); } return o; } },
+  voltrhino: { // twin horns and more crystal spikes
+    add(x, y, z, P) { const o: EvoShape[] = [[sdRC(x, y, z, [14, P.hy + 3, 0], [15.4, P.hy + 9, 0], 1.6, .3), 2, .5]];
+      for (const s of [-1, 1]) for (const [cx, cy] of [[3, 16.5], [-2, 15.5], [-6, 14]]) o.push([sdRC(x, y, z, [cx, cy - 1.5, s * 2.8], [cx - 1, cy + 3, s * 4.6], 1.2, .2), 4, .1]);
+      return o; } },
+  dawnwing: { glow: 3, // three long glowing tail plumes
+    add(x, y, z, P) { const b = P.b; return [-1, 0, 1].map(s => [sdRC(x, y, z, [-5, 9.5 + b, s * .8], [-16, 4 + b + Math.abs(s) * 2, s * 5], 1.5, .8), 4, .6] as EvoShape); } },
+  windweasel: { // a second wind tail and sharper ears
+    add(x, y, z, P) { const tp = P.tail, o: EvoShape[] = []; for (let i = 1; i < 5; i++) o.push([sdRC(x, y, z, [tp[i][0] + .5, tp[i][1] - 1.5, tp[i][2] + 3], [tp[i + 1][0] + .5, tp[i + 1][1] - 1.5, tp[i + 1][2] + 3], 2.4 - i * .35, 2 - i * .35), i === 4 ? 4 : 3, 1]);
+      for (const s of [-1, 1]) o.push([sdRC(x, y, z, [8.3, P.hy + 6, s * 3.4], [7.6, P.hy + 9.5, s * 4], 1, .2), 0, .6]); return o; } },
+  shardcrab: { glow: 2, // the rocks turn into glowing crystal clusters
+    add(x, y, z, P) { const lb = P.br * .3; return ([[0, 13, -3.2], [-1, 14, 3], [2.5, 13.5, 0], [-3, 12.5, 0]] as number[][]).map(([cx, cy, cz], i) => [sdRC(x, y, z, [cx, cy + lb - 2, cz], [cx - .8 + i * .4, cy + lb + 3, cz * 1.2], 1.2, .2), 4, .2] as EvoShape); } },
+  glowmoth: { glow: 3, // the lower wings and the patterns glow
+    add(x, y, z, P) { const b = P.b, o: EvoShape[] = []; for (const s of [-1, 1]) o.push([sdRC(x, y, z, [-4, 11 + b, s * 5], [-9, 6 + b, s * 9], 1.4, .5), 4, .6]); return o; } },
+  mossdeer: { glow: 2, // the antlers give off a soft green light
+    add(x, y, z, P) { const hy = P.hy, o: EvoShape[] = []; for (const s of [-1, 1]) o.push([sdRC(x, y, z, [8.2, hy + 9, s * 3.8], [10, hy + 13.5, s * 6.5], .6, .4), 2, .3], [sdRC(x, y, z, [9.6, hy + 11.5, s * 5.4], [12.5, hy + 12.5, s * 5.6], .5, .35), 2, .3]); return o; } },
+  stonehound: { // a crystal ridge down the spine
+    add(x, y, z) { return ([5, 1.5, -2, -5.5] as number[]).map((cx, i) => [sdRC(x, y, z, [cx, 14, 0], [cx - 1.2, 18.5 - i * .6, 0], 1.4, .2), 4, .2] as EvoShape); } },
+};
+function evolve(spec: any, id: string) {
+  const E = EVO[id] || {};
+  return { ...spec, zs: (spec.zs || 1.3) * 1.15,
+    map(x, y, z, P) { let d = spec.map(x, y, z, P), m = MAT;
+      if (E.glow != null && m === E.glow) m = 4;
+      if (E.add) for (const [v, mm, k] of E.add(x, y, z, P)) { if (v < d) m = mm; d = k > 0 ? smin(d, v, k) : Math.min(d, v); }
+      MAT = m; return d; },
+    fx(P) { return [...(spec.fx ? spec.fx(P) : []), ...(E.fx ? E.fx(P) : [])]; } };
+}
 export const PIXEL_IDS = Object.keys(SPECS);
-function atlas(id: string, shiny: boolean, pal: any, fog = 0): Atlas {
-  const key = id + (shiny ? ':s' : '') + (fog ? ':f' + fog : '');
+function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atlas {
+  const key = id + (shiny ? ':s' : '') + (fog ? ':f' + fog : '') + (evo ? ':e' : '');
   if (cache[key]) return cache[key];
-  const spec = SPECS[id];
+  const spec = evo ? evolve(SPECS[id], id) : SPECS[id];
   const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
   const bx = base.getContext('2d'), gx = glow.getContext('2d');
   gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, glow.height);
@@ -419,7 +468,7 @@ function atlas(id: string, shiny: boolean, pal: any, fog = 0): Atlas {
   const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
   return cache[key] = { map: tex(base), emi: tex(glow), h: OY - top, base, glow };
 }
-export function beastSheet(id: string, pal: any, fog = 0) { return atlas(id, false, pal, fog); }
+export function beastSheet(id: string, pal: any, fog = 0, evo = false) { return atlas(id, false, pal, fog, evo); }
 /** fog motes drifting up off the silhouette edge */
 function fogWisps(ctx, g, hue, f, d) {
   const edge = [];
@@ -443,8 +492,8 @@ export class PixelBeast {
   private map: THREE.Texture; private emi: THREE.Texture;
   private dir = 0; private frame = 0; private bob = 0;
   private mat: THREE.MeshLambertMaterial; private src: any;
-  constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any, fog = 0) {
-    const a = atlas(id, shiny, pal, fog); this.src = { id, shiny, pal };
+  constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any, fog = 0, evo = false) {
+    const a = atlas(id, shiny, pal, fog, evo); this.src = { id, shiny, pal, evo };
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
     const px = 0.021;
     const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
@@ -474,7 +523,7 @@ export class PixelBeast {
   }
   /** 霧散開: swap the fog-eroded sheet back to the creature's own colours (call when it is knocked out). */
   unfog() {
-    const a = atlas(this.src.id, this.src.shiny, this.src.pal);
+    const a = atlas(this.src.id, this.src.shiny, this.src.pal, 0, this.src.evo);
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
     this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
   }
