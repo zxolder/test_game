@@ -102,6 +102,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
 
   // ---------------------------------------------------------------- camera
   const orbit = { yaw: -0.5, pitch: 0.36, dist: 3.2, auto: true };
+  (window as any).__orbit = orbit;
   let drag: { x: number; y: number } | null = null;
   renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; orbit.auto = false; });
   addEventListener('pointerup', () => { drag = null; });

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -103,7 +104,7 @@ export interface Stage {
 
 export function createStage(container: HTMLElement): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -144,11 +145,15 @@ export function createStage(container: HTMLElement): Stage {
   const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uDusk: { value: 0 } }, vertexShader: QUAD_VERT, fragmentShader: GRADE_FRAG });
   composer.addPass(grade);
   composer.addPass(new OutputPass());
+  // edge smoothing: takes the stair-steps off terrain edges and thin props without blurring the voxels
+  const fxaa = new ShaderPass(FXAAShader);
+  const setFxaa = () => fxaa.material.uniforms.resolution.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
+  setFxaa(); composer.addPass(fxaa);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-    tilt.uniforms.uRes.value.set(innerWidth, innerHeight);
+    tilt.uniforms.uRes.value.set(innerWidth, innerHeight); setFxaa();
   });
 
   const tmp = new THREE.Vector3(), skyU = (sky.material as THREE.ShaderMaterial).uniforms;

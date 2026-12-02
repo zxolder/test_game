@@ -112,7 +112,9 @@ export class Creature {
     this.height = upright
       ? (this.bodyBaseY + f.head.neckY + f.head.ry * 1.3 + f.cap.size * 0.6 + f.ears.size * 0.8) * lv.scale * sizeVar * plan
       : (this.bodyBaseY + f.body.ry + Math.max(f.back.size * (f.back.type === 'shell' ? 1 : 1.2), f.head.ry + f.ears.size + f.head.neckY) + (f.back.tree ? 0.55 : 0)) * lv.scale * sizeVar;
-    this.fx = new ElementFx(this, pal, lv.aura, !!o.light);
+    // evolved forms always give off their element, even without a flame tail or glowing back
+    if (lv.evolved) this.emitters.push({ obj: this.body, local: new THREE.Vector3(0, f.body.ry * 1.15, 0) });
+    this.fx = new ElementFx(this, pal, lv.aura, !!o.light, lv.evolved);
   }
 
   // ---------------------------------------------------------------- parts
@@ -131,6 +133,9 @@ export class Creature {
       if (f.pattern === 'spots' && ny > -0.25 && hash2(ix + ps, iy * 7.1 + iz * 3.3) > 0.9) return pal.dark;
       if (f.pattern === 'stripes' && ny > -0.2 && Math.sin(z * 30 + ps) > 0.75) return pal.dark;
       if (glowMarks && f.pattern === 'socks' && ny > 0.6 && Math.abs(nx) < 0.25 && iz % 3 === 0) return [pal.glow, 2];
+      // evolved: a row of glowing runes down the spine and along the flanks
+      if (glowMarks && ny > 0.72 && Math.abs(nx) < 0.14 && ((iz % 2) + 2) % 2 === 0) return [pal.glow, 2.2];
+      if (glowMarks && Math.abs(ny) < 0.12 && Math.abs(nx) > 0.8 && ((iz % 3) + 3) % 3 === 0) return [pal.glow, 1.8];
       return ny > 0.55 ? shade(pal.base, 1.06) : pal.base;
     }, { taper: b.frontBias });
     if (f.mane.fur) {
@@ -233,8 +238,11 @@ export class Creature {
     }
     const es = S * 1.45 * h.eye;
     if (f.plan === 'quad') for (const sx of [-1, 1]) {
-      const ex = sx * h.rx * 0.62, ey = hy + h.ry * 0.12, ez = hz + h.rz * 0.72;
-      this.eyes.add(eyeMesh(ex, ey, ez, es, sx, pal.eye));
+      // sit each eye exactly on the rounded head surface so both read the same from any side
+      const ex = sx * h.rx * 0.55, ey = hy + h.ry * 0.12;
+      const r = Math.max(0, 1 - Math.abs(ex / h.rx) ** h.square - Math.abs((ey - hy) / h.ry) ** h.square);
+      const ez = hz + h.rz * r ** (1 / h.square) + es * 0.05;
+      this.eyes.add(eyeMesh(ex, ey, ez, es, sx, pal.eye, pal.dark));
     }
     this.head.add(this.eyes);
     vb.build(this.head);
@@ -517,7 +525,7 @@ export class Creature {
       const m = o as THREE.Mesh;
       const mat = m.material as THREE.Material | THREE.Material[] | undefined;
       if (mat) (Array.isArray(mat) ? mat : [mat]).forEach(x => x.dispose());
-      if (m.geometry && m.geometry !== boxGeo) m.geometry.dispose();
+      if (m.geometry && m.geometry !== boxGeo && m.geometry !== runeGeo && !(o as THREE.Sprite).isSprite) m.geometry.dispose();
     });
     this.root.removeFromParent();
   }
@@ -538,9 +546,9 @@ function faceTexture(eyeHex: number, closed: boolean): THREE.CanvasTexture {
     px(lash, 3, 6, 3); px(lash, 10, 6, 3); px(lash, 2, 5); px(lash, 13, 5);
   } else {
     // left eye: lash row, 2×3 iris, highlight top-left, light bottom-right, outer lash tick
-    px(lash, 3, 4, 3); px(eye, 4, 5, 2, 3); px('#ffffff', 4, 5); px(eyeL, 5, 7); px(lash, 3, 5);
-    // right eye mirrored
-    px(lash, 10, 4, 3); px(eye, 10, 5, 2, 3); px('#ffffff', 10, 5); px(eyeL, 11, 7); px(lash, 12, 5);
+    px(lash, 3, 4, 3); px(eye, 4, 5, 2, 3); px('#ffffff', 4, 5); px(eyeL, 5, 7);
+    // right eye: an exact mirror of the left one
+    px(lash, 10, 4, 3); px(eye, 10, 5, 2, 3); px('#ffffff', 11, 5); px(eyeL, 10, 7);
   }
   px('#ff9a90', 2, 8, 2); px('#ff9a90', 12, 8, 2);
   px('#a03a34', 7, 9, 2);
@@ -550,20 +558,38 @@ function faceTexture(eyeHex: number, closed: boolean): THREE.CanvasTexture {
   return t;
 }
 
-function eyeMesh(x: number, y: number, z: number, s: number, side: number, pupil: number): THREE.Group {
+function eyeMesh(x: number, y: number, z: number, s: number, side: number, iris: number, dark: number): THREE.Group {
   const g = new THREE.Group();
   g.position.set(x, y, z);
-  const white = new THREE.Mesh(new THREE.BoxGeometry(s * 1.15, s * 1.5, s * 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }));
-  const pup = new THREE.Mesh(new THREE.BoxGeometry(s * 0.8, s * 1.15, s * 0.5), new THREE.MeshStandardMaterial({ color: pupil, roughness: 0.4 }));
-  pup.position.set(side * s * 0.12, -s * 0.12, s * 0.06);
-  const hl = new THREE.Mesh(new THREE.BoxGeometry(s * 0.35, s * 0.35, s * 0.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  hl.position.set(-side * s * 0.08 + side * s * 0.05, s * 0.2, s * 0.22);
-  g.add(white, pup, hl);
-  g.rotation.y = side * 0.55;
+  const ic = new THREE.Color(iris), bright = ic.r * 0.3 + ic.g * 0.59 + ic.b * 0.11 > 0.45;
+  // dark eyes sit in a white sclera; bright (glowing) eyes sit in a dark socket with a slit pupil
+  const back = new THREE.Mesh(new THREE.BoxGeometry(s * 1.2, s * 1.45, s * 0.4), new THREE.MeshStandardMaterial({ color: bright ? dark : 0xffffff, roughness: 0.6 }));
+  const ir = new THREE.Mesh(new THREE.BoxGeometry(s * 0.85, s * 1.1, s * 0.4), bright
+    ? new THREE.MeshBasicMaterial({ color: ic.clone().multiplyScalar(1.6) })
+    : new THREE.MeshStandardMaterial({ color: iris, roughness: 0.4 }));
+  ir.position.set(-side * s * 0.06, -s * 0.08, s * 0.06);
+  g.add(back, ir);
+  if (bright) {
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(s * 0.22, s * 0.9, s * 0.3), new THREE.MeshBasicMaterial({ color: 0x0a0608 }));
+    slit.position.set(-side * s * 0.06, -s * 0.08, s * 0.14); g.add(slit);
+  } else {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(s * 0.32, s * 0.32, s * 0.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    hl.position.set(side * s * 0.12, s * 0.18, s * 0.16); g.add(hl);
+  }
+  g.rotation.y = side * 0.32;
   return g;
 }
 
 // ===================================================================== element FX
+const runeTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d')!;
+  x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); x.arc(64, 64, 58, 0, 7); x.stroke();
+  x.lineWidth = 2; x.beginPath(); x.arc(64, 64, 46, 0, 7); x.stroke();
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; x.fillStyle = '#fff'; x.fillRect(64 + Math.cos(a) * 52 - 3, 64 + Math.sin(a) * 52 - 3, 6, 6); }
+  x.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 * 2; x.lineTo(64 + Math.cos(a) * 44, 64 + Math.sin(a) * 44); } x.closePath(); x.stroke();
+  const t = new THREE.CanvasTexture(c); return t;
+})();
+const runeGeo = new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2);
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32;
   const x = c.getContext('2d')!;
@@ -589,7 +615,20 @@ class ElementFx {
   private glow: THREE.Color;
   private auraT = 0;
 
-  constructor(private c: Creature, pal: Palette, private aura: boolean, withLight: boolean) {
+  private halo?: THREE.Sprite;
+  private rune?: THREE.Mesh;
+  private evolved: boolean;
+  constructor(private c: Creature, pal: Palette, private aura: boolean, withLight: boolean, evolved = false) {
+    this.evolved = evolved;
+    if (evolved) {
+      // a soft element-coloured glow around the body; Lv4 adds a turning rune circle underfoot
+      this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: new THREE.Color(pal.glow).multiplyScalar(aura ? 0.3 : 0.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.halo.scale.setScalar(aura ? 1.2 : 0.9); this.halo.position.y = 0.3; c.root.add(this.halo);
+      if (aura) {
+        this.rune = new THREE.Mesh(runeGeo, new THREE.MeshBasicMaterial({ map: runeTex, color: new THREE.Color(pal.glow).multiplyScalar(1.0), transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
+        this.rune.position.y = 0.02; c.root.add(this.rune);
+      }
+    }
     const N = 70;
     for (let i = 0; i < N; i++) this.parts.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1 });
     this.pos = new Float32Array(N * 3); this.col = new Float32Array(N * 3);
@@ -629,7 +668,8 @@ class ElementFx {
 
   update(dt: number, time: number) {
     const el = fxEl(this.c.species.element), tmp = this.tmp;
-    const r = Math.random;
+    const r = Math.random, dtE = dt;
+    dt = dt * (this.evolved ? 1.8 : 1);
     const em = this.c.emitterPoints();
     if (el === 'fire') {
       for (const e of em) if (r() < dt * 26) {
@@ -657,6 +697,11 @@ class ElementFx {
         for (let k = 0; k < 3; k++) this.spawn(tmp, new THREE.Vector3((r() - 0.5) * 1.2, r() * 0.9, (r() - 0.5) * 1.2), 0.12 + r() * 0.15);
       }
     }
+    if (this.halo) {
+      const k = 1 + Math.sin(time * 2.4) * 0.12;
+      this.halo.scale.setScalar((this.aura ? 1.2 : 0.9) * k); this.halo.position.y = this.c.height * 0.45 / Math.max(0.01, this.c.root.scale.y);
+    }
+    if (this.rune) this.rune.rotation.y = time * 0.6;
     if (this.aura) {
       this.auraT += dt;
       if (r() < dt * 14) {
@@ -666,7 +711,7 @@ class ElementFx {
     }
     this.parts.forEach((p, i) => {
       if (p.life > 0) {
-        p.life -= dt; p.p.addScaledVector(p.v, dt);
+        p.life -= dtE; p.p.addScaledVector(p.v, dtE);
         if (el === 'plant' || el === 'dark' || el === 'light') { p.v.x += Math.sin(time * 2 + i) * dt * 0.1; }
         if (el === 'fire') { p.v.x += Math.sin(time * 9 + i) * dt * 0.4; }
       }
