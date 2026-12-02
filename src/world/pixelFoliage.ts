@@ -7,8 +7,9 @@ import { cutoutPatch } from '../core/voxel';
  * characters) on voxel trunks, plus soft light shafts under some crowns and drifting dust motes.
  */
 const PX = 0.05; // metres per pixel
-const BARK = ['#2a1c18', '#4a3226', '#6e4c34', '#93704c'].map(h => new THREE.Color(h));
-const LEAF = ['#1d3328', '#2c5232', '#46763a', '#76a244', '#b6d466'].map(h => new THREE.Color(h));
+const BARK = ['#3a2c26', '#54402f', '#6e563e', '#8a7050'].map(h => new THREE.Color(h));
+// same hue family as the grass (0x56803a → 0x8aac58), lower contrast so crowns sit in the haze
+const LEAF = ['#3a5534', '#4d6c3d', '#628447', '#7b9a52', '#9ab466'].map(h => new THREE.Color(h));
 const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bayer = (x: number, y: number) => BAY[(y & 3) * 4 + (x & 3)] / 16 - 0.47;
 function rngOf(a: number) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -39,16 +40,16 @@ function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number
       const dx = x + .5 - k.x, dy = y + .5 - k.y, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
       const rr = k.r * (.9 + .1 * Math.sin(a * 5 + k.p1) + .07 * Math.sin(a * 9 + k.p2)); if (d > rr) continue;
       const nx = dx / rr, ny = dy / rr, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-      let s = (-nx * .5 - ny * .6 + nz * .6) * .5 + .5; s = s * .75 + (1 - (k.y - (cy - ry)) / (2 * ry)) * .32 + bayer(x, y) * .09;
+      let s = (-nx * .5 - ny * .6 + nz * .6) * .5 + .5; s = s * .75 + (1 - (k.y - (cy - ry)) / (2 * ry)) * .32 + bayer(x, y) * .05;
       tn[y * W + x] = s < .32 ? 0 : s < .47 ? 1 : s < .63 ? 2 : s < .8 ? 3 : 4; own[y * W + x] = i;
     }
   });
   const t2 = tn.slice();
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const k = y * W + x, i = own[k]; if (i < 0) continue;
-    for (const q of [k - W, k - 1, k + 1]) if (own[q] >= 0 && own[q] < i) t2[q] = Math.max(0, tn[q] - 2);
+    for (const q of [k - W, k - 1, k + 1]) if (own[q] >= 0 && own[q] < i) t2[q] = Math.max(0, tn[q] - 1);
     if (tn[k + W] < 0 || tn[k + W] >= 10) t2[k] = 0;
-    if (tn[k] >= 3 && h3(x, y, seed) < .05) t2[k] = 4;
+    if (tn[k] >= 3 && h3(x, y, seed) < .02) t2[k] = 4;
   }
   for (let i = 0; i < W * H; i++) { const t = t2[i]; if (t < 0) continue; const col = t >= 10 ? BARK[t - 10] : LEAF[t]; D[i * 4] = col.r * 255; D[i * 4 + 1] = col.g * 255; D[i * 4 + 2] = col.b * 255; D[i * 4 + 3] = 255; }
   g.putImageData(im, 0, 0); return c;
@@ -56,7 +57,7 @@ function crownCanvas(seed: number, W: number, H: number, n: number, rmin: number
 
 function billboardMat(canvas: HTMLCanvasElement) {
   const t = new THREE.CanvasTexture(canvas); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide });
+  const m = new THREE.MeshLambertMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.35, alphaTest: 0.5, side: THREE.DoubleSide });
   m.onBeforeCompile = sh => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
     cutoutPatch(sh);
@@ -82,6 +83,7 @@ const tmpV = new THREE.Vector3();
 function face(m: THREE.Mesh) {
   m.onBeforeRender = (_r, _s, cam) => {
     if (!(cam as THREE.PerspectiveCamera).isPerspectiveCamera) return;
+    const mt = m.material as THREE.MeshLambertMaterial; if (mt.emissiveMap) mt.emissiveIntensity = 0.35 * U.uDay.value; // no glow at night
     m.getWorldPosition(tmpV);
     m.rotation.y = Math.atan2(cam.position.x - tmpV.x, cam.position.z - tmpV.z);
     m.updateMatrixWorld();
@@ -108,7 +110,7 @@ export function buildFoliage(list: Crown[]): THREE.Group {
   for (const c of list) {
     const set = c.bush ? bushes : crowns, kd = set[c.seed % set.length];
     const m = new THREE.Mesh(kd.geo, kd.mat); m.position.set(c.x, c.y, c.z); m.scale.set(c.seed & 4 ? -c.k : c.k, c.k, c.k);
-    m.castShadow = true; m.receiveShadow = !c.bush; face(m); grp.add(m);
+    m.castShadow = true; m.receiveShadow = false; face(m); grp.add(m);
     if (c.shaft) { const s = new THREE.Mesh(shaftGeo, shaftMat); s.position.set(c.x + 0.6, c.y + 4.4 * c.k, c.z); face(s); s.renderOrder = 2; grp.add(s); }
   }
   return grp;
