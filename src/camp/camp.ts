@@ -238,13 +238,13 @@ export class Camp {
 
   private sleep() {
     if (this.over) return;
-    const atFire = Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < 3;
-    if (!atFire) return;
+    if (this.near?.id !== 'campfire') return; // same range as the campfire prompt
     if (!this.isNight) return this.toast('入夜後才能睡（黃昏按 N 開始守夜）', '#ffd27a');
     if (this.raiders().length || this.foesLeft) return this.toast('還有夜襲者，先守住這一波', '#ff8a7a');
+    if (this.battle.active) return;
     this.fade.classList.add('on');
-    // wake just before dawn so the sunrise plays out
-    setTimeout(() => { if (this.hour >= NIGHT_H || this.hour < 4.5) this.hour = 4.5; this.fade.classList.remove('on'); }, 900);
+    // sleep through to sunrise: the morning report comes right after the fade
+    setTimeout(() => { if (this.hour >= NIGHT_H || this.hour < 5.97) this.hour = 5.97; this.fade.classList.remove('on'); }, 900);
   }
 
   private morning() {
@@ -395,7 +395,7 @@ export class Camp {
       if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
       else if (lv < (MAX_LV[best.id] ?? 3)) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
-      if (best.id === 'campfire') lines.push(this.isNight ? '<kbd>R</kbd> 睡覺到天亮' : this.hour >= PREP_H ? '<kbd>N</kbd> 不等了，馬上入夜' : '<small>19:30 自動入夜</small>');
+      if (best.id === 'campfire') lines.push(this.isNight ? (this.raiders().length || this.foesLeft ? '<small>夜襲者還沒清完，守住後才能睡</small>' : '<kbd>R</kbd> 睡覺到天亮') : this.hour >= PREP_H ? '<kbd>N</kbd> 不等了，馬上入夜' : '<small>19:30 自動入夜</small>');
       const v = new THREE.Vector3(best.x, 2.4, best.z).project(camera);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
