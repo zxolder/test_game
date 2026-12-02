@@ -6,7 +6,7 @@
  * Only 焰尾狐 for now; ported from the standalone test page (project files art-direction/).
  */
 import * as THREE from 'three';
-const S = 64, OX = 32, OY = 54, ZS = 1.3;
+const S = 64, OX = 32, OY = 54; let ZS = 1.3;
 /* ---------- utils ---------- */
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const hexRgb = h => { if (typeof h === 'string') h = parseInt(h.slice(1), 16); return [(h>>16)&255,(h>>8)&255,h&255]; };
@@ -75,7 +75,7 @@ const SPECS={
     nose(P){return [18,P.hy-1.6,0]},
     fx(P){const t=P.tail[3];return [{p:[t[0],t[1]+3,t[2]],kind:'fire'}]}},
 
-  shadecat:{keys:['base','belly','dark','accent'],eye:{5:[255,214,80],6:[255,255,230],7:[200,120,30]},eyeGlow:true,
+  shadecat:{zs:1.55,keys:['base','belly','dark','accent'],eye:{5:[255,214,80],6:[255,255,230],7:[200,120,30]},eyeGlow:true,
     pose(f){const T=trot(f,2.2,1.3),hy=16.5+T.br*.3;
       return {...T,hy,ears:[-1,1].map(s=>[[6.8,hy+4,s*3.4],[6.2,hy+9.6,s*4.4]]),
         legs:[[4,2.6,1.7,1],[-4.4,2.8,1.9,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,6.5+T.br*.2,s*z],[fx,fy,s*z],r+.2,r]})),
@@ -94,7 +94,7 @@ const SPECS={
     nose(P){return [15.4,P.hy-1.4,0]},
     fx(P){const t=P.tail[3];return [{p:[t[0],t[1]+2,t[2]],kind:'violet'}]}},
 
-  mossshell:{keys:['base','belly','hard','soft'],accentFlowers:true,
+  mossshell:{zs:1.75,keys:['base','belly','hard','soft'],accentFlowers:true,
     pose(f){const T=trot(f,1.6,1.1);return {...T,hb:T.walk?Math.sin(T.ph*2)*.4:T.br*.3,
       legs:[[5.5,1],[-5.5,0]].flatMap(([x,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,6.5,s*6.8],[fx,fy-.4,s*7.4]]}))}},
     map(x,y,z,P){
@@ -112,7 +112,7 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.62,.3,s*.72];return {p:[13.5+5.2*n[0],10+P.hb+5*n[1],5*n[2]],n,w:2}})},
     nose(P){return null}},
 
-  bubblefrog:{keys:['base','belly','hard','accent'],
+  bubblefrog:{zs:2.1,keys:['base','belly','hard','accent'],
     pose(f){return hop(f)},
     map(x0,y0,z0,P){
       const [x,y,z]=squash(x0,y0,z0,P);
@@ -132,7 +132,7 @@ const SPECS={
     nose(P){return null},
     fx(P){return [{p:[-2,15+P.jy,-5],kind:'bubble'},{p:[3,18+P.jy*.5,6],kind:'bubble'}]}},
 
-  mushkin:{keys:['base','belly','hard','soft'],
+  mushkin:{zs:1.5,keys:['base','belly','hard','soft'],
     pose(f){return hop(f)},
     map(x0,y0,z0,P){
       const [x,y,z]=squash(x0,y0,z0,P);
@@ -150,7 +150,7 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.9,.02,s*.43];return {p:[6.2*n[0],11*P.sq+P.jy+7.2*n[1],6.2*n[2]],n,w:2,blush:true}})},
     nose(P){return null},
     fx(P){return [{p:[0,26+P.jy,0],kind:'spore'}]}},
-  voltrhino:{keys:['base','belly','hard','dark'],
+  voltrhino:{zs:1.45,keys:['base','belly','hard','dark'],
     pose(f){const T=trot(f,1.8,1.2),hy=10.5+T.br*.3;
       return {...T,hy,legs:[[6,4.5,1],[-6,4.5,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,7,s*z],[fx,fy,s*z]]}))}},
     map(x,y,z,P){
@@ -170,7 +170,7 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.5,.3,s*.81];return {p:[12+5.6*n[0],P.hy+5*n[1],5.2*n[2]],n,w:2}})},
     nose(P){return null}},
 
-  dawnwing:{keys:['base','belly','hard','accent'],
+  dawnwing:{zs:1.3,keys:['base','belly','hard','accent'],
     pose(f){return fly(f)},
     map(x,y,z,P){
       let best,m; const b=P.b;
@@ -189,24 +189,32 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.85,.05,s*.52];return {p:[.5+5.6*n[0],21+P.b+5.2*n[1],5.6*n[2]],n,w:2,blush:true}})},
     nose(P){return null}},
 
-  windweasel:{keys:['base','belly','dark','accent'],
-    pose(f){const T=trot(f,2.4,1.2),hy=8.5+T.br*.3;
-      return {...T,hy,legs:[[6,2.6,1],[-6,2.6,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,4.5,s*z],[fx,fy,s*z]]})),
-        tail:[[-10,7,0],[-15,9.5,T.sw*.5],[-17.5,14,T.sw*.8],[-15.5,18,T.sw*.6],[-12.5,16.5,T.sw*.2]]}},
+  windweasel:{keys:['base','belly','hard','accent'],zs:1.75,
+    pose(f){const T=trot(f,2.2,1.4),hy=12+T.br*.35;
+      return {...T,hy,legs:[[5,2.4,1],[-4.5,2.6,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,5.5,s*z],[fx,fy,s*z]]})),
+        tail:[[-7,8,0],[-11,9,T.sw*.3],[-14,12.5,T.sw*.6],[-14.5,17,T.sw*.8],[-12,20.5,T.sw*.6],[-8,21,T.sw*.3]]}},
     map(x,y,z,P){
       let best,m;
-      let d=sdEll(x,y-(6.5+P.br*.15),z,10.5,3.9,3.9); best=d; m=y<5.2?1:0;
-      const hy=P.hy, h=sdEll(x-11,y-hy,z,4.4,3.9,4.1); if(h<best){best=h;m=0} d=smin(d,h,2.4);
-      const sn=sdEll(x-14.6,y-(hy-1),z,2.2,1.7,2); if(sn<best){best=sn;m=1} d=smin(d,sn,1.2);
-      for(const s of [-1,1]){const e=sdEll(x-10,y-(hy+3.5),z-s*2.8,1.3,1.8,1.6);if(e<best){best=e;m=0}d=smin(d,e,.8)}
-      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],1.4,1.2);if(v<best){best=v;m=0}d=smin(d,v,1)}
-      const tp=P.tail; for(let i=0;i<4;i++){const v=sdRC(x,y,z,tp[i],tp[i+1],2.2-i*.35,1.9-i*.35);if(v<best){best=v;m=i>=2?3:0}d=smin(d,v,1.2)}
-      const bell=sdEll(x-8.8,y-(hy-4),z,1.3,1.4,1.3); if(bell<best){best=bell;m=4} d=Math.min(d,bell);
+      // arched body, white chest, darker saddle stripes along the back
+      let d=sdEll(x,y-(7.5+P.br*.2),z,7.6,4.4,4.2); best=d; m=y<6||x>4.5&&y<9?1:0;
+      if(m===0&&y>9.5&&Math.sin(x*1.3)>.55)m=2;
+      const nk=sdRC(x,y,z,[5,8.5,0],[8.5,P.hy-2,0],3.4,3); if(nk<best){best=nk;m=x>6.5&&y<P.hy-2.5?1:0} d=smin(d,nk,2);
+      const hy=P.hy, h=sdEll(x-9.5,y-hy,z,5,4.6,4.9); if(h<best){best=h;m=0} d=smin(d,h,2);
+      for(const s of [-1,1]){const ck=noiseBump(sdEll(x-10.5,y-(hy-2.2),z-s*3.4,2.6,2,2),x,y,z,1.2,.8,s*5);if(ck<best){best=ck;m=1}d=smin(d,ck,1)}
+      const sn=sdEll(x-13.8,y-(hy-1.2),z,2.2,1.8,2.1); if(sn<best){best=sn;m=1} d=smin(d,sn,1.2);
+      // big round ears with mint inner
+      for(const s of [-1,1]){const e=sdEll(x-8.3,y-(hy+4.4),z-s*3.4,1.4,2.6,2.3);if(e<best){best=e;m=x>8.9&&Math.abs(z)<4.4&&Math.abs(z)>2.4?3:0}d=smin(d,e,.8)}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],1.6,1.4);if(v<best){best=v;m=0}d=smin(d,v,1)}
+      // crescent wind tail curling over the back: mint tip glows
+      const tp=P.tail; for(let i=0;i<5;i++){const v=noiseBump(sdRC(x,y,z,tp[i],tp[i+1],3-i*.35,2.6-i*.35),x,y,z,.8,.8,i);if(v<best){best=v;m=i===4?4:i>=2?3:0}d=smin(d,v,1.4)}
+      // wind chime under the chin: mint bell on a cord + paper strip
+      const bell=sdEll(x-11,y-(hy-6),z,1.5,1.6,1.5); if(bell<best){best=bell;m=4} d=Math.min(d,bell);
+      const strip=sdRC(x,y,z,[11,hy-7.5,0],[11.4,hy-10,0],.5,.5); if(strip<best){best=strip;m=1} d=Math.min(d,strip);
       MAT=m; return d;},
-    eyes(P){return [-1,1].map(s=>{const n=[.62,.25,s*.74];return {p:[11+4.4*n[0],P.hy+3.9*n[1],4.1*n[2]],n,w:2,blush:true}})},
-    nose(P){return [16.8,P.hy-.6,0]}},
+    eyes(P){return [-1,1].map(s=>{const n=[.66,.22,s*.72];return {p:[9.5+5*n[0],P.hy+4.6*n[1],4.9*n[2]],n,w:2,blush:true}})},
+    nose(P){return [16,P.hy-.8,0]}},
 
-  shardcrab:{keys:['base','belly','hard','dark'],
+  shardcrab:{zs:1.8,keys:['base','belly','hard','dark'],
     pose(f){const T=trot(f,1.4,1.2);return {...T,
       legs:[2.5,-.5,-3.5].flatMap((x,i)=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,i%2===0);return [[x,5.5,s*7.5],[fx-1,fy-.9,s*12]]}))}},
     map(x,y,z,P){
@@ -225,7 +233,7 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.75,.3,s*.6],lb=P.br*.3;return {p:[6.2+1.6*n[0],12.8+lb+1.6*n[1],s*2.9+1.6*n[2]],n,w:1}})},
     nose(P){return null}},
 
-  glowmoth:{keys:['base','soft','hard','hard'],
+  glowmoth:{zs:1.4,keys:['base','soft','hard','hard'],
     pose(f){return fly(f)},
     map(x,y,z,P){
       let best,m; const b=P.b;
@@ -243,7 +251,7 @@ const SPECS={
     nose(P){return null},
     fx(P){return [{p:[-2,10+P.b,0],kind:'dust'}]}},
 
-  mossdeer:{keys:['base','belly','hard','dark'],
+  mossdeer:{zs:1.25,keys:['base','belly','hard','dark'],
     pose(f){const T=trot(f,2.8,1.8),hy=24+T.br*.35;
       return {...T,hy,legs:[[5.8,2.8,1.5,1],[-6,3,1.7,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,12,s*z],[fx,fy,s*z],r+.4,r]}))}},
     map(x,y,z,P){
@@ -264,7 +272,7 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.5,.2,s*.84];return {p:[10+4.6*n[0],P.hy+4*n[1],4.2*n[2]],n,w:2}})},
     nose(P){return [16,P.hy-1,0]}},
 
-  stonehound:{keys:['base','belly','hard','dark'],eye:{5:[128,232,255],6:[240,255,255],7:[60,150,210]},eyeGlow:true,
+  stonehound:{zs:1.7,keys:['base','belly','hard','dark'],eye:{5:[128,232,255],6:[240,255,255],7:[60,150,210]},eyeGlow:true,
     pose(f){const T=trot(f,1.8,1.3),hy=15+T.br*.3;
       return {...T,hy,legs:[[5.5,3.2,1],[-5.5,3.2,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [fx,fy-1.7,s*z]}))}},
     map(x,y,z,P){
@@ -276,8 +284,8 @@ const SPECS={
       for(const l of P.legs){const v=sdRB(x-l[0],y-(4+l[1]),z-l[2],1.8,4,1.8,.5);if(v<best){best=v;m=y<1.6+l[1]?3:0}d=smin(d,v,.8)}
       const tl=sdRB(x+9.5,y-14,z,1.2,2,1.2,.4); if(tl<best){best=tl;m=0} d=smin(d,tl,.6);
       if(m===0&&best<.3){const side=Math.abs(z)>4.2&&y>7&&y<14.5,band=((Math.floor((x+30)/3)+Math.floor(y/2.5))%4===0)&&Math.abs(((x+30)%3)-1.5)<.55;
-        if(side&&band)m=4; if(x>13.7&&y>hy+1&&y<hy+2.6&&Math.abs(z)<.8)m=4;}
-      if(m===0&&vnoise(x*.7,y*.7,z*.7)>.7)m=2;
+        if(side&&Math.abs(y-11)<.5&&Math.abs(x)<5.5&&((Math.floor(x+30))%3!==0))m=4; if(x>13.7&&y>hy+1&&y<hy+2.6&&Math.abs(z)<.8)m=4;}
+      if(m===0&&y>13.5&&x<6)m=2;
       MAT=m; return d;},
     eyes(P){return [-1,1].map(s=>({p:[14.4,P.hy+.8,s*2],n:[.86,.1,s*.5],w:2}))},
     nose(P){return [16.4,P.hy-1,0]}},
@@ -292,6 +300,7 @@ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
 /* geometry pass -> per-pixel material + tone (colour applied later so palettes swap instantly) */
 function renderBeast(spec,yaw,f){
+  ZS=spec.zs||1.3;
   const P=spec.pose(f),{v,r,u}=cam(yaw),map=spec.map;
   const L=[-.55*r[0]+.75*u[0]+.5*v[0],-.55*r[1]+.75*u[1]+.5*v[1],-.55*r[2]+.75*u[2]+.5*v[2]];const ll=Math.hypot(...L);L[0]/=ll;L[1]/=ll;L[2]/=ll;
   const mat=new Int8Array(S*S).fill(-1),tone=new Int8Array(S*S),dep=new Float32Array(S*S).fill(1e9);
@@ -390,7 +399,6 @@ function atlas(id: string, shiny: boolean, pal: any): Atlas {
   for (let d = 0; d < DIRS; d++) for (let f = 0; f < FR; f++) {
     if (f === 0) G = Array.from({ length: FR }, (_, ff) => renderBeast(spec, d * Math.PI / 4, ff));
     const g = G[f], { c: sp, gc } = paint(g, spec, pal);
-    if (f === 0) { lift = 0; for (let ff = 0; ff < FR; ff++) { const gg = G[ff]; for (let i = S * S - 1; i >= 0; i--) if (gg.mat[i] >= 0) { lift = Math.max(lift, Math.floor(i / S) - OY + 1); break; } } }
     if (f === 0) for (let i = 0; i < S * S; i++) if (g.mat[i] >= 0) { top = Math.min(top, Math.floor(i / S) - lift); break; }
     const fl = mk(S, S), fc = fl.getContext('2d'), gl = mk(S, S), glc = gl.getContext('2d');
     g.fx.forEach((F, i) => drawFx(fc, glc, F, (f % 4) * 0.25, d + i * 7));
@@ -413,11 +421,14 @@ export class PixelBeast {
   constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any) {
     const a = atlas(id, shiny, pal);
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
-    const px = localHeight / a.h;
+    const px = 0.021;
     const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
     const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
     const mat = new THREE.MeshLambertMaterial({ map: this.map, emissiveMap: this.emi, emissive: 0xffffff, emissiveIntensity: 1.6, alphaTest: .5, side: THREE.DoubleSide });
-    mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
+    mat.onBeforeCompile = sh => {
+      // depth bias toward the camera so parts drawn below the ground line (nearer the camera) are not hidden by terrain
+      sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n mvPosition.xyz *= max(0.2, 1.0 - 0.55 / length(mvPosition.xyz));\n gl_Position = projectionMatrix * mvPosition;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
     this.mesh = new THREE.Mesh(geo, mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     const v = new THREE.Vector3();
     this.mesh.onBeforeRender = (_r, _s, cam) => {
