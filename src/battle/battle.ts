@@ -186,7 +186,7 @@ export class Battle {
   }
 
   private unit(c: Creature, side: 0 | 1, hp: number, o: { member?: Member; wild?: Wild }): Unit {
-    const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level), bar = document.createElement('div');
+    const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level, aptitude(c.seed)), bar = document.createElement('div');
     if (side === 0) s.atk *= this.atkBuff;
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
     bar.innerHTML = `<b>${c.name} <small>Lv${c.level}</small></b><div class="hp"><i></i></div><div class="mp"><i></i></div>`;

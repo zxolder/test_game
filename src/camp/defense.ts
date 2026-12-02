@@ -4,7 +4,7 @@ import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES } from '../creatures/species';
-import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor } from '../battle/battle';
+import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude } from '../battle/battle';
 import type { Explore, Res } from '../world/explore';
 import type { Terrain } from '../world/terrain';
 import { addCollider } from '../world/collision';
@@ -149,7 +149,7 @@ export class Defense {
       const two = i > 0 && (day >= 2 || i === waves - 1) && rng.next() < 0.6;
       const a = rng.pick(ROUTES), b = rng.pick(ROUTES.filter(r => r !== a));
       const n = Math.max(1, 2 + Math.floor(day / 2) + (i === waves - 1 ? 1 : 0) - (wallLv >= 2 ? 1 : 0));
-      this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(6, 1 + Math.floor(day / 2) + (i >= 2 ? 1 : 0)), boss: i === waves - 1 });
+      this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: i === waves - 1 });
     }
     if (bossNight) { const last = this.plan[this.plan.length - 1]; last.routes = [...ROUTES]; last.n += 2; (last as { chief?: boolean }).chief = true; }
     return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}${waves} 波（${[...new Set(this.plan.flatMap(w => w.routes.map(r => r.name)))].join('、')}）`;
@@ -169,7 +169,7 @@ export class Defense {
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6) });
     if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
     const q = pt(route, START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
-    const s0 = statsOf(sp, lv), s = boss ? { ...s0, max: s0.max * 4, atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
+    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4, atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
     bar.className = 'ubar foe' + (boss ? ' boss' : ''); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
     this.layer.appendChild(bar);
     this.foes.push({ c, route, d: START_R, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true, boss });

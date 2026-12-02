@@ -31,7 +31,7 @@ const COSTS: Record<string, Cost[]> = {
   forge: [{ stone: 8 }, { wood: 8, stone: 12 }, { stone: 15, crystal: 4 }],
   tower: [{ wood: 10 }, { wood: 16, stone: 6 }, { wood: 10, stone: 16, crystal: 3 }],
   farm: [{ wood: 4, berry: 3 }, { wood: 10, berry: 5 }, { wood: 15, stone: 6, berry: 8 }],
-  wall: [{ wood: 8 }, { wood: 18 }, { stone: 24, crystal: 2 }],
+  wall: [{ wood: 8 }, { wood: 18 }, { stone: 20, crystal: 2 }],
 };
 const EFFECT: Record<string, string[]> = {
   campfire: ['睡覺回復隊伍 50% 體力', '睡覺回復 75%', '睡覺回復全部體力'],
@@ -170,6 +170,8 @@ export class Camp {
     const p = this.near; if (!p || this.over) return;
     const lv = this.lv[p.id] ?? 0; if (lv >= 3) return;
     const cost = COSTS[p.id][lv];
+    const cap = this.explore.cap?.() ?? 99;
+    for (const r of Object.keys(cost) as Res[]) if (cost[r]! > cap) return this.toast(`${RES_INFO[r].name}要 ${cost[r]}，超過背包上限 ${cap}，先升級倉庫`, '#ff8a7a');
     for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return this.toast(`${RES_INFO[r].name} 不夠`, '#ff8a7a');
     for (const r of Object.keys(cost) as Res[]) this.explore.spend(r, cost[r]!);
     this.lv[p.id] = lv + 1;
