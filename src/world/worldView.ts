@@ -23,7 +23,7 @@ const dotTex = (() => {
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
   // only the keys you always need; everything else shows up as a prompt where it applies
-  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · Tab 契獸總覽 · 拖曳滑鼠轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · 拖曳滑鼠轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
 
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
   const terrain = new Terrain(scene);

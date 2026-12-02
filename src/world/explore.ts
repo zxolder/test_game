@@ -120,7 +120,13 @@ export class Explore {
     this.banner = Object.assign(document.createElement('div'), { className: 'banner' });
     this.plates.className = 'labels';
     document.body.append(this.prompt, this.banner, this.plates);
-    addEventListener('keydown', e => { if (e.code === 'KeyF') this.gather(); });
+    addEventListener('keydown', e => {
+      if (e.code === 'KeyF') this.gather();
+      if (e.code === 'KeyM') this.toggleBig();
+      if (e.code === 'Escape' && this.big.isConnected) this.toggleBig();
+    });
+    this.big.className = 'bigmap';
+    this.big.innerHTML = '<header><h3>始源島</h3><small>只畫出走過的地方 · M 或 Esc 關閉</small></header><canvas width="640" height="640"></canvas>';
     this.renderInv();
   }
 
@@ -239,6 +245,57 @@ export class Explore {
     return this.revealed.has(cy * 512 + cx);
   }
 
+  // ------------------------------------------------------------------ big map (M)
+  private big = document.createElement('div');
+  private lastP = new THREE.Vector3(); private lastYaw = 0;
+  private toggleBig() {
+    if (this.big.isConnected) { this.big.remove(); return; }
+    document.body.append(this.big); this.drawBig();
+  }
+  /** Whole island, north up, 2.5 m per screen px around the camp; fog where you have not been. */
+  private drawBig() {
+    const cv = this.big.querySelector('canvas')!, c = cv.getContext('2d')!, W = 640, M = 92, S = W / (M * 2); // map px shown each side of the camp
+    const at = (x: number, z: number): [number, number] => [W / 2 + (x - CAMP.x) / 2 * S, W / 2 + (z - CAMP.z) / 2 * S];
+    c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = false;
+    c.fillStyle = '#0d1116'; c.fillRect(0, 0, W, W);
+    c.drawImage(this.mapC, 256 - M, 256 - M, M * 2, M * 2, 0, 0, W, W);
+    c.setLineDash([5, 5]); c.lineWidth = 1;
+    RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a66', '#ff9a4a66', '#ff4a4a66'][i]; c.beginPath(); c.arc(x, z, r / 2 * S, 0, 7); c.stroke(); });
+    c.setLineDash([]);
+    // zone names, once you have seen a bit of the zone
+    const names = new Map<string, { x: number; z: number; n: number }>();
+    for (let gz = -170; gz <= 170; gz += 10) for (let gx = -170; gx <= 170; gx += 10) {
+      const x = CAMP.x + gx, z = CAMP.z + gz; if (inside(x, z) < 4 || !this.seen(x, z)) continue;
+      const b = BIOMES[biomeAt(x, z)].name, o = names.get(b) ?? { x: 0, z: 0, n: 0 }; o.x += x; o.z += z; o.n++; names.set(b, o);
+    }
+    c.font = 'bold 15px "Noto Sans TC", sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#000b'; c.fillStyle = '#f4ead8';
+    for (const [b, o] of names) {
+      let mx = o.x / o.n - CAMP.x, mz = o.z / o.n - CAMP.z;
+      if (b === BIOMES.rim.name) { const d = Math.hypot(mx, mz) || 1; mx *= 140 / d; mz *= 140 / d; } // a ring: label it out on the rim
+      const [x, z] = at(CAMP.x + mx, CAMP.z + mz), dy = b === BIOMES.camp.name ? 24 : 0;
+      c.strokeText(b, x, z + dy); c.fillText(b, x, z + dy);
+    }
+    // camp
+    { const [x, z] = at(CAMP.x, CAMP.z); c.fillStyle = '#ffb45a'; c.strokeStyle = '#000'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, z - 9); c.lineTo(x + 8, z); c.lineTo(x - 8, z); c.closePath(); c.fill(); c.stroke(); c.fillRect(x - 5, z, 10, 6); c.strokeRect(x - 5, z, 10, 6); }
+    for (const r of this.richSpecs()) {
+      const q = this.richPos.get(r.id) ?? r; if (!this.seen(q.x, q.z)) continue;
+      const [x, z] = at(q.x, q.z);
+      c.fillStyle = '#3a2a1a'; c.fillRect(x - 1, z - 10, 2, 11);
+      c.fillStyle = this.richReady(r.id) ? RES_INFO[r.type].color : '#6a6a6a'; c.beginPath(); c.moveTo(x + 1, z - 10); c.lineTo(x + 9, z - 7); c.lineTo(x + 1, z - 4); c.fill();
+    }
+    for (const m of this.markers()) {
+      const [x, z] = at(m.x, m.z); c.save(); c.translate(x, z); c.rotate(Math.PI / 4);
+      c.fillStyle = m.color ?? (m.lit ? '#ffd27a' : '#b89cff'); c.strokeStyle = '#000c'; c.lineWidth = 1.5;
+      c.fillRect(-5, -5, 10, 10); c.strokeRect(-5, -5, 10, 10); c.restore();
+    }
+    // you: the arrow points where the camera looks
+    const [px, pz] = at(this.lastP.x, this.lastP.z);
+    c.save(); c.translate(px, pz); c.rotate(-this.lastYaw);
+    c.fillStyle = '#fff'; c.strokeStyle = '#000'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 7); c.lineTo(0, 3); c.lineTo(-7, 7); c.closePath(); c.stroke(); c.fill(); c.restore();
+    c.font = '13px "Noto Sans TC", sans-serif'; c.fillStyle = '#f4ead8'; c.textAlign = 'left'; c.fillText('N ↑', 12, 22);
+  }
+
   /** Map markers supplied by the world (the ruins). */
   markers: () => { x: number; z: number; lit: boolean; color?: string }[] = () => [];
   private drawMini(p: THREE.Vector3, yaw: number) {
@@ -350,5 +407,7 @@ export class Explore {
     this.revealT -= dt;
     if (this.revealT < 0) { this.revealT = 0.2; this.reveal(p.x, p.z); }
     this.drawMini(p, yaw);
+    this.lastP.copy(p); this.lastYaw = yaw;
+    if (this.big.isConnected && Math.floor(time * 4) !== Math.floor((time - dt) * 4)) this.drawBig();
   }
 }

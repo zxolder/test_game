@@ -254,3 +254,11 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .explore .inv .flash b { color: var(--gold); }
 @media (max-width: 760px) { .explore .inv { left: 12px; bottom: auto; top: 60px; } }
 .roster footer { display: flex; align-items: center; gap: 8px; } .roster footer .reset { margin-left: auto; border: 1px dashed #a88a5a; background: none; color: #d8c4a0; border-radius: 5px; padding: 2px 8px; font: inherit; font-size: 11px; cursor: pointer; }
+
+/* big map (M): wood frame like the other boards */
+.bigmap { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 26; padding: 0 0 12px; border-radius: 12px;
+  background: var(--studs), var(--board); box-shadow: var(--frame); color: var(--parch); }
+.bigmap header { display: flex; align-items: baseline; gap: 12px; padding: 10px 16px; }
+.bigmap header h3 { margin: 0; font-size: 17px; color: #ffe7a0; letter-spacing: .15em; }
+.bigmap header small { color: var(--parch); opacity: .7; }
+.bigmap canvas { display: block; margin: 0 12px; width: min(640px, calc(100vw - 56px), calc(100vh - 110px)); aspect-ratio: 1; image-rendering: pixelated; border-radius: 6px; box-shadow: 0 0 0 2px var(--wood-edge); }
