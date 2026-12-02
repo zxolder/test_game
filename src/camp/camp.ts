@@ -1,3 +1,4 @@
+import { iconURL } from './icons';
 import { Bag, DISH, Dish } from './bag';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
@@ -246,9 +247,9 @@ export class Camp {
   private renderMenu() {
     const party = this.battle.party, id = this.menuId;
     if (id === 'campfire') this.opts = (['soup', 'skewer', 'tea'] as Dish[]).map(d => ({
-      label: `${DISH[d].icon} ${DISH[d].name}：${DISH[d].effect}（背包裡 ${this.bag.items[d]} 份）`,
+      label: `<img class="ico" src="${iconURL(d, 2)}" alt="">${DISH[d].name}：${DISH[d].effect}（背包裡 ${this.bag.items[d]} 份）`,
       cost: d === 'soup' ? { berry: 3 } : d === 'skewer' ? { berry: 2, wood: 1 } : { berry: 2, crystal: 1 },
-      run: () => { this.bag.add(d); return `${DISH[d].icon} 做好了${DISH[d].name}，放進背包（按 I 查看、使用）`; },
+      run: () => { this.bag.add(d); return `做好了${DISH[d].name}，放進背包（按 I 查看、使用）`; },
     }));
     else if (id === 'forge') this.opts = party.map(m => {
       const c = m.charm ?? 0, cost: Cost = { stone: 6 + c * 4, crystal: 2 + c * 2 };

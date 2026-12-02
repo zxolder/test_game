@@ -525,7 +525,7 @@ export class Creature {
       const m = o as THREE.Mesh;
       const mat = m.material as THREE.Material | THREE.Material[] | undefined;
       if (mat) (Array.isArray(mat) ? mat : [mat]).forEach(x => x.dispose());
-      if (m.geometry && m.geometry !== boxGeo && m.geometry !== runeGeo && !(o as THREE.Sprite).isSprite) m.geometry.dispose();
+      if (m.geometry && m.geometry !== boxGeo && !(o as THREE.Sprite).isSprite) m.geometry.dispose();
     });
     this.root.removeFromParent();
   }
@@ -581,15 +581,6 @@ function eyeMesh(x: number, y: number, z: number, s: number, side: number, iris:
 }
 
 // ===================================================================== element FX
-const runeTex = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d')!;
-  x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); x.arc(64, 64, 58, 0, 7); x.stroke();
-  x.lineWidth = 2; x.beginPath(); x.arc(64, 64, 46, 0, 7); x.stroke();
-  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; x.fillStyle = '#fff'; x.fillRect(64 + Math.cos(a) * 52 - 3, 64 + Math.sin(a) * 52 - 3, 6, 6); }
-  x.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 * 2; x.lineTo(64 + Math.cos(a) * 44, 64 + Math.sin(a) * 44); } x.closePath(); x.stroke();
-  const t = new THREE.CanvasTexture(c); return t;
-})();
-const runeGeo = new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2);
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32;
   const x = c.getContext('2d')!;
@@ -616,18 +607,13 @@ class ElementFx {
   private auraT = 0;
 
   private halo?: THREE.Sprite;
-  private rune?: THREE.Mesh;
   private evolved: boolean;
   constructor(private c: Creature, pal: Palette, private aura: boolean, withLight: boolean, evolved = false) {
     this.evolved = evolved;
     if (evolved) {
-      // a soft element-coloured glow around the body; Lv4 adds a turning rune circle underfoot
+      // a soft element-coloured glow around the body; Lv4 makes it brighter
       this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: new THREE.Color(pal.glow).multiplyScalar(aura ? 0.3 : 0.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       this.halo.scale.setScalar(aura ? 1.2 : 0.9); this.halo.position.y = 0.3; c.root.add(this.halo);
-      if (aura) {
-        this.rune = new THREE.Mesh(runeGeo, new THREE.MeshBasicMaterial({ map: runeTex, color: new THREE.Color(pal.glow).multiplyScalar(1.0), transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
-        this.rune.position.y = 0.02; c.root.add(this.rune);
-      }
     }
     const N = 70;
     for (let i = 0; i < N; i++) this.parts.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1 });
@@ -701,7 +687,6 @@ class ElementFx {
       const k = 1 + Math.sin(time * 2.4) * 0.12;
       this.halo.scale.setScalar((this.aura ? 1.2 : 0.9) * k); this.halo.position.y = this.c.height * 0.45 / Math.max(0.01, this.c.root.scale.y);
     }
-    if (this.rune) this.rune.rotation.y = time * 0.6;
     if (this.aura) {
       this.auraT += dt;
       if (r() < dt * 14) {

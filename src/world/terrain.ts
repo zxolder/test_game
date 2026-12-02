@@ -12,7 +12,7 @@ import { heightAt, steepness } from './height';
 
 export const CHUNK = 16;
 const PROP_RADIUS = 3;  // chunks of ground + trees kept around the player
-const GRASS_RADIUS = 1; // chunks that also get grass blades (the expensive part)
+const GRASS_RADIUS = 2; // chunks that also get grass blades (the expensive part); the outer ring is thinner
 /** Area around the camp kept clear of trees. */
 const CAMP_CLEAR = (x: number, z: number) => Math.hypot(x - 6, z - 6) < 16;
 
@@ -91,17 +91,23 @@ export class Terrain {
 
   update(px: number, pz: number) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
-    const want = new Set<string>();
+    const want = new Set<string>(), todo: { c: Chunk; ring: number }[] = [];
+    let built = 0;
     for (let dz = -PROP_RADIUS; dz <= PROP_RADIUS; dz++) for (let dx = -PROP_RADIUS; dx <= PROP_RADIUS; dx++) {
       if (dx * dx + dz * dz > PROP_RADIUS * PROP_RADIUS + 1) continue;
       const cx = pcx + dx, cz = pcz + dz, key = `${cx},${cz}`;
       want.add(key);
       let c = this.chunks.get(key);
-      if (!c) { c = this.build(cx, cz); this.chunks.set(key, c); }
-      const near = Math.max(Math.abs(dx), Math.abs(dz)) <= GRASS_RADIUS;
-      if (near && !c.grass) c.grass = this.buildGrass(c);
+      const ring = Math.max(Math.abs(dx), Math.abs(dz));
+      if (!c) { if (ring > 1 && built++ > 0) continue; c = this.build(cx, cz); this.chunks.set(key, c); } // far chunks: one per frame
+      const near = ring <= GRASS_RADIUS;
+      // grass is the expensive part: build at most one patch per frame (closest first) so walking never hitches
+      if (near && !c.grass) todo.push({ c, ring });
+      else if (near && ring <= 1 && c.grass?.userData.full === false) todo.push({ c, ring });
       if (!near && c.grass) { dropGrass(c.grass); c.grass = undefined; }
     }
+    todo.sort((a, b) => a.ring - b.ring);
+    if (todo.length) { const t = todo[0], old = t.c.grass; t.c.grass = this.buildGrass(t.c, t.ring <= 1); if (old) dropGrass(old); }
     for (const [key, c] of this.chunks) if (!want.has(key)) {
       this.scene.remove(c.ground); c.ground.geometry.dispose();
       disposeGroup(c.props); if (c.grass) dropGrass(c.grass);
@@ -129,7 +135,8 @@ export class Terrain {
         c.lerp(new THREE.Color(vnoise(x * 2, z * 2) > 0.5 ? 0x6e6a62 : 0x585450), k);
         pos.setY(i, e < 0 ? Math.max(-60, e * 4 - 1.5 + (vnoise(x, z) - 0.5) * 2) : 0);
       } else {
-        pos.setY(i, heightAt(x, z));
+        // sit under the terrace ledges, so the voxel riser blocks cover the step instead of a sloped triangle
+        pos.setY(i, Math.min(heightAt(x, z), heightAt(x + 0.5, z), heightAt(x - 0.5, z), heightAt(x, z + 0.5), heightAt(x, z - 0.5)));
         // terrace risers and ledges show bare earth and stone
         const st = steepness(x, z);
         if (st > 0.5) c.lerp(new THREE.Color(vnoise(x * 1.7, z * 1.7) > 0.45 ? 0x7a6450 : 0x8a8478), Math.min(1, (st - 0.5) * 1.5));
@@ -195,10 +202,10 @@ export class Terrain {
     addCollider(key, tx - 0.55, tx + 0.55, tz - 0.55, tz + 0.55, vb.yOff, vb.yOff + 9);
   }
 
-  private buildGrass(ch: Chunk): THREE.Group {
+  private buildGrass(ch: Chunk, full = true): THREE.Group {
     const rng = new Rng(seedOf(ch.cx, ch.cz, 99));
     const x0 = ch.cx * CHUNK, z0 = ch.cz * CHUNK, grp = new THREE.Group();
-    const N = 11000, mesh = new THREE.InstancedMesh(bladeGeo, grassMat, N);
+    const N = full ? 11000 : 4500, mesh = new THREE.InstancedMesh(bladeGeo, grassMat, N);
     const d = new THREE.Object3D(), c = new THREE.Color(), cA = new THREE.Color(0x5f8a2a), cB = new THREE.Color(0x8db43c), cDry = new THREE.Color(0xb8a44a);
     let n = 0;
     for (let tries = 0; n < N && tries < N * 3; tries++) {
@@ -226,6 +233,7 @@ export class Terrain {
     }
     heads.count = f; heads.receiveShadow = true; grp.add(heads);
     this.scene.add(grp);
+    grp.userData.full = full;
     return grp;
   }
 }
