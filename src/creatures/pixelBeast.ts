@@ -37,52 +37,142 @@ function sdRC(px,py,pz,a,b,r1,r2){
   return(Math.sqrt(x2*a2*il2)+y*rr)*il2-r1}
 function smin(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25}
 
-/* frames 0-3 idle (breathing), 4-7 trot cycle (diagonal leg pairs swing and lift) */
-function pose(f){
-  const walk=f>=4, ph=(f%4)/4*Math.PI*2;
-  const br=walk?Math.abs(Math.sin(ph))*.8:Math.sin(ph), sw=Math.cos(ph)*(walk?2.4:1.6), hy=18.5+br*.35;
-  const step=(x,s,front)=>{if(!walk)return [x+.5,1.7];const a=ph+((front?s<0:s>0)?0:Math.PI);return [x+.5+Math.sin(a)*2.6,1.7+Math.max(0,Math.cos(a))*1.6]};
-  return {br,hy,
-    ears:[-1,1].map(s=>[[7,hy+4.5,s*3.8],[5.8,hy+12.8,s*5.4]]),
-    legs:[[4.5,3.2,2.1,1],[-4.8,3.6,2.4,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=step(x,s,fr);return [[x,6.5+br*.2,s*z],[fx,fy,s*z],r+.3,r]})),
-    tail:[[-6,9,0],[-11.5,11.5,sw*.4],[-14,17,sw*.8],[-12,22.5,sw]], tr:[3,4.6,5,3.6]};
-}
+/* ===== species shapes: SDF in fox units (x forward, y up, z sideways), materials 0-3 = spec.keys, 4 = glow ===== */
 let MAT=0;
-function foxMap(x,y,z,P){
-  let best, m;
-  let d=sdEll(x,y-(9+P.br*.2),z,8.5,6.6+P.br*.3,6.2); best=d; m=0;
-  let c=sdEll(x-5.5,y-9.5,z,4.6,5.4,4.8); if(c<1.5)c+=(vnoise(x*.5,y*.5,z*.5)-.5)*.9;
-  if(c<best){best=c;m=1} d=smin(d,c,2.5);
-  const hy=P.hy;
-  const h=sdEll(x-8.5,y-hy,z,7.4,7,7.6); if(h<best){best=h;m=0} d=smin(d,h,3);
-  for(let s=-1;s<=1;s+=2){let ch=sdEll(x-10,y-(hy-3.2),z-s*4.6,3.8,3,2.8);if(ch<1.2)ch+=(vnoise(x*.9+9,y*.9,z*.9)-.5)*1.2;if(ch<best){best=ch;m=1}d=smin(d,ch,1.5)}
-  const sn=sdEll(x-14.6,y-(hy-2.4),z,3.6,2.6,3); if(sn<best){best=sn;m=1} d=smin(d,sn,2);
-  for(const e of P.ears){const v=sdRC(x,y,z,e[0],e[1],3.4,.5);if(v<best){best=v;m=y>hy+9.6?2:0}d=smin(d,v,1.2)}
-  for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=y<2.9?1:0}d=smin(d,v,1.5)}
-  const tp=P.tail,tr=P.tr;
-  for(let i=0;i<3;i++){let v=sdRC(x,y,z,tp[i],tp[i+1],tr[i],tr[i+1]);if(v<2)v+=(vnoise(x*.55+3,y*.55,z*.55)-.5)*2;if(v<best){best=v;m=(i===2&&y>19.5)?3:0}d=smin(d,v,2)}
-  MAT=m; return d;
+const noiseBump=(d,x,y,z,f,a,o=0)=>d<a*1.5?d+(vnoise(x*f+o,y*f,z*f)-.5)*a:d;
+/* quadruped trot: frames 0-3 idle (breathing), 4-7 trot (diagonal leg pairs swing and lift) */
+function trot(f,amp=2.6,lift=1.6){
+  const walk=f>=4, ph=(f%4)/4*Math.PI*2;
+  const br=walk?Math.abs(Math.sin(ph))*.8:Math.sin(ph), sw=Math.cos(ph)*(walk?2.4:1.6);
+  const step=(x,s,front)=>{if(!walk)return [x+.5,1.7];const a=ph+((front?s<0:s>0)?0:Math.PI);return [x+.5+Math.sin(a)*amp,1.7+Math.max(0,Math.cos(a))*lift]};
+  return {walk,ph,br,sw,step};
 }
+/* hop: idle squash-breath, walk = crouch, leap, apex, land */
+function hop(f){const walk=f>=4,i=f%4;
+  return walk?{jy:[0,3.2,4.6,1.6][i],sq:[.84,1.08,1.04,.94][i],walk}:{jy:0,sq:[1,.97,.95,.97][i],walk};}
+const squash=(x,y,z,P)=>{const yy=(y-P.jy)/P.sq,k=1/Math.sqrt(P.sq);return [x*k,yy,z*k]};
+
+const SPECS={
+  emberfox:{keys:['base','belly','dark','accent'],
+    pose(f){const T=trot(f),hy=18.5+T.br*.35;
+      return {...T,hy,ears:[-1,1].map(s=>[[7,hy+4.5,s*3.8],[5.8,hy+12.8,s*5.4]]),
+        legs:[[4.5,3.2,2.1,1],[-4.8,3.6,2.4,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,6.5+T.br*.2,s*z],[fx,fy,s*z],r+.3,r]})),
+        tail:[[-6,9,0],[-11.5,11.5,T.sw*.4],[-14,17,T.sw*.8],[-12,22.5,T.sw]],tr:[3,4.6,5,3.6]}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdEll(x,y-(9+P.br*.2),z,8.5,6.6+P.br*.3,6.2); best=d; m=0;
+      let c=noiseBump(sdEll(x-5.5,y-9.5,z,4.6,5.4,4.8),x,y,z,.5,.9); if(c<best){best=c;m=1} d=smin(d,c,2.5);
+      const hy=P.hy;
+      const h=sdEll(x-8.5,y-hy,z,7.4,7,7.6); if(h<best){best=h;m=0} d=smin(d,h,3);
+      for(let s=-1;s<=1;s+=2){const ch=noiseBump(sdEll(x-10,y-(hy-3.2),z-s*4.6,3.8,3,2.8),x,y,z,.9,1.2,9);if(ch<best){best=ch;m=1}d=smin(d,ch,1.5)}
+      const sn=sdEll(x-14.6,y-(hy-2.4),z,3.6,2.6,3); if(sn<best){best=sn;m=1} d=smin(d,sn,2);
+      for(const e of P.ears){const v=sdRC(x,y,z,e[0],e[1],3.4,.5);if(v<best){best=v;m=y>hy+9.6?2:0}d=smin(d,v,1.2)}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=y<2.9?1:0}d=smin(d,v,1.5)}
+      const tp=P.tail,tr=P.tr;
+      for(let i=0;i<3;i++){let v=noiseBump(sdRC(x,y,z,tp[i],tp[i+1],tr[i],tr[i+1]),x,y,z,.55,2,3);if(v<best){best=v;m=(i===2&&y>19.5)?3:0}d=smin(d,v,2)}
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.7,.05,s*.71];return {p:[8.5+7.4*n[0],P.hy+7*n[1],7.6*n[2]],n,w:2,blush:true}})},
+    nose(P){return [18,P.hy-1.6,0]},
+    fx(P){const t=P.tail[3];return [{p:[t[0],t[1]+3,t[2]],kind:'fire'}]}},
+
+  shadecat:{keys:['base','belly','dark','accent'],eye:{5:[255,214,80],6:[255,255,230],7:[200,120,30]},eyeGlow:true,
+    pose(f){const T=trot(f,2.2,1.3),hy=16.5+T.br*.3;
+      return {...T,hy,ears:[-1,1].map(s=>[[6.8,hy+4,s*3.4],[6.2,hy+9.6,s*4.4]]),
+        legs:[[4,2.6,1.7,1],[-4.4,2.8,1.9,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,6.5+T.br*.2,s*z],[fx,fy,s*z],r+.2,r]})),
+        tail:[[-6.5,9,0],[-12,9.5,T.sw*.5],[-15,15,T.sw*.9],[-13.5,22,T.sw*1.2]]}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdEll(x,y-(8.8+P.br*.2),z,8,5.6+P.br*.3,5); best=d; m=0;
+      const ch=sdEll(x-5,y-9,z,3.8,4.2,3.8); if(ch<best){best=ch;m=1} d=smin(d,ch,2.5);
+      const hy=P.hy, h=sdEll(x-8,y-hy,z,6.4,5.8,6.6); if(h<best){best=h;m=0} d=smin(d,h,2.6);
+      const sn=sdEll(x-13,y-(hy-1.8),z,2.6,2,2.4); if(sn<best){best=sn;m=1} d=smin(d,sn,1.6);
+      for(const e of P.ears){const v=sdRC(x,y,z,e[0],e[1],2.8,.35);if(v<best){best=v;m=0}d=smin(d,v,1)}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=0}d=smin(d,v,1.2)}
+      const tp=P.tail; for(let i=0;i<3;i++){const v=sdRC(x,y,z,tp[i],tp[i+1],1.6-i*.15,1.45-i*.15);if(v<best){best=v;m=0}d=smin(d,v,1.2)}
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.72,.12,s*.68];return {p:[8+6.4*n[0],P.hy+5.8*n[1],6.6*n[2]],n,w:2}})},
+    nose(P){return [15.4,P.hy-1.4,0]},
+    fx(P){const t=P.tail[3];return [{p:[t[0],t[1]+2,t[2]],kind:'violet'}]}},
+
+  mossshell:{keys:['base','belly','hard','soft'],accentFlowers:true,
+    pose(f){const T=trot(f,1.6,1.1);return {...T,hb:T.walk?Math.sin(T.ph*2)*.4:T.br*.3,
+      legs:[[5.5,1],[-5.5,0]].flatMap(([x,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,5,s*7.2],[fx,fy-.4,s*7.8]]}))}},
+    map(x,y,z,P){
+      let best,m;
+      let sh=Math.max(sdEll(x,y-6.5,z,11,8.5,10),3.5-y); sh=noiseBump(sh,x,y,z,.6,.8,5);
+      best=sh; m=(y>11.2+vnoise(x*.4,z*.4,1)*2)?3:2; let d=sh;
+      const rim=sdEll(x,y-5,z,12,2.4,11); if(rim<best){best=rim;m=2} d=smin(d,rim,1);
+      const pl=sdEll(x,y-4,z,10,2.2,9); if(pl<best){best=pl;m=1} d=Math.min(d,pl);
+      for(const [fx,fz] of [[-3,-3],[2.5,2.5],[-1,4.5]]){const fy=6.5+8.5*Math.sqrt(Math.max(0,1-(fx/11)**2-(fz/10)**2));const v=sdEll(x-fx,y-fy,z-fz,1.4,1.1,1.4);if(v<best){best=v;m=10}d=Math.min(d,v)}
+      const hy=7.5+P.hb, h=sdEll(x-14,y-hy,z,4.6,4.2,4.4); if(h<best){best=h;m=0} d=smin(d,h,1.5);
+      const nk=sdRC(x,y,z,[8,5.5,0],[12.5,hy-.5,0],2.6,2.3); if(nk<best){best=nk;m=0} d=smin(d,nk,1.5);
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],2.7,2.9);if(v<best){best=v;m=0}d=smin(d,v,1)}
+      const tl=sdEll(x+11.5,y-4,z,2,1.4,1.4); if(tl<best){best=tl;m=0} d=smin(d,tl,1);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.62,.3,s*.72];return {p:[14+4.6*n[0],7.5+P.hb+4.2*n[1],4.4*n[2]],n,w:2}})},
+    nose(P){return null}},
+
+  bubblefrog:{keys:['base','belly','hard','accent'],
+    pose(f){return hop(f)},
+    map(x0,y0,z0,P){
+      const [x,y,z]=squash(x0,y0,z0,P);
+      let best,m;
+      let d=sdEll(x,y-5.5,z,8,5,8); best=d; m=0;
+      const hd=sdEll(x-4.5,y-7.5,z,6.5,4.6,7.6); if(hd<best){best=hd;m=0} d=smin(d,hd,3);
+      if(m===0&&(y<4||x>8.5&&y<6.5))m=1;
+      if(m===0&&vnoise(x*.55,y*.55,z*.55)>.68)m=2;
+      for(const s of [-1,1]){
+        const eb=sdEll(x-6,y-11.2,z-s*4.2,2.8,2.8,2.8); if(eb<best){best=eb;m=0} d=smin(d,eb,1.2);
+        const bl=sdEll(x+3.5,y-3.2,z-s*6.8,4.8,3.2,2.6); if(bl<best){best=bl;m=0} d=smin(d,bl,1.5);
+        const ft=sdEll(x-.5,y-.9,z-s*8,3.2,.9,2.2); if(ft<best){best=ft;m=0} d=smin(d,ft,1);
+        const fl=sdRC(x,y,z,[4.5,4,s*4.6],[6,.8,s*5.6],1.4,1.1); if(fl<best){best=fl;m=0} d=smin(d,fl,1);
+      }
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.72,.32,s*.62],c=[6,11.2*P.sq+P.jy,4.2*s];return {p:[c[0]+2.8*n[0],c[1]+2.8*n[1],c[2]+2.8*n[2]],n,w:3}})},
+    nose(P){return null},
+    fx(P){return [{p:[-2,15+P.jy,-5],kind:'bubble'},{p:[3,18+P.jy*.5,6],kind:'bubble'}]}},
+
+  mushkin:{keys:['base','belly','hard','soft'],
+    pose(f){return hop(f)},
+    map(x0,y0,z0,P){
+      const [x,y,z]=squash(x0,y0,z0,P);
+      let best,m;
+      let cap=Math.max(sdEll(x,y-18.5,z,10.5,6.6,10.5),15.2-y); best=cap; m=2;
+      if(cap<.6){for(const q of SPOTS){if(Math.hypot(x-q[0],y-q[1],z-q[2])<2.3){m=3;break}}}
+      let d=cap;
+      const gill=sdEll(x,y-15.6,z,9.6,1.3,9.6); if(gill<best){best=gill;m=1} d=smin(d,gill,.8);
+      const bd=sdEll(x,y-8.8,z,6.2,7.2,6.2); if(bd<best){best=bd;m=y<7?0:1} d=smin(d,bd,1.5);
+      for(const s of [-1,1]){
+        const ft=sdEll(x-1,y-1.6,z-s*2.7,2.5,1.6,1.9); if(ft<best){best=ft;m=0} d=smin(d,ft,1);
+        const ar=sdRC(x,y,z,[.5,10,s*5.4],[2,6,s*7],1.4,1.2); if(ar<best){best=ar;m=1} d=smin(d,ar,1);
+      }
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.9,.02,s*.43];return {p:[6.2*n[0],11*P.sq+P.jy+7.2*n[1],6.2*n[2]],n,w:2,blush:true}})},
+    nose(P){return null},
+    fx(P){return [{p:[0,26+P.jy,0],kind:'spore'}]}},
+};
+const SPOTS=[];{for(let i=0;i<9;i++){const a=i*2.39996,r=Math.sqrt((i+.5)/9)*.92;const dx=Math.cos(a)*r,dz=Math.sin(a)*r;const dy=Math.sqrt(Math.max(0,1-dx*dx-dz*dz));SPOTS.push([dx*10.5,18.5+dy*6.6,dz*10.5])}}
+
 function cam(yaw){const p=.42,cp=Math.cos(p),sp=Math.sin(p),sa=Math.sin(yaw),ca=Math.cos(yaw);
   return {v:[sa*cp,sp,ca*cp],r:[ca,0,-sa],u:[-sp*sa,cp,-sp*ca]}}
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
 /* geometry pass -> per-pixel material + tone (colour applied later so palettes swap instantly) */
-function renderFox(yaw,f){
-  const P=pose(f),{v,r,u}=cam(yaw);
+function renderBeast(spec,yaw,f){
+  const P=spec.pose(f),{v,r,u}=cam(yaw),map=spec.map;
   const L=[-.55*r[0]+.75*u[0]+.5*v[0],-.55*r[1]+.75*u[1]+.5*v[1],-.55*r[2]+.75*u[2]+.5*v[2]];const ll=Math.hypot(...L);L[0]/=ll;L[1]/=ll;L[2]/=ll;
   const mat=new Int8Array(S*S).fill(-1),tone=new Int8Array(S*S),dep=new Float32Array(S*S).fill(1e9);
   for(let py=0;py<S;py++)for(let px=0;px<S;px++){
     const sx=(px+.5-OX)/ZS,sy=(OY-(py+.5))/ZS;
     const ox=r[0]*sx+u[0]*sy+v[0]*40,oy=r[1]*sx+u[1]*sy+v[1]*40,oz=r[2]*sx+u[2]*sy+v[2]*40;
     let t=0,hit=false;
-    for(let i=0;i<70;i++){const d=foxMap(ox-v[0]*t,oy-v[1]*t,oz-v[2]*t,P);if(d<.04){hit=true;break}t+=Math.max(d*.85,.02);if(t>80)break}
+    for(let i=0;i<70;i++){const d=map(ox-v[0]*t,oy-v[1]*t,oz-v[2]*t,P);if(d<.04){hit=true;break}t+=Math.max(d*.8,.02);if(t>80)break}
     if(!hit)continue;
-    const x=ox-v[0]*t,y=oy-v[1]*t,z=oz-v[2]*t; foxMap(x,y,z,P); const m=MAT; const e=.25;
-    let nx=foxMap(x+e,y,z,P)-foxMap(x-e,y,z,P),ny=foxMap(x,y+e,z,P)-foxMap(x,y-e,z,P),nz=foxMap(x,y,z+e,P)-foxMap(x,y,z-e,P);
+    const x=ox-v[0]*t,y=oy-v[1]*t,z=oz-v[2]*t; map(x,y,z,P); const m=MAT; const e=.25;
+    let nx=map(x+e,y,z,P)-map(x-e,y,z,P),ny=map(x,y+e,z,P)-map(x,y-e,z,P),nz=map(x,y,z+e,P)-map(x,y,z-e,P);
     const nl=Math.hypot(nx,ny,nz)||1;nx/=nl;ny/=nl;nz/=nl;
     const lam=nx*L[0]+ny*L[1]+nz*L[2];
-    const ao=.6+.4*Math.min(1,Math.max(0,foxMap(x+nx*2.5,y+ny*2.5,z+nz*2.5,P)/2.5));
+    const ao=.6+.4*Math.min(1,Math.max(0,map(x+nx*2.5,y+ny*2.5,z+nz*2.5,P)/2.5));
     let s=(lam*.5+.5)*ao+(y-12)*.005+bayer(px,py)*.035;
     const k=py*S+px; mat[k]=m; dep[k]=t;
     tone[k]=s<.36?0:s<.5?1:s<.68?2:s<.84?3:4;
@@ -98,32 +188,35 @@ function renderFox(yaw,f){
   /* face: animal eyes + nose, placed on the 3D head and depth-tested */
   const proj=p=>[Math.floor(dot(p,r)*ZS+OX),Math.floor(OY-dot(p,u)*ZS),40-dot(p,v)];
   const vis=(p,n,lim)=>{const f=dot(n,v);if(f<lim)return null;const [qx,qy,qt]=proj(p);const k=qy*S+qx;if(qx<0||qy<0||qx>=S||qy>=S||mat[k]<0||Math.abs(dep[k]-qt)>2.2)return null;return [qx,qy,f]};
-  const hy=P.hy;
-  for(const s of [-1,1]){
-    const n=[.7,.05,s*.71];const p=[8.5+7.4*n[0],hy+7*n[1],7.6*n[2]];const q=vis(p,n,.12);if(!q)continue;
-    const [ex,ey,f]=q,w=f>.5?2:1,set=(x,y,c)=>{if(x>=0&&y>=0&&x<S&&y<S&&mat[y*S+x]>=0){mat[y*S+x]=c}};
-    for(let i=0;i<w;i++){set(ex+i,ey-2,5);set(ex+i,ey-1,5);set(ex+i,ey,5);set(ex+i,ey+1,7)}
-    if(w===2)set(ex,ey-1,6);
-    const outward=dot(p,r)>dot([8.5,hy,0],r)?w:-1; if(f>.3)set(ex+outward,ey+2,8);
+  const set=(x,y,c)=>{if(x>=0&&y>=0&&x<S&&y<S&&mat[y*S+x]>=0){mat[y*S+x]=c}};
+  for(const E of spec.eyes(P)){
+    const q=vis(E.p,E.n,.12);if(!q)continue;
+    const [ex,ey,f]=q,w=f>.5?E.w:Math.max(1,E.w-1);
+    for(let i=0;i<w;i++){set(ex+i,ey-2,5);set(ex+i,ey-1,5);set(ex+i,ey,5);set(ex+i,ey+1,7);if(w>2)set(ex+i,ey-3,5)}
+    if(w>=2)set(ex,ey-1,6);
+    if(E.blush){const c=[E.p[0],E.p[1],0],outward=dot(E.p,r)>dot(c,r)?w:-1; if(f>.3)set(ex+outward,ey+2,8);}
   }
-  const nq=vis([18,hy-1.6,0],[1,0,0],-.25); if(nq){const [x,y]=nq;mat[y*S+x]=9;if(dot([1,0,0],v)>.8&&x+1<S)mat[y*S+x+1]=9}
-  const tip=P.tail[3],tq=proj([tip[0],tip[1]+3,tip[2]]),tk=tq[1]*S+tq[0];
-  const behind=tq[0]>=0&&tq[1]>=0&&tq[0]<S&&tq[1]<S&&mat[tk]>=0&&dep[tk]<tq[2]-2;
-  return {mat,tone:out,tip:[tq[0],tq[1]],behind};
+  const np=spec.nose(P); if(np){const nq=vis(np,[1,0,0],-.25); if(nq){const [x,y]=nq;mat[y*S+x]=9;if(dot([1,0,0],v)>.8&&x+1<S)mat[y*S+x+1]=9}}
+  const fx=(spec.fx?spec.fx(P):[]).map(F=>{const q=proj(F.p),k=q[1]*S+q[0];
+    const behind=q[0]>=0&&q[1]>=0&&q[0]<S&&q[1]<S&&mat[k]>=0&&dep[k]<q[2]-2; return {...F,x:q[0],y:q[1],behind}});
+  return {mat,tone:out,fx};
 }
-const PALS={
-  normal:{0:0xe8742a,1:0xfbe6c8,2:0x3a2420,3:0xffc060},
-  shiny:{0:0xe6e2ee,1:0xffffff,2:0x3a3c58,3:0x9cc8ff}
-};
 const FIX={5:[42,20,8],6:[255,252,240],7:[150,78,30],8:[242,150,140],9:[40,22,18]};
-function paint(g,pal){const R={};for(const k in pal)R[k]=ramp(pal[k]);
+function paint(g,spec,pal){const R={};spec.keys.forEach((k,i)=>R[i]=ramp(pal[k]));R[4]=ramp(pal.glow);R[10]=ramp(pal.accent);
+  const FX={...FIX,...(spec.eye||{})};
   const c=mk(S,S),x=c.getContext('2d'),im=x.createImageData(S,S),D=im.data;
-  for(let i=0;i<S*S;i++){const m=g.mat[i];if(m<0)continue;const col=m>=5?FIX[m]:R[m][g.tone[i]];D[i*4]=col[0];D[i*4+1]=col[1];D[i*4+2]=col[2];D[i*4+3]=255}
-  x.putImageData(im,0,0);return c}
+  const gc=mk(S,S),gx=gc.getContext('2d'),gi=gx.createImageData(S,S),G=gi.data;
+  for(let i=0;i<S*S;i++){const m=g.mat[i];if(m<0)continue;
+    const col=(m<5||m===10)?R[m][g.tone[i]]:FX[m];
+    D[i*4]=col[0];D[i*4+1]=col[1];D[i*4+2]=col[2];D[i*4+3]=255;
+    if(m===4||spec.eyeGlow&&(m===5||m===6||m===7)){G[i*4]=col[0];G[i*4+1]=col[1];G[i*4+2]=col[2];G[i*4+3]=255}}
+  x.putImageData(im,0,0);gx.putImageData(gi,0,0);return {c,gc}}
 
-/* ---------- flames ---------- */
+/* ---------- particles ---------- */
 const FIRE=['#fff6c8','#ffe27a','#ffb03a','#ff7a2a','#d8442a'];
 const BLUE=['#f0ffff','#b8f0ff','#6cd4ff','#3a8ae8','#2a4ab8'];
+const VIOLET=['#fff0ff','#e8c0ff','#c48cff','#9a5ae8','#5a2a9a'];
+const SPORE=['#fff8ff','#e8d8ff','#c4a0ff','#a07ae0','#7a5ab8'];
 function flame(ctx,gctx,x,y,t,n,h,w,cols,seed){
   for(let i=0;i<n;i++){const ph=(t*1.3+i/n+h3(i,seed,1)*.5)%1;const sway=Math.sin(i*12.9+t*5+seed)*(1-ph)*w*.5;
     const px=Math.round(x+sway+(h3(i,seed,2)-.5)*w*(1-ph)),py=Math.round(y-ph*h*(.6+.4*h3(i,seed,3)));
@@ -132,39 +225,57 @@ function flame(ctx,gctx,x,y,t,n,h,w,cols,seed){
     if(gctx){gctx.fillStyle=cols[Math.min(4,ci+1)];gctx.fillRect(px-1,py-1,sz+2,sz+2)}}
   ctx.fillStyle=cols[0];ctx.fillRect(Math.round(x)-1,Math.round(y)-1,2,2);
 }
-
+function sparkle(ctx,gctx,x,y,t,n,h,w,cols,seed){
+  for(let i=0;i<n;i++){const ph=(t*.7+i/n+h3(i,seed,1)*.4)%1;
+    const px=Math.round(x+(h3(i,seed,2)-.5)*w+Math.sin(ph*6+i)*1.5),py=Math.round(y+4-ph*h);
+    ctx.fillStyle=cols[1+(i%2)];ctx.fillRect(px,py,1,1);gctx.fillStyle=cols[2];gctx.fillRect(px,py,1,1)}
+}
+function bubble(ctx,gctx,x,y,t,seed,cols){const r=2+((seed+Math.floor(t*4))%2),yy=Math.round(y-(t%1)*3);
+  for(let a=0;a<12;a++){const px=Math.round(x+Math.cos(a/12*6.283)*r),py=Math.round(yy+Math.sin(a/12*6.283)*r);ctx.fillStyle=a===8?cols[0]:cols[2];ctx.fillRect(px,py,1,1)}
+  ctx.fillStyle=cols[0];ctx.fillRect(Math.round(x)-1,yy-1,1,1);gctx.fillStyle=cols[3];gctx.fillRect(Math.round(x)-1,yy-1,1,1);}
+function drawFx(ctx,gctx,F,t,seed){
+  if(F.kind==='fire')flame(ctx,gctx,F.x,F.y,t,16,9,5,FIRE,seed);
+  else if(F.kind==='violet')flame(ctx,gctx,F.x,F.y,t,10,6,3.5,VIOLET,seed);
+  else if(F.kind==='spore')sparkle(ctx,gctx,F.x,F.y,t,7,12,16,SPORE,seed);
+  else if(F.kind==='bubble')bubble(ctx,gctx,F.x,F.y,t,seed,BLUE);
+}
 
 const DIRS = 8, FR = 8;
-type Atlas = { map: THREE.Texture; emi: THREE.Texture };
+type Atlas = { map: THREE.Texture; emi: THREE.Texture; h: number };
 const cache: Record<string, Atlas> = {};
-function atlas(shiny: boolean): Atlas {
-  const key = shiny ? 'shiny' : 'normal';
+export const PIXEL_IDS = Object.keys(SPECS);
+function atlas(id: string, shiny: boolean, pal: any): Atlas {
+  const key = id + (shiny ? ':s' : '');
   if (cache[key]) return cache[key];
+  const spec = SPECS[id];
   const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
   const bx = base.getContext('2d'), gx = glow.getContext('2d');
   gx.fillStyle = '#000'; gx.fillRect(0, 0, glow.width, glow.height);
+  let top = S;
   for (let d = 0; d < DIRS; d++) for (let f = 0; f < FR; f++) {
-    const g = renderFox(d * Math.PI / 4, f), sp = paint(g, PALS[key]);
+    const g = renderBeast(spec, d * Math.PI / 4, f), { c: sp, gc } = paint(g, spec, pal);
+    if (f === 0) for (let i = 0; i < S * S; i++) if (g.mat[i] >= 0) { top = Math.min(top, Math.floor(i / S)); break; }
     const fl = mk(S, S), fc = fl.getContext('2d'), gl = mk(S, S), glc = gl.getContext('2d');
-    flame(fc, glc, g.tip[0], g.tip[1], (f % 4) * 0.25, 16, 9, 5, FIRE, d);
-    const x0 = f * S, y0 = d * S;
-    if (g.behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
+    g.fx.forEach((F, i) => drawFx(fc, glc, F, (f % 4) * 0.25, d + i * 7));
+    const x0 = f * S, y0 = d * S, behind = g.fx.some(F => F.behind);
+    if (behind) { bx.drawImage(fl, x0, y0); bx.drawImage(sp, x0, y0); }
     else { bx.drawImage(sp, x0, y0); bx.drawImage(fl, x0, y0); }
-    gx.drawImage(fl, x0, y0);
+    gx.drawImage(gc, x0, y0); gx.drawImage(fl, x0, y0);
   }
   const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
-  return cache[key] = { map: tex(base), emi: tex(glow) };
+  return cache[key] = { map: tex(base), emi: tex(glow), h: OY - top, base, glow };
 }
+export function beastSheet(id: string, pal: any) { return atlas(id, false, pal); }
 
 /** Billboard that replaces the voxel body. `localHeight` is the creature height in root-local units. */
 export class PixelBeast {
   readonly mesh: THREE.Mesh;
   private map: THREE.Texture; private emi: THREE.Texture;
   private dir = 0; private frame = 0; private bob = 0;
-  constructor(root: THREE.Object3D, localHeight: number, shiny: boolean) {
-    const a = atlas(shiny);
+  constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any) {
+    const a = atlas(id, shiny, pal);
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true;
-    const px = localHeight / 43;
+    const px = localHeight / a.h;
     const geo = new THREE.PlaneGeometry(S * px, S * px); geo.translate(0, (OY - S / 2) * px, 0);
     const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
     const mat = new THREE.MeshLambertMaterial({ map: this.map, emissiveMap: this.emi, emissive: 0xffffff, emissiveIntensity: 1.6, alphaTest: .5, side: THREE.DoubleSide });
