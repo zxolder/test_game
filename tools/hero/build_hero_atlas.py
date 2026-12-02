@@ -1,28 +1,28 @@
 import numpy as np, json
 from PIL import Image
-src=Image.open('src.png').convert('RGB'); A=np.array(src).astype(int)
-R,G,B=A[...,0],A[...,1],A[...,2]
-green=(G>140)&(G>R+50)&(G>B+50)
-# despill
-mx=np.maximum(R,B); G2=np.where(G>mx+10, np.minimum(G, (mx*1.05).astype(int)), G)
-A2=np.stack([R,G2,B],-1).astype(np.uint8)
-alpha=(~green).astype(np.uint8)*255
-# loose green-ish edge pixels -> transparent
-alpha[(G>R+25)&(G>B+25)&(G>110)]=0
-RGBA=np.dstack([A2,alpha])
+def key(path):
+  A=np.array(Image.open(path).convert('RGB')).astype(int)
+  R,G,B=A[...,0],A[...,1],A[...,2]
+  green=(G>140)&(G>R+50)&(G>B+50)
+  mx=np.maximum(R,B); G2=np.where(G>mx+10, np.minimum(G, (mx*1.05).astype(int)), G)
+  A2=np.stack([R,G2,B],-1).astype(np.uint8)
+  alpha=(~green).astype(np.uint8)*255
+  alpha[(G>R+25)&(G>B+25)&(G>110)]=0   # loose green-ish edge pixels
+  return np.dstack([A2,alpha])
+RGBA=key('src.png'); SIDE=key('side.png')
 HW,HH,HOY,TH=112,80,78,64
 top=[(71,343),(379,636),(669,901),(953,1182),(1245,1496)]
 gcols=[(43,257),(266,474),(479,683),(690,901),(939,1151),(1203,1424)]
 grows=[(326,492),(494,640),(638,776),(776,897),(897,1014)]
-def cell(x0,x1,y0,y1):
-  sub=RGBA[y0:y1,x0:x1]; m=sub[...,3]>0
+def cell(x0,x1,y0,y1,src=None):
+  sub=(RGBA if src is None else src)[y0:y1,x0:x1]; m=sub[...,3]>0
   ys,xs=np.where(m); sub=sub[ys.min():ys.max()+1, xs.min():xs.max()+1]
   return sub
 def glowmask(c):
   r,g,b=c[...,0].astype(int),c[...,1].astype(int),c[...,2].astype(int)
   return (c[...,3]>0)&(r>215)&(g>100)&(b<140)&(r-b>110)
-def down(c, th):
-  h,w=c.shape[:2]; s=th/h; W=max(1,round(w*s))
+def down(c, th, s=None):
+  h,w=c.shape[:2]; s=s or th/h; th=max(1,round(h*s)); W=max(1,round(w*s))
   gm=glowmask(c)
   # head centre: centroid of top 40% rows (excluding glow)
   top=(c[...,3]>0)&~gm; top[int(h*.4):]=False; hx=np.where(top)[1].mean()*s
@@ -44,6 +44,10 @@ frames={}
 for v in range(5):
   fl=[cells[('top',v)]]*6
   one=down(fl[0],TH); frames[v]=[one]*6
+# real walk cycle for the side view (user's 1x6 sheet): one shared scale so strides keep their proportions
+sc=[cell(a,b,150,600,SIDE) for a,b in [(23,341),(372,690),(713,1070),(1080,1386),(1415,1753),(1785,2123)]]
+s0=TH/sc[0].shape[0]; frames[2]=[down(c,TH,s0) for c in sc]
+REAL={2}
 # palette: quantise all sprite pixels together
 allpx=np.concatenate([f[0][f[1]] for v in frames for f in frames[v]]).astype(np.uint8)
 pal=Image.fromarray(allpx.reshape(1,-1,3),'RGB').quantize(40,method=Image.Quantize.MEDIANCUT)
@@ -61,8 +65,9 @@ for d,(v,flip) in enumerate(DIRS):
     ys,xs=np.where(m)
     for y,x in zip(ys,xs):
       X,Y=x+ox,y+oy
-      if f==1 and y>h-9: Y-=1   # idle breath: feet stay planted
-      if f>=2:  # walk: body bobs, the two feet lift in turn (original pixel kept underneath = no holes)
+      if v in REAL: pass
+      elif f==1 and y>h-9: Y-=1   # idle breath: feet stay planted
+      if f>=2 and v not in REAL:  # walk: body bobs, the two feet lift in turn (original pixel kept underneath = no holes)
         ph=f-2; left=x+ox<HW/2; lifted=(ph==0 and left) or (ph==2 and not left)
         if not (lifted and y>h-4) and 0<=X<HW and 0<=Y<HH and not tile[Y,X,3]:
           tile[Y,X,:3]=rgb[y,x]; tile[Y,X,3]=255
