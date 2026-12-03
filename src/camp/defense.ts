@@ -52,6 +52,8 @@ export class Defense {
   onDrops?: (sp: import('../creatures/species').Species[], boss: boolean) => void;
   /** Called when the chapter boss falls. */
   onBoss?: () => void;
+  /** Called when the chapter boss's wave begins. */
+  onChief?: () => void;
   private shots: Shot[] = [];
   private layer = document.createElement('div');
   private prompt = document.createElement('div');
@@ -303,7 +305,7 @@ export class Defense {
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
         for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0, els: w.els });
-        if (chief) this.queue.push({ route: w.routes[0], lv: 8, t: 3, boss: true });
+        if (chief) { this.queue.push({ route: w.routes[0], lv: 8, t: 3, boss: true }); this.onChief?.(); }
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，它的根壁會擋住整條路！' : `${w.n} 隻從${w.routes.map(r => r.name).join('和')}爬上來了`);
         this.waveT = 10;
       }

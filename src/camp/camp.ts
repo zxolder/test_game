@@ -289,6 +289,7 @@ export class Camp {
     const p = this.near; if (!p || this.over) return;
     if (this.damaged.includes(p.id)) return this.repair(p);
     const lv = this.lv[p.id] ?? 0; if (lv >= (MAX_LV[p.id] ?? 3)) return;
+    const locked = lv === 0 ? this.lock(p.id) : null; if (locked) return this.toast(locked, '#ffd27a');
     if (lv >= (CH1_LV[p.id] ?? 99)) return this.toast('需要第 2 章的素材才能再升級', '#ffd27a');
     const cost = COSTS[p.id][lv];
     const cap = this.explore.cap?.() ?? 99;
@@ -327,6 +328,10 @@ export class Camp {
     const w = this.worker('tower'), r = this.defense.bossRoute();
     if (w && r) this.planText += `，${w.c.name}看到頭目會從${r}來`;
   }
+  /** Set by the story: a reason a building can't be built yet (null = free). */
+  lock: (id: string) => string | null = () => null;
+  /** Set by the story: the chapter boss fell. */
+  onClear?: () => void;
   /** Set by the world: true once every ruin on the island is lit. */
   bossReady: () => boolean = () => false;
   chapterClear = (() => { try { return localStorage.getItem('bf.ch1') === '1'; } catch { return false; } })();
@@ -334,7 +339,8 @@ export class Camp {
     for (const m of this.battle.party) if (!m.stay || m.post) { addBond(m, 5); if (m.log) m.log.boss++; }
     this.battle.save();
     this.chapterClear = true; try { localStorage.setItem('bf.ch1', '1'); } catch { /* ignore */ }
-    this.banner('第 1 章 完', '森冠巨龜倒下了，碎空之眼的光柱接上了天空。始源島恢復了平靜……（晶石 +12）', true);
+    this.banner('第 1 章 完', '森冠巨龜醒過來了，碎空之眼的光柱接上了天空。始源島恢復了平靜……（晶石 +12）', true);
+    this.onClear?.();
   }
 
   private sleep() {

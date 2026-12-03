@@ -13,6 +13,7 @@ import { buildHouse } from './house';
 import { Player } from './player';
 import { Terrain } from './terrain';
 import { Wildlife } from './wildlife';
+import { Story } from '../story/story';
 
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
@@ -26,6 +27,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   // only the keys you always need; everything else shows up as a prompt where it applies
   hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · 拖曳滑鼠轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
 
+  const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
   const terrain = new Terrain(scene);
   dustMotes(scene);
@@ -42,6 +44,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   explore.day = () => camp.day;
   explore.busy = id => camp.beacons.list.some(b => b.node === id);
   camp.bossReady = () => ruins.count >= ruins.sites.length;
+  const story = new Story(scene, terrain, battle, camp, explore, ruins, player, fresh);
+  camp.defense.onChief = () => story.fire('chief'); camp.onClear = () => story.fire('boss_down');
   battle.isNight = () => camp.hour >= 19 || camp.hour < 6;
   const stam = Object.assign(document.createElement('div'), { className: 'stamina' }); stam.innerHTML = '<i></i>'; document.body.appendChild(stam);
   terrain.update(player.p.x, player.p.z);
@@ -82,7 +86,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const clock = new THREE.Clock(), tmp = new THREE.Vector3();
   let time = 0, chunkT = 0;
   function frame() {
-    const dt = Math.min(0.05, clock.getDelta()); time += dt; U.uTime.value = time;
+    const rdt = Math.min(0.05, clock.getDelta()), dt = story.dialog.open ? 0 : rdt; time += dt; U.uTime.value = time;
     if (keys.KeyQ) cam.yawT += dt * 1.6; if (keys.KeyE) cam.yawT -= dt * 1.6;
     player.update(dt, time, keys, cam.yaw);
     const p = player.p;
@@ -94,11 +98,12 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);
     ruins.update(p, camera, time);
+    story.update(rdt, camera);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
-    cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, dt * 6);
+    cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);
     const fc = battle.focus; // during a fight, frame the whole ring instead of just the player
-    cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, dt * (fc ? 2.5 : 5)));
+    cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, rdt * (fc ? 2.5 : 5)));
     const dist = cam.dist * (fc ? 1.25 : 1);
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * dist, cam.target.y + sp * dist, cam.target.z + Math.cos(cam.yaw) * cp * dist);
@@ -130,6 +135,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
+  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
   frame();
 }
