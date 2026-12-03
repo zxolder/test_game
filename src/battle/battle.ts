@@ -128,6 +128,7 @@ const fadeTex = (() => {
 export class Battle {
   party: Member[] = [];
   active = false;
+  private downEl = Object.assign(document.createElement('div'), { className: 'downtimer' });
   /** Set by the camp: beast den raises the party size, the forge makes contracts easier. */
   contractBonus = 0;
   /** Out in the dark wild the party does not recover on its own. */
@@ -441,6 +442,12 @@ export class Battle {
       this.hero.down -= dt; p.set(CAMP.x + 1.6, 0, CAMP.z + 1.2); // on the camp ground (keeping the height you fell at left you stuck under a ledge until you jumped)
       if (this.hero.down <= 0) { this.hero.hp = 50; this.toast('你在營火旁醒來了', '#ffe7a0'); this.renderParty(); }
     }
+    // knocked out: a big countdown in the middle of the screen (the hero lies by the fire until it ends, worldView)
+    if (this.hero.down > 0) {
+      if (!this.downEl.isConnected) document.body.appendChild(this.downEl);
+      const html = `你倒下了<b>${Math.ceil(this.hero.down)}</b><small>秒後在營火旁醒來</small>`;
+      if (this.downEl.innerHTML !== html) this.downEl.innerHTML = html;
+    } else if (this.downEl.isConnected) this.downEl.remove();
     if (!this.active) {
       this.follow(dt, time, playerMoving);
       // tougher regions: creatures come at you

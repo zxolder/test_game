@@ -27,6 +27,7 @@ import type { MapMark } from '../world/mapIcons';
 import { HINTS, QUESTS, SCENES, SPEAKERS, type Line, type NpcId, type Scene } from './ch1Script';
 
 const KEY = 'bf.story';
+const GOAL_BOSS = '首領夜：今晚森冠巨龜會來，天黑前回營火邊守住營地';
 const POR: Record<NpcId, string> = { ola: porOla, kuri: porKuri, bell: porBell };
 interface Save { seen: string[]; aff: Partial<Record<NpcId, number>>; flags: string[]; quests: Record<string, 'on' | 'done'>; goal: string }
 
@@ -136,7 +137,7 @@ export class Story {
   private prompt = document.createElement('div');
   private goalEl = document.createElement('div');
   private near: Npc | null = null;
-  private checkT = 0; private queue: string[] = []; private event = '';
+  private checkT = 0; private goalT = 0; private queue: string[] = []; private event = '';
   private bellSpots: { x: number; z: number }[] = [];
 
   constructor(private scene: THREE.Scene, terrain: Terrain, private battle: Battle, private camp: Camp, private explore: Explore, private ruins: Ruins, private player: { p: THREE.Vector3 }, fresh: boolean) {
@@ -185,6 +186,10 @@ export class Story {
   private setFlag(f: string) { if (!this.flag(f)) this.s.flags.push(f); this.save(); }
   private addAff(n: NpcId, k: number) { this.s.aff[n] = Math.max(0, Math.min(5, this.aff(n) + k)); this.save(); }
   private paintGoal() {
+    // all ruins lit: the ruin goal moves on to the boss night (so does the turtle intro if it comes later)
+    if (this.ruins && this.ruins.count >= this.ruins.sites.length && (this.s.goal.includes('{lit}') || this.s.goal.startsWith('首領：始源守護者'))) {
+      this.s.goal = GOAL_BOSS; this.save(); this.camp.toast(`新目標：${GOAL_BOSS}`, '#ffe7a0');
+    }
     const html = `<small>目標</small> ${this.s.goal.replace('{lit}', `${this.ruins?.count ?? 0}`)}`;
     this.goalEl.style.display = this.s.goal ? '' : 'none'; if (this.goalEl.innerHTML !== html) this.goalEl.innerHTML = html;
   }
@@ -303,9 +308,10 @@ export class Story {
       this.prompt.innerHTML = `<b>${nn.name}</b><br><kbd>F</kbd> 交談<br><small>好感 ${'♥'.repeat(this.aff(nn.id))}${'♡'.repeat(5 - this.aff(nn.id))}</small>`;
     } else this.prompt.style.display = 'none';
     // scenes: queued events first, then triggers (not mid-fight)
+    this.goalT -= dt; if (this.goalT <= 0) { this.goalT = 0.2; this.paintGoal(); } // never blocked by fights or dialogue
     if (this.dialog.open) return;
     if (this.queue.length) { this.play(this.queue.shift()!); return; }
-    this.checkT -= dt; if (this.checkT > 0 || this.battle.active) return; this.checkT = 0.4; this.paintGoal();
+    this.checkT -= dt; if (this.checkT > 0 || this.battle.active) return; this.checkT = 0.4;
     const sc = SCENES.find(o => !this.seen(o.id) && !o.trigger.includes('event') && o.trigger !== 'false' && this.test(o));
     if (sc) this.play(sc.id);
   }

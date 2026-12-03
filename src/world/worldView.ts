@@ -95,6 +95,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     chunkT -= dt; if (chunkT < 0) { chunkT = 0.25; terrain.update(p.x, p.z); }
     wild.update(dt, time, p);
     house.update(dt, p);
+    // knocked out at night: lie on the ground by the fire until the countdown ends
+    player.sprite.rotation.z = battle.hero.down > 0 ? Math.PI / 2 : 0; if (battle.hero.down > 0) player.sprite.position.y += 0.12;
     explore.update(dt, time, p, cam.yaw, camera);
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);

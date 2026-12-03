@@ -446,3 +446,9 @@ body.talking #hud, body.talking .party, body.talking .explore .inv, body.talking
 .bigmap .lrow.off span { text-decoration: line-through; }
 .bigmap .maptip { position: absolute; pointer-events: none; background: #14100ce8; color: #f4ead8; font-size: 12px; padding: 2px 8px; border-radius: 4px; box-shadow: 0 0 0 1px #8a6a3e; white-space: nowrap; }
 @media (max-width: 760px) { .bigmap .mapbody { flex-direction: column; } .bigmap .legend { flex-direction: row; flex-wrap: wrap; min-width: 0; } .bigmap .mapbody canvas { width: min(640px, calc(100vw - 56px)); } }
+
+/* night knockout countdown */
+.downtimer { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none; text-align: center;
+  color: #ffd9d0; font-size: 18px; text-shadow: 0 2px 6px #000a; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.downtimer b { font-size: 64px; line-height: 1; color: #ff8a7a; }
+.downtimer small { font-size: 14px; opacity: .85; }
