@@ -35,6 +35,24 @@ const store = {
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
+/** 豐饒點 marker (replaces the light beam): a golden crown of shards floating over the node, motes in the
+ * resource colour drifting up around it, and a ring of tiny glowing sprouts on the ground. Local units (the node is scaled ×2.2). */
+function richFx(hex: string): THREE.Group {
+  const fx = new THREE.Group(); fx.name = 'richfx';
+  const col = new THREE.Color(hex), gold = new THREE.Color(0xffd25a);
+  const glow = (c: THREE.Color, k: number) => new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(k), toneMapped: false });
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const crown = new THREE.Group();
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2, m = new THREE.Mesh(box, glow(i % 2 ? col : gold, 1.6)); m.scale.set(0.1, 0.26, 0.1); m.position.set(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22); m.rotation.z = Math.cos(a) * 0.35; m.rotation.x = -Math.sin(a) * 0.35; crown.add(m); }
+  const core = new THREE.Mesh(box, glow(col, 1.9)); core.scale.setScalar(0.15); core.rotation.set(0.6, 0, 0.6); crown.add(core);
+  const motes = new THREE.Group();
+  for (let i = 0; i < 7; i++) motes.add(new THREE.Mesh(box, glow(i % 3 ? col : gold, 1.5)));
+  const ring = new THREE.Group();
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, m = new THREE.Mesh(box, glow(i % 2 ? col : gold, 1.2)); m.scale.set(0.06, 0.12, 0.06); m.position.set(Math.cos(a) * 0.7, 0.06, Math.sin(a) * 0.7); ring.add(m); }
+  fx.add(crown, motes, ring);
+  return fx;
+}
+
 interface Node { id: string; type: Res; x: number; z: number; g: THREE.Group; amount: number; pop: number; rich?: boolean }
 
 // 豐饒點: about ten fixed rich spots across the island (2–3 per ring, crystal ones only in the outer ring),
@@ -180,10 +198,7 @@ export class Explore {
         this.richPos.set(r.id, pos);
       }
       const g = buildNode(r.type, new Rng(7)); g.scale.setScalar(2.2);
-      const col = new THREE.Color(RES_INFO[r.type].color);
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 3.2, 8, 1, true),
-        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      beam.position.y = 1.6; g.add(beam);
+      g.add(richFx(RES_INFO[r.type].color));
       g.position.set(pos.x, heightAt(pos.x, pos.z), pos.z); this.scene.add(g);
       this.nodes.set(r.id, { id: r.id, type: r.type, x: pos.x, z: pos.z, g, amount: r.amount, pop: 0, rich: true });
     }
@@ -371,6 +386,12 @@ export class Explore {
         nd.g.scale.setScalar((nd.rich ? 2.2 : 1.45) * Math.max(0.01, k < 0.3 ? 1 + k : 1.3 - (k - 0.3) * 2)); nd.g.position.y = k * 0.6;
         if (k > 0.95) { dropNode(nd); this.nodes.delete(nd.id); }
         continue;
+      }
+      const fx = nd.rich ? nd.g.getObjectByName('richfx') : undefined;
+      if (fx) {
+        const [crown, motes] = fx.children;
+        crown.rotation.y = time * 1.2; crown.position.y = 0.78 + Math.sin(time * 2 + nd.x) * 0.06;
+        motes.children.forEach((m, i) => { const t = (time * 0.35 + i / motes.children.length) % 1, a = i * 2.4 + time * 0.6; m.position.set(Math.cos(a) * 0.45, 0.2 + t * 1.3, Math.sin(a) * 0.45); m.scale.setScalar(0.09 * (1 - t)); });
       }
       const gem = nd.g.getObjectByName('gem')!; gem.position.y = 0.95 + Math.sin(time * 2.5 + nd.x) * 0.06; gem.rotation.y = time * 1.5;
       const d = Math.hypot(nd.x - p.x, nd.z - p.z); if (d < (nd.rich ? 2.4 : bd)) { bd = d; best = nd; }
