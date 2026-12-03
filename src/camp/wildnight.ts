@@ -7,6 +7,7 @@ import { SPECIES } from '../creatures/species';
 import type { Battle } from '../battle/battle';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
+import { isWet } from '../world/weather';
 import { CAMP, zoneAt } from '../world/zones';
 
 // 荒夜: being out in the wild after dark. Away from the camp and any torch the fog closes in to a few
@@ -14,7 +15,7 @@ import { CAMP, zoneAt } from '../world/zones';
 // you straight back to the campfire.
 
 const CAMP_R = 16, TORCH_R = 7.5, MAX_TORCH = 3;
-interface Torch { g: THREE.Group; l: THREE.PointLight; x: number; z: number; ph: number }
+interface Torch { g: THREE.Group; l: THREE.PointLight; x: number; z: number; ph: number; /** seconds left (rain: it burns out; dry nights: till dawn) */ life: number }
 
 export class WildNight {
   inWild = false;
@@ -55,7 +56,7 @@ export class WildNight {
     const gy = heightAt(x + 0.6, z + 0.3), g = vb.build(this.scene); g.position.set(x + 0.6, gy, z + 0.3);
     const l = this.pool.find(o => !this.torches.some(t => t.l === o))!;
     l.position.set(x + 0.6, gy + 1.6, z + 0.3);
-    this.torches.push({ g, l, x: x + 0.6, z: z + 0.3, ph: Math.random() * 9 });
+    this.torches.push({ g, l, x: x + 0.6, z: z + 0.3, ph: Math.random() * 9, life: isWet() ? 150 : Infinity });
     this.ui.toast('點起火把：周圍的影獸不敢靠近（木材 -2）', '#ffd27a');
   }
   private drop(t: Torch) { t.l.intensity = 0; disposeGroup(t.g); }
@@ -92,6 +93,7 @@ export class WildNight {
     this.lantern.position.set(p.x, p.y + 1.7, p.z);
     this.lantern.intensity = 4.5 * dark;
     this.lantern.distance = this.inWild ? 6.5 : 9;
+    for (const t of [...this.torches]) if ((t.life -= dt) <= 0) { this.drop(t); this.torches.splice(this.torches.indexOf(t), 1); this.ui.toast('雨把火把澆熄了', '#ffd27a'); }
     for (const t of this.torches) t.l.intensity = 9 * Math.max(0.35, dark) * (0.88 + Math.sin(time * 11 + t.ph) * 0.07 + Math.sin(time * 19 + t.ph) * 0.05);
 
     // shadow beasts

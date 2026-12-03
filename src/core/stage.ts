@@ -100,6 +100,8 @@ export interface Stage {
   setTime(hour: number): number;
   /** Extra night haze, growing the further you are from the camp's light (0–1). */
   setGloom(k: number): void;
+  /** Weather: shade dims the light (0–1, overcast / the glowcap wood), haze multiplies fog density (thick fog ≈ 2). */
+  setWeather(shade: number, haze: number): void;
 }
 
 export function createStage(container: HTMLElement): Stage {
@@ -163,7 +165,8 @@ export function createStage(container: HTMLElement): Stage {
   const SKY_DAY = C(0xcfe2ff), SKY_GOLD = C(0xffbf95), SKY_NIGHT = C(0x24305e);
   const GND_DAY = C(0x55683a), GND_GOLD = C(0x6a4a30), GND_NIGHT = C(0x0c100c);
   const FOG_DAY = C(0xc6d8d2), FOG_GOLD = C(0xe0a078), FOG_NIGHT = C(0x060912);
-  let gloom = 0, dark = 0;
+  const FOG_HAZE = C(0xd4d8d8);
+  let gloom = 0, dark = 0, shade = 0, haze = 1;
   const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   return {
     setTime(hour) {
@@ -176,22 +179,25 @@ export function createStage(container: HTMLElement): Stage {
       dark = 1 - day; U.uDay.value = day;
       const hi = sm(0.0, 0.5, SUN_DIR.y);
       sun.color.copy(SUN_LO).lerp(SUN_MID, sm(0, 0.2, SUN_DIR.y)).lerp(SUN_HI, hi);
-      sun.intensity = 3.6 * sm(-0.04, 0.16, SUN_DIR.y) * (1 + gold * 0.25);
+      sun.intensity = 3.6 * sm(-0.04, 0.16, SUN_DIR.y) * (1 + gold * 0.25) * (1 - shade * 0.75);
       sun.castShadow = sun.intensity > 0.05;
       // the moon gives just enough light to make out shapes
       moon.intensity = 0.22 * dark;
       hemi.color.copy(SKY_DAY).lerp(SKY_GOLD, gold * 0.8).lerp(SKY_NIGHT, dark);
       hemi.groundColor.copy(GND_DAY).lerp(GND_GOLD, gold * 0.6).lerp(GND_NIGHT, dark);
-      hemi.intensity = 1.1 * (0.25 + 0.75 * day) * (1 - dark * 0.8) * (1 - gold * 0.25);
+      hemi.intensity = 1.1 * (0.25 + 0.75 * day) * (1 - dark * 0.8) * (1 - gold * 0.25) * (1 - shade * 0.45);
       skyU.uNight.value = dark; skyU.uDusk.value = gold;
       grade.uniforms.uNight.value = dark; grade.uniforms.uDusk.value = gold;
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(FOG_DAY).lerp(FOG_GOLD, gold).lerp(FOG_NIGHT, dark);
-      fog.density = 0.015 + dark * 0.006 + gloom * 0.03;
+      if (haze > 1) fog.color.lerp(FOG_HAZE, Math.min(1, (haze - 1)) * (1 - dark) * 0.8);
+      fog.color.multiplyScalar(1 - shade * 0.35);
+      fog.density = (0.015 + dark * 0.006 + gloom * 0.03) * haze;
       renderer.toneMappingExposure = 1.05 - dark * 0.1;
       return dark;
     },
     setGloom(k) { gloom = k; },
+    setWeather(s, h) { shade = s; haze = h; },
     renderer, scene, camera, sun,
     focusOn(p) { tmp.copy(p).project(camera); tilt.uniforms.uFocus.value = tmp.y * 0.5 + 0.5; },
     sunFollow(x, z) {

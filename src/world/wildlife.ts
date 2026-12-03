@@ -5,11 +5,14 @@ import { SPECIES, Species } from '../creatures/species';
 import { blocked } from './collision';
 import { CHUNK, Terrain } from './terrain';
 import { BiomeId, CAMP, biomeAt, zoneAt } from './zones';
+import { weather, isWet } from './weather';
+import { aptitude } from '../battle/aptitude';
 
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number;
+  /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
@@ -19,19 +22,23 @@ const TOWER = { x: CAMP.x + Math.cos(3.6) * 96, z: CAMP.z + Math.sin(3.6) * 96 }
 // lit ruin, ...) isn't met goes to the main species. Rain and thunderstorms don't exist yet, so those rares wait.
 type Slot = [string, (h: number, lit: string[]) => boolean];
 const ok = () => true, never = () => false;
-const TABLE: Record<BiomeId, [string, Slot, Slot]> = {
+export const TABLE: Record<BiomeId, [string, Slot, Slot]> = {
   camp: ['mossshell', ['emberfox', ok], ['dawnwing', h => h >= 6 && h < 9]],
   wind: ['windweasel', ['emberfox', ok], ['dawnwing', ok]],
   moss: ['mossshell', ['mushkin', ok], ['mossdeer', (_, lit) => lit.includes('苔語古門')]],
   lake: ['bubblefrog', ['mossshell', ok], ['bubblefrog', never]],
-  shroom: ['mushkin', ['glowmoth', h => h >= 18 || h < 6], ['shadecat', never]],
+  shroom: ['mushkin', ['glowmoth', h => h >= 18 || h < 6 || weather.now === 'fog'], ['shadecat', never]],
   thunder: ['voltrhino', ['shardcrab', ok], ['voltrhino', never]],
   rim: ['shardcrab', ['voltrhino', ok], ['seraph', (h, lit) => lit.includes('碎空之眼') && h >= 5 && h < 8]],
 };
 
 function speciesFor(x: number, z: number, rng: Rng, hour: number): Species {
   if (Math.hypot(x - TOWER.x, z - TOWER.z) < 22 && rng.next() < 0.5) return byId('stonehound');
-  const [main, sec, rare] = TABLE[biomeAt(x, z)], lit = litRuins(), r = rng.next();
+  const b = biomeAt(x, z), [main, sec, rare] = TABLE[b], lit = litRuins(), r = rng.next();
+  // weather: rain brings frogs everywhere (+15%); storms double the thunder rhinos and bring them to the hills too
+  const w = rng.next();
+  if (isWet() && w < 0.15) return byId('bubblefrog');
+  if (weather.now === 'storm' && (b === 'wind' ? w < 0.3 : b === 'thunder' && r >= 0.6 && r < 0.9)) return byId('voltrhino');
   const slot = r < 0.6 ? null : r < 0.9 ? sec : rare;
   return byId(slot && slot[1](hour, lit) ? slot[0] : main);
 }
@@ -42,6 +49,8 @@ export class Wildlife {
   /** Hour of the day (set by the camp clock): some species only come out at dawn or at night. */
   hour: () => number = () => 12;
   day: () => number = () => 1;
+  /** A/S odds multiplier for a spot (fog day, calm nest zone). */
+  boost: (biome: BiomeId) => number = () => 1;
   constructor(private scene: THREE.Scene, private terrain: Terrain) {}
 
   update(dt: number, time: number, player: THREE.Vector3) {
@@ -63,7 +72,7 @@ export class Wildlife {
         const c = new Creature(sp, { level, seed: seedOf(cx, cz, i), shiny: rng.next() < 0.03 });
         c.root.position.set(x, 0, z); c.root.rotation.y = rng.range(0, 6.28);
         this.scene.add(c.root);
-        this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: x, tz: z, speed: 0, home: biomeAt(x, z) });
+        this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: x, tz: z, speed: 0, home: biomeAt(x, z), apt: aptitude(c.seed, this.boost(biomeAt(x, z))) });
       }
     }
     // despawn far chunks
@@ -78,6 +87,15 @@ export class Wildlife {
     const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), fog });
     c.root.position.set(x, 0, z); this.scene.add(c.root);
     const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'move', t: 0, tx: x, tz: z, speed: 0, raid: true, from: { x, z } };
+    this.list.push(w); return w;
+  }
+
+  /** A beast placed by the world (nest lords and their kin, frogs by rain puddles). */
+  spawnAt(sp: Species, level: number, x: number, z: number, o: Partial<Wild> = {}): Wild {
+    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6) });
+    c.root.position.set(x, 0, z); c.root.rotation.y = Math.random() * 6.28; this.scene.add(c.root);
+    const home = biomeAt(x, z);
+    const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'idle', t: 1 + Math.random() * 2, tx: x, tz: z, speed: 0, home, apt: aptitude(c.seed, this.boost(home)), ...o };
     this.list.push(w); return w;
   }
 

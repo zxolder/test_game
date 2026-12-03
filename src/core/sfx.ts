@@ -29,7 +29,7 @@ function noise(freq: number, dur: number, vol = 1, q = 1, delay = 0) {
   s.connect(f).connect(g).connect(a.destination); s.start(t); s.stop(t + dur + 0.02);
 }
 
-export type Sfx = 'hit' | 'crit' | 'skill' | 'hurt' | 'bindOk' | 'bindFail' | 'levelup' | 'throw' | 'charge' | 'interrupt';
+export type Sfx = 'hit' | 'crit' | 'skill' | 'hurt' | 'bindOk' | 'bindFail' | 'levelup' | 'throw' | 'charge' | 'interrupt' | 'thunder';
 export function sfx(kind: Sfx) {
   // don't stack the same sound within 40 ms (multi-hits, splash damage)
   const now = performance.now(); if (now - (last[kind] ?? 0) < 40) return; last[kind] = now;
@@ -43,6 +43,7 @@ export function sfx(kind: Sfx) {
     case 'levelup': [392, 523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.12, 0.25, i * 0.06)); break;
     case 'throw': noise(900, 0.1, 0.5, 0.8); break;
     case 'charge': tone('sine', 200, 700, 0.5, 0.35); break;
+    case 'thunder': noise(120, 1.6, 1.4, 0.6); noise(400, 0.5, 0.8, 0.8); break;
     case 'interrupt': tone('square', 900, 200, 0.15, 0.4); noise(1800, 0.12, 0.7, 1); break;
   }
 }

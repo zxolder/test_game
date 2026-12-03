@@ -1,3 +1,4 @@
+import { weather, type Weather } from './weather';
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
 import { Battle } from '../battle/battle';
@@ -36,7 +37,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
   wild.hour = () => camp.hour; wild.day = () => camp.day;
-  explore.markers = () => [...ruins.sites, ...camp.beacons.markers()];
+  explore.markers = () => [...ruins.sites, ...camp.beacons.markers(), ...camp.nests.markers()];
   explore.ruinSpots = () => ruins.sites;
   explore.day = () => camp.day;
   explore.busy = id => camp.beacons.list.some(b => b.node === id);
@@ -129,6 +130,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR }; (window as any).__h = heightAt;
+  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
   frame();
 }

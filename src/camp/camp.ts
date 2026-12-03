@@ -15,7 +15,10 @@ import { addCollider, dropColliders } from '../world/collision';
 import { RES_INFO, type Res, type Explore } from '../world/explore';
 import type { Terrain } from '../world/terrain';
 import type { Wild, Wildlife } from '../world/wildlife';
-import { CAMP } from '../world/zones';
+import { CAMP, biomeAt, zoneAt } from '../world/zones';
+import { Nests } from '../world/nests';
+import { Lightning, Puddles, WEATHER, rollWeather, weather, isWet, type Weather } from '../world/weather';
+import { sfx } from '../core/sfx';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
 import { WildNight } from './wildnight';
 import { JOBS } from './jobs';
@@ -99,10 +102,17 @@ export class Camp {
   /** damaged buildings: no effect until repaired with B by day */
   damaged: string[] = [];
   private thieves: { w: Wild; loot: Loot; t: number; tag: HTMLDivElement }[] = [];
+  nests: Nests;
+  private puddles: Puddles;
+  private lightning = new Lightning(() => sfx('thunder'));
+  private shade = 0;
+  /** placeholder rain: falling streaks over the screen */
+  private rainEl = document.body.appendChild(document.createElement('div'));
 
   constructor(private stage: Stage, terrain: Terrain, private explore: Explore, private battle: Battle, private wild: Wildlife, private player: { p: THREE.Vector3 }) {
     const saved = store.get('bf.camp', { lv: { campfire: 1 } as Record<string, number>, day: 1, hour: 7, stats: this.stats });
     this.lv = saved.lv; this.day = saved.day; this.hour = saved.hour; this.stats = saved.stats ?? this.stats;
+    weather.now = (saved as { weather?: Weather }).weather ?? 'sun';
     this.damaged = (saved as { damaged?: string[] }).damaged ?? []; this.breaks = (saved as { breaks?: number }).breaks ?? 0;
     for (const b of BUILDINGS) {
       const [x, z] = PLOTS[b.id];
@@ -138,6 +148,17 @@ export class Camp {
       return [...got].map(([id, n]) => `${itemDef(id).name} +${n}`);
     };
     battle.onDrops = list => loot(list);
+    // nest lords (巢主) and the weather
+    this.nests = new Nests(stage.scene, wild); this.nests.day = () => this.day;
+    this.puddles = new Puddles(stage.scene); this.puddles.set(this.day);
+    wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
+    battle.onLord = (w, how) => {
+      this.nests.down(w, how);
+      if (how !== 'ko') { this.toast(`巢主 ${w.c.name} 成為你的夥伴了！巢穴會平靜 3 天`, '#ffe7a0'); return []; }
+      const sp = w.c.species, got: string[] = [];
+      for (const [id, n] of [[`core_${sp.id}`, 1], [`cr_${sp.element}`, 2], [baseMat(sp), 3]] as [string, number][]) { const k = this.bag.addLoot(id, n); if (k) got.push(`${itemDef(id).name} +${k}`); }
+      return [`巢主掉落：${got.join('、') || '背包滿了'}`];
+    };
     this.beacons = new Beacons(stage.scene, explore, battle, player, {
       toast: (t, c) => this.toast(t, c), isNight: () => this.hour >= PREP_H || this.hour < 6,
       denLv: () => this.lv.den ?? 0, addLoot: (id, n) => this.bag.addLoot(id, n), home: battle.home,
@@ -166,7 +187,7 @@ export class Camp {
     this.apply();
   }
 
-  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks }); }
+  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks, weather: weather.now }); }
 
   // ------------------------------------------------------------------ break-ins (a raider reached the fire)
   lootTag(loot: Loot) { return (Object.keys(loot) as Res[]).map(r => `<img src="${iconURL(r, 2)}" alt="">${loot[r]}`).join(' ') || '空手'; }
@@ -337,6 +358,9 @@ export class Camp {
     if (this.day >= DAYS) { this.day++; this.hour = 7; this.save(); this.summary(); return; }
     for (const m of this.battle.party) if (m.log && (!m.stay || m.posted || m.away)) m.log.out++;
     this.day++;
+    // today's weather: day 1 and the boss night's day are always clear
+    weather.now = this.day <= 1 || (this.bossReady() && !this.chapterClear) ? 'sun' : rollWeather();
+    this.puddles.set(this.day);
     const berries = this.damaged.includes('farm') ? 0 : [0, 2, 4, 7][this.lv.farm ?? 0];
     if (berries) this.explore.give('berry', berries);
     // what the beasts at home did overnight
@@ -351,7 +375,7 @@ export class Camp {
     // bond: a day out together
     for (const m of this.battle.party) { if (!m.stay || m.posted) addBond(m, 1); m.posted = false; }
     this.battle.save();
-    this.banner(`第 ${this.day} 天`, [messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天`, [`${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();
   }
 
@@ -448,6 +472,18 @@ export class Camp {
     this.beacons.update(dt, camera);
     const far = Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z);
     this.stage.setGloom(dark * Math.min(1, Math.max(0, (far - 16) / 40)));
+    // weather: overcast in rain, thick fog halves how far you see; the glowcap wood is always dim (darker in rain and fog)
+    const pp0 = this.player.p, shroom = biomeAt(pp0.x, pp0.z) === 'shroom';
+    const shadeT = (weather.now === 'rain' ? 0.25 : weather.now === 'storm' ? 0.38 : 0) + (shroom ? 0.3 + (isWet() || weather.now === 'fog' ? 0.2 : 0) : 0);
+    this.shade += (shadeT - this.shade) * Math.min(1, dt * 1.5);
+    this.stage.setWeather(this.shade, weather.now === 'fog' ? 2 : 1);
+    this.lightning.update(dt);
+    this.rainEl.className = `rainfx ${isWet() && !this.menuEl.isConnected ? weather.now : ''}`;
+    this.nests.update(pp0);
+    // frogs sit beside the rain puddles
+    for (const pd of this.puddles.list) if (!pd.frog && Math.hypot(pd.x - pp0.x, pd.z - pp0.z) < 40) {
+      pd.frog = true; this.wild.spawnAt(SPECIES.find(s => s.id === 'bubblefrog')!, zoneAt(pd.x, pd.z).lv[0], pd.x + 2, pd.z + 1);
+    }
     if (h >= 16 && !this.isNight && this.planDay !== this.day) this.makePlan();
     this.defense.playerHome = this.inCamp;
     this.defense.update(dt, time, camera, !this.over && (h >= PREP_H || this.isNight));
@@ -500,7 +536,7 @@ export class Camp {
       : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），好了按 N`
       : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），19:30 入夜（N 立刻開始）`
       : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
-    this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : '☀'}<span>${goal}</span>`;
+    this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>`;
   }
 
   private banner(title: string, sub: string, long = false) {

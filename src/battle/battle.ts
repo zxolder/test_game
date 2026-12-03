@@ -6,6 +6,7 @@ import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
 import { CAMP, zoneAt } from '../world/zones';
 import { sfx } from '../core/sfx';
+import { elMod, moveMod } from '../world/weather';
 
 // Step 3, battles happen right where you meet the creature: a ring lights up on the ground,
 // your contracted beasts fight on their own, and you decide when to contract (capture) or retreat.
@@ -37,21 +38,8 @@ const BEATS: Partial<Record<Element, Element[]>> = {
   fire: ['plant'], plant: ['thunder', 'water'], thunder: ['fire', 'water'], water: ['fire', 'rock'], wind: ['plant'], rock: ['thunder', 'wind'], light: ['dark'], dark: ['light'],
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
-/**
- * Individual aptitude in four grades, fixed per beast by its seed (only health, attack and defence use it):
- * C 40% 0.92–0.97 · B 35% 0.97–1.03 · A 20% 1.03–1.08 · S 5% 1.08–1.12, even within a grade.
- * `boost` multiplies the A and S odds (taken from C): ×2 near a nest lord or on a thick-fog day (not in the game yet).
- */
-export const GRADES = [{ g: 'C', lo: 0.92, hi: 0.97 }, { g: 'B', lo: 0.97, hi: 1.03 }, { g: 'A', lo: 1.03, hi: 1.08 }, { g: 'S', lo: 1.08, hi: 1.12 }] as const;
-const h01 = (seed: number, k: number) => ((Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
-export function aptitude(seed: number, boost = 1) {
-  const a = 0.2 * boost, s = 0.05 * boost, w = [1 - 0.35 - a - s, 0.35, a, s];
-  let r = h01(seed, 0), i = 0;
-  while (i < 3 && r >= w[i]) { r -= w[i]; i++; }
-  const G = GRADES[i]; return G.lo + (G.hi - G.lo) * h01(seed, 1);
-}
-/** Grade letter for an aptitude (old saves are cut by the same bounds, never re-rolled). */
-export const gradeOf = (apt: number) => apt < 0.97 ? 'C' : apt < 1.03 ? 'B' : apt < 1.08 ? 'A' : 'S';
+export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
+import { aptitude } from './aptitude';
 /** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
 const oldAptitude = (seed: number) => 0.9 + 0.2 * ((Math.sin(seed * 12.9898) * 43758.5453) % 1 + 1) % 1;
 /** Ability = base × (1 + 0.12 × (Lv − 1)) × rarity × aptitude. */
@@ -271,10 +259,13 @@ export class Battle {
   }
 
   private unit(c: Creature, side: 0 | 1, hp: number, o: { member?: Member; wild?: Wild }): Unit {
-    const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level, aptitude(c.seed)), bar = document.createElement('div');
+    const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level, o.wild?.apt ?? aptitude(c.seed)), bar = document.createElement('div');
     if (side === 0) s.atk *= this.atkBuff;
+    // nest lord: health x2.5, attack x1.2
+    if (o.wild?.lord) { s.max = Math.round(s.max * 2.5); s.atk *= 1.2; }
+    s.move *= moveMod();
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
-    bar.innerHTML = `<b>${c.name} <small>Lv${c.level}</small></b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
+    bar.innerHTML = `<b>${o.wild?.lord ? '👑 巢主 ' : ''}${c.name} <small>Lv${c.level}</small></b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
     this.layer.appendChild(bar);
     const h0 = hp < 0 ? s.max : hp;
     return { c, side, el: c.species.element, hp: h0, charge: 0, lag: h0, lagT: 0, ...s, mana: side ? 20 : 0, slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
@@ -316,7 +307,7 @@ export class Battle {
     const honey = this.useHoney?.(true) ?? false;
     if (!honey && this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (honey) this.useHoney?.(false); else this.explore.spend('berry', 1);
-    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + (honey ? 0.15 : 0) + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12);
+    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + (honey ? 0.15 : 0) + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12 - (u.wild?.lord ? 0.15 : 0));
     this.beam(u);
     if (Math.random() < chance) {
       sfx('bindOk');
@@ -382,7 +373,7 @@ export class Battle {
     this.wild.release(w);
     const stay = this.party.filter(o => !o.stay).length >= this.outMax();
     w.c.root.rotation.z = 0;
-    this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: this.freeSeed(w.c.seed), apt: aptitude(w.c.seed), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay, log: this.newLog(w.c.root.position) }, w.c.root.position, w.c);
+    this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: this.freeSeed(w.c.seed), apt: w.apt ?? aptitude(w.c.seed), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay, log: this.newLog(w.c.root.position) }, w.c.root.position, w.c);
     this.onFresh?.(this.party[this.party.length - 1]);
     sfx('bindOk'); this.ring(w.c.root.position, '#ffe7a0', 1.6);
     this.toast(`${w.c.name} 願意跟著你！${stay ? '（出營名額滿了，先回小屋留守）' : '加入隊伍'}`, '#ffe7a0');
@@ -414,11 +405,13 @@ export class Battle {
   private bind(u: Unit) {
     {
       u.alive = false; u.bar.remove();
-      if (u.wild) this.wild.release(u.wild); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
+      const w = u.wild, apt = w?.apt ?? aptitude(u.c.seed);
+      if (w) this.wild.release(w); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
       // a full party sends the newcomer home to the den
       const stay = this.party.filter(o => !o.stay).length >= this.outMax();
-      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt: aptitude(u.c.seed), shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay, log: this.newLog(u.c.root.position) }, u.c.root.position, u.c);
+      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay, log: this.newLog(u.c.root.position) }, u.c.root.position, u.c);
       this.fresh.push(m);
+      if (w?.lord) this.onLord?.(w, 'contract');
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
       this.toast(`締約成功！${u.c.name} ${stay ? '先回契獸小屋留守（出營名額滿了）' : '加入隊伍'}`, '#ffe7a0');
       this.renderParty(); this.save();
@@ -699,13 +692,15 @@ export class Battle {
   }
   /** Set by the camp: puts loot from knocked-out beasts into the bag, returns summary text. */
   onDrops?: (species: Species[]) => string[];
+  /** Set by the world: a nest lord was knocked out or contracted (returns drop lines). */
+  onLord?: (w: Wild, how: 'ko' | 'contract') => string[];
   /** Set by the world: night makes some skills stronger. */
   isNight?: () => boolean;
 
   private damage(u: Unit, t: Unit, raw: number, skill = false) {
     const crit = Math.random() < 0.12;
     const m = mult(u.el, t.el);
-    let dmg = Math.max(1, Math.round(raw * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
+    let dmg = Math.max(1, Math.round(raw * elMod(u.el) * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + 8); sfx(crit ? 'crit' : 'hit');
     t.c.flash(crit ? 1.4 : 1);
@@ -753,6 +748,7 @@ export class Battle {
       const xp = xpShown;
       if (lines.length) setTimeout(() => sfx('levelup'), 500);
       const dropLines = this.onDrops?.(foes.map(f => f.c.species)) ?? [];
+      for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
       const berries = Math.random() < 0.5 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.3 : 0.15)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
       this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));

@@ -14,6 +14,14 @@ import { inside } from './island';
 // nearby wild creatures, and a banner when you cross into a new region.
 
 export type Res = 'wood' | 'stone' | 'berry' | 'crystal';
+/** Nest marker: three claw slashes on a dark disc. */
+function claw(c: CanvasRenderingContext2D, x: number, z: number, k: number, color: string) {
+  c.save(); c.translate(x, z); c.scale(k, k);
+  c.fillStyle = '#1a120cdd'; c.beginPath(); c.arc(0, 0, 7, 0, 7); c.fill();
+  c.strokeStyle = color; c.lineWidth = 1.8; c.lineCap = 'round';
+  for (const o of [-3, 0, 3]) { c.beginPath(); c.moveTo(o - 2, -4); c.quadraticCurveTo(o + 1, 0, o + 1.5, 4.5); c.stroke(); }
+  c.restore();
+}
 export const RES_INFO: Record<Res, { name: string; color: string }> = {
   wood: { name: '木材', color: '#c08a52' },
   stone: { name: '石材', color: '#b8b6ae' },
@@ -284,7 +292,9 @@ export class Explore {
       c.fillStyle = this.richReady(r.id) ? RES_INFO[r.type].color : '#6a6a6a'; c.beginPath(); c.moveTo(x + 1, z - 10); c.lineTo(x + 9, z - 7); c.lineTo(x + 1, z - 4); c.fill();
     }
     for (const m of this.markers()) {
-      const [x, z] = at(m.x, m.z); c.save(); c.translate(x, z); c.rotate(Math.PI / 4);
+      const [x, z] = at(m.x, m.z);
+      if (m.shape === 'claw') { claw(c, x, z, 1.3, m.color!); continue; }
+      c.save(); c.translate(x, z); c.rotate(Math.PI / 4);
       c.fillStyle = m.color ?? (m.lit ? '#ffd27a' : '#b89cff'); c.strokeStyle = '#000c'; c.lineWidth = 1.5;
       c.fillRect(-5, -5, 10, 10); c.strokeRect(-5, -5, 10, 10); c.restore();
     }
@@ -297,7 +307,7 @@ export class Explore {
   }
 
   /** Map markers supplied by the world (the ruins). */
-  markers: () => { x: number; z: number; lit: boolean; color?: string }[] = () => [];
+  markers: () => { x: number; z: number; lit: boolean; color?: string; shape?: 'claw' }[] = () => [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -331,7 +341,8 @@ export class Explore {
     // ruin beacons: shown even before you find them; pinned to the rim when far away
     for (const m of this.markers()) {
       let [x, z] = at(m.x, m.z); const d = Math.hypot(x, z), R = W / 2 - 9;
-      if (d > R) { x *= R / d; z *= R / d; }
+      if (d > R) { if (m.shape === 'claw') continue; x *= R / d; z *= R / d; }
+      if (m.shape === 'claw') { claw(c, x, z, 1, m.color!); continue; }
       c.save(); c.translate(x, z); c.rotate(-yaw + Math.PI / 4);
       c.fillStyle = m.color ?? (m.lit ? '#ffd27a' : '#b89cff'); c.strokeStyle = '#000c'; c.lineWidth = 1.5;
       c.fillRect(-4, -4, 8, 8); c.strokeRect(-4, -4, 8, 8); c.restore();
@@ -384,7 +395,7 @@ export class Explore {
       if (!el) {
         el = document.createElement('div'); el.className = 'label plate';
         const info = ELEMENT_INFO[w.c.species.element];
-        el.innerHTML = `<b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level} · 資質 ?</span>`;
+        el.innerHTML = `<b>${w.lord ? "👑 巢主 " : ""}${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level} · 資質 ?</span>`;
         this.plates.appendChild(el); this.plateEls.set(w, el);
       }
       v.copy(q); v.y += w.c.height + 0.3; v.project(camera);

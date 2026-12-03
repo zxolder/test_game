@@ -8,6 +8,7 @@ import { ELEMENT_INFO, SPECIES } from '../creatures/species';
 import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
+import { elMod } from '../world/weather';
 import type { Terrain } from '../world/terrain';
 import { addCollider } from '../world/collision';
 import { CAMP } from '../world/zones';
@@ -201,7 +202,7 @@ export class Defense {
   private defenders() { return this.slots.filter(s => s.member && s.member.hp > 0) as (Slot & { member: Member })[]; }
 
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member) {
-    const m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * m * defCut(f.c.level, f.def)));
+    const m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * elMod(el as never) * m * defCut(f.c.level, f.def)));
     f.hp -= dmg; f.hit = 1; f.c.flash(); f.d = Math.min(START_R, f.d + 0.3); sfx('hit');
     this.float(f.c.root.position, f.c.height, `${dmg}${m > 1 ? '!' : ''}`, m > 1 ? '#ffd23a' : '#fff');
     if (f.hp <= 0) {
@@ -355,7 +356,7 @@ export class Defense {
       if (target) {
         if (f.cd <= 0) {
           f.cd = 1 / f.rate;
-          const m = target.member, def = memberStats(m), dmg = Math.max(1, Math.round(f.atk * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
+          const m = target.member, def = memberStats(m), dmg = Math.max(1, Math.round(f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => { m.hp = Math.max(0, m.hp - dmg); this.float(m.c.root.position, m.c.height, `-${dmg}`, '#ff8a7a'); this.battle.renderParty(); };
           if (f.range > 2) this.fire(pos, 0.5, target, ELEMENT_INFO[f.c.species.element].color, apply); else apply();
         }
