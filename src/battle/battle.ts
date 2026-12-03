@@ -438,7 +438,7 @@ export class Battle {
     this.cool -= dt; this.sling -= dt;
     const p = this.player.p;
     if (this.hero.down > 0) {
-      this.hero.down -= dt; p.set(CAMP.x + 1.6, p.y, CAMP.z + 1.2);
+      this.hero.down -= dt; p.set(CAMP.x + 1.6, 0, CAMP.z + 1.2); // on the camp ground (keeping the height you fell at left you stuck under a ledge until you jumped)
       if (this.hero.down <= 0) { this.hero.hp = 50; this.toast('你在營火旁醒來了', '#ffe7a0'); this.renderParty(); }
     }
     if (!this.active) {
