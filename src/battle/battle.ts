@@ -18,12 +18,12 @@ export const BASE: Record<string, Base> = {
   voltrhino: { hp: 85, atk: 14, def: 5, rate: 0.75, move: 2.2, range: 1.2, skill: '雷鳴衝' },
   mushkin: { hp: 65, atk: 11, def: 3, rate: 0.95, move: 2.4, range: 3.6, skill: '孢暗吸' },
   dawnwing: { hp: 55, atk: 10, def: 2, rate: 1.1, move: 3.0, range: 4.0, skill: '曦光羽' },
-  bubblefrog: { hp: 62, atk: 10, def: 3, rate: 1.0, move: 2.6, range: 3.4, skill: '泡泡彈' },
+  bubblefrog: { hp: 72, atk: 10, def: 3, rate: 1.0, move: 2.6, range: 3.4, skill: '泡泡彈' },
   windweasel: { hp: 52, atk: 11, def: 2, rate: 1.45, move: 3.8, range: 1.0, skill: '疾風連斬' },
   shardcrab: { hp: 110, atk: 9, def: 9, rate: 0.7, move: 1.6, range: 1.0, skill: '硬殼' },
-  glowmoth: { hp: 50, atk: 7, def: 2, rate: 1.0, move: 2.8, range: 3.8, skill: '螢光粉' },
-  shadecat: { hp: 58, atk: 15, def: 3, rate: 1.35, move: 4.0, range: 1.0, skill: '影襲' },
-  mossdeer: { hp: 80, atk: 9, def: 5, rate: 0.9, move: 3.2, range: 3.0, skill: '森之歌' },
+  glowmoth: { hp: 65, atk: 9, def: 3, rate: 1.0, move: 2.8, range: 3.8, skill: '螢光粉' },
+  shadecat: { hp: 58, atk: 12, def: 3, rate: 1.2, move: 4.0, range: 1.0, skill: '影襲' },
+  mossdeer: { hp: 80, atk: 10, def: 5, rate: 0.9, move: 3.2, range: 3.0, skill: '森之歌' },
   stonehound: { hp: 120, atk: 11, def: 10, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
   seraph: { hp: 90, atk: 16, def: 6, rate: 1.0, move: 3.2, range: 1.3, skill: '焰翼斬' },
 };
@@ -524,7 +524,7 @@ export class Battle {
       if (u.side === 1 && u.stun <= 0 && this.hero.hp > 0 && g.position.distanceTo(p) < 2) {
         turnTo(g, Math.atan2(p.x - g.position.x, p.z - g.position.z), dt * 8);
         u.cd -= dt * sk;
-        if (u.cd <= 0) { u.cd = 1 / u.rate; u.lunge = 1; this.hurtHero(u.atk * (0.9 + Math.random() * 0.2) * (u.weak > 0 ? 0.8 : 1), g.position); }
+        if (u.cd <= 0) { u.cd = 1 / u.rate; u.lunge = 1; this.hurtHero(u.atk * (0.9 + Math.random() * 0.2) * (u.weak > 0 ? 0.65 : 1), g.position); }
         u.speed += (0 - u.speed) * Math.min(1, dt * 8); u.lunge = Math.max(0, u.lunge - dt * 4); u.hit = Math.max(0, u.hit - dt * 5);
         g.scale.setScalar(u.base * (1 + u.hit * 0.12)); u.c.update(dt, time, u.speed); this.place(u);
         if (this.outcome) break;
@@ -606,7 +606,7 @@ export class Battle {
       return;
     }
     u.mana += 25;
-    const dmg = u.atk * (u.weak > 0 ? 0.8 : 1) * (0.9 + Math.random() * 0.2);
+    const dmg = u.atk * (u.weak > 0 ? 0.65 : 1) * (0.9 + Math.random() * 0.2);
     if (u.range > 2) {
       const m = new THREE.Mesh(sparkGeo, glowMat(ELEMENT_INFO[u.el].color, 3)); m.scale.setScalar(2.2);
       m.position.copy(u.c.root.position); this.scene.add(m);
@@ -625,7 +625,7 @@ export class Battle {
       if (kind === 'boss') { u.shield += u.max * 0.08; for (const o of foes) o.slow = 2; }
     } else if (kind === 'heal') {
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
-      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 2.8);
+      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3.5);
     } else if (kind === 'chain') {
       let prev = u, hitN = 0;
       for (const o of foes.sort((x, y) => at(x).distanceTo(at(t)) - at(y).distanceTo(at(t)))) {
@@ -649,13 +649,13 @@ export class Battle {
       this.float(u, '護盾', '#bfe6ff');
     } else if (kind === 'dust') {
       this.ring(at(t), col, 2.4); const night = this.isNight?.() ? 1.5 : 1;
-      for (const o of foes) if (at(o).distanceTo(at(t)) < 2.4) { o.weak = 4 * night; this.damage(u, o, u.atk * 0.8, true); }
+      for (const o of foes) if (at(o).distanceTo(at(t)) < 2.4) { o.weak = 5 * night; this.damage(u, o, u.atk * 1.5, true); }
     } else if (kind === 'blink') {
       const v = foes.sort((x, y) => x.hp / x.max - y.hp / y.max)[0], p = at(v), back = new THREE.Vector3(Math.sin(v.c.root.rotation.y), 0, Math.cos(v.c.root.rotation.y));
       this.sparks(at(u), col, 0.4); u.c.root.position.set(p.x - back.x * 0.8, p.y, p.z - back.z * 0.8); u.target = v;
-      this.damage(u, v, u.atk * 3.5, true);
+      this.damage(u, v, u.atk * 2.5, true);
     } else if (kind === 'song') {
-      this.ring(at(u), col, 3); for (const a of allies) a.regen = 5; this.float(u, '全隊回復', '#7cff8a');
+      this.ring(at(u), col, 3); for (const a of allies) { a.regen = 5; this.heal(a, a.max * 0.15); } this.float(u, '全隊回復', '#7cff8a');
     } else if (kind === 'flamewing') {
       // a sweeping flaming slash around her, and the team is fired up for a while
       this.ring(at(u), col, 2.8);
