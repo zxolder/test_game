@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SPECIES } from '../creatures/species';
 import { lordAptitude } from '../battle/aptitude';
-import { heightAt } from './height';
+import { addFlat, heightAt } from './height';
 import { VoxelBuilder } from '../core/voxel';
 import { Rng } from '../core/rng';
 import { addCollider } from './collision';
@@ -29,11 +29,11 @@ const LOOK: Record<string, { rock: number; dark: number; top: number; glow: numb
   rim: { rock: 0x8d93a0, dark: 0x545a66, top: 0x8d93a0, glow: [0x8fe3f2, 0xb79cf5] },
 };
 const R = 4.6, H = 4.6, V = 0.5;
-interface Cave { n: typeof NESTS[number]; y: number; yaw: number; roof: THREE.Group; claw: THREE.MeshBasicMaterial; /** swaying cloth strips, the sky-light shaft, the water ripple texture */ sway?: THREE.Group; shaft?: THREE.Group; ripple?: THREE.Texture }
+interface Cave { n: typeof NESTS[number]; y: number; yaw: number; /** cave only */ roof?: THREE.Group; claw: THREE.MeshBasicMaterial; /** where the lord sits (local) */ throne: { x: number; z: number }; bubbles?: THREE.Mesh[]; crystal?: THREE.MeshBasicMaterial; /** swaying cloth strips, the sky-light shaft, the water ripple texture */ sway?: THREE.Group; shaft?: THREE.Group; ripple?: THREE.Texture }
 
 export const NESTS: { biome: BiomeId; x: number; z: number }[] = [
   { biome: 'wind', x: 31.8, z: -49.3 }, { biome: 'moss', x: -49.3, z: 31.8 }, { biome: 'lake', x: 0.7, z: 66.8 },
-  { biome: 'shroom', x: -82.3, z: -45 }, { biome: 'thunder', x: 63.3, z: 26.9 }, { biome: 'rim', x: -38.1, z: 127.2 },
+  { biome: 'shroom', x: -82.3, z: -45 }, { biome: 'thunder', x: 63.3, z: 26.9 }, { biome: 'rim', x: -20, z: 153.7 },
 ];
 const KEY = 'bf.nests';
 export interface LordEvent { biome: BiomeId; species: string; how: 'ko' | 'contract'; day: number }
@@ -58,7 +58,10 @@ export class Nests {
   constructor(private scene: THREE.Scene, private wild: Wildlife, terrain: Terrain) {
     try { this.back = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* ignore */ }
     scene.add(this.caveLight, this.lordLight, this.mouthLight, this.mouthLight.target);
-    for (const n of NESTS) { terrain.clearings.push({ x: n.x, z: n.z, r: R + 1.5 }); this.caves.push(this.buildCave(n)); }
+    // only the crab lives in a cave (by the cliff); the others get nests that suit them (art spec nest-spec-v2)
+    // every nest sits on level ground (6 m fighting room around the throne)
+    for (const n of NESTS) addFlat(n.x, n.z, n.biome === 'rim' ? 6 : 9);
+    for (const n of NESTS) { terrain.clearings.push({ x: n.x, z: n.z, r: n.biome === 'rim' ? R + 1.5 : 9 }); this.caves.push(n.biome === 'rim' ? this.buildCave(n) : this.buildOpen(n)); }
   }
 
   /** local cave space (mouth towards +z) to world */
@@ -73,7 +76,7 @@ export class Nests {
       if (n.biome === 'wind' && y > 2 && Math.abs(x) < 0.5 && Math.abs(z + 0.4) < 0.5) return false; // the crack in the roof
       if ((x * x + z * z) / (R * R) + (Math.max(0, y) / H) ** 2 > 1) return false;
       if (y < 0) return true; // floor
-      if ((x * x + (z + 0.4) ** 2) / (2.7 * 2.7) + (y / 2.7) ** 2 <= 1) return false; // the room
+      if ((x * x + (z + 0.4) ** 2) / (3 * 3) + (y / 2.7) ** 2 <= 1) return false; // the room (6 m across)
       if (z > 0 && Math.abs(x) <= 1.25 && y < 1.5 + 0.7 * Math.sqrt(Math.max(0, 1 - (x / 1.25) ** 2))) return false; // the arched mouth
       return true;
     };
@@ -104,13 +107,117 @@ export class Nests {
     st.position.set(-2.1, 0.7, R - 0.2); st.rotation.y = 0.2; st.castShadow = true; g.add(st);
     for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.8, 0.03), claw); m.position.set(-0.15 + i * 0.15, 0.1, 0.21); m.rotation.z = 0.35; st.add(m); }
     // the hill blocks you except at the mouth: boxes around the rim
-    const cv: Cave = { n, y: y0, yaw, roof: rg, claw };
+    const cv: Cave = { n, y: y0, yaw, roof: rg, claw, throne: { x: 0, z: -1.1 } };
     for (let i = 0; i < 16; i++) {
       const a = i / 16 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.45) continue; // a = 0 is the mouth (+z)
       const p = this.toWorld(cv, Math.sin(a) * 3.7, Math.cos(a) * 3.7);
       addCollider(`nest-${n.biome}`, p.x - 0.8, p.x + 0.8, p.z - 0.8, p.z + 0.8, y0 - 1, y0 + 5);
     }
     this.decorate(cv, g);
+    return cv;
+  }
+
+  private clawStone(g: THREE.Group, x: number, z: number, rock: number) {
+    const claw = new THREE.MeshBasicMaterial({ color: 0xff6a4a });
+    const st = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.5, 0.4), new THREE.MeshStandardMaterial({ color: rock, roughness: 0.95 }));
+    st.position.set(x, 0.7, z); st.rotation.y = 0.2; st.castShadow = true; g.add(st);
+    for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.8, 0.03), claw); m.position.set(-0.15 + i * 0.15, 0.1, 0.21); m.rotation.z = 0.35; st.add(m); }
+    return claw;
+  }
+  /** Open-air nests: tree stump, woven dome, lake island, giant mushroom ring, scorched stone circle. Local +z faces the camp. */
+  private buildOpen(n: typeof NESTS[number]): Cave {
+    const y0 = heightAt(n.x, n.z), yaw = Math.atan2(CAMP.x - n.x, CAMP.z - n.z), g = new THREE.Group();
+    g.position.set(n.x, y0, n.z); g.rotation.y = yaw; this.scene.add(g);
+    const b = new VoxelBuilder(new Rng(21)), f = new VoxelBuilder(new Rng(22)), rng = new Rng(n.x * 5 + n.z), U = 0.125;
+    const cv: Cave = { n, y: y0, yaw, claw: undefined as unknown as THREE.MeshBasicMaterial, throne: { x: 0, z: 0 } };
+    const wall = (r: number, w: number, gap: number) => { // colliders on a ring, leaving the front (+z) open
+      for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < gap) continue;
+        const p = this.toWorld(cv, Math.sin(a) * r, Math.cos(a) * r); addCollider(`nest-${n.biome}`, p.x - w, p.x + w, p.z - w, p.z + w, y0 - 1, y0 + 6); }
+    };
+    const disc = (r: number, color: number, y = 0.02, opacity = 1) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 32), new THREE.MeshStandardMaterial({ color, roughness: 0.95, transparent: opacity < 1, opacity })); m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true; g.add(m); return m; };
+    switch (n.biome) {
+      case 'moss': { // hollow giant stump, 7 m across, 3 m tall, a 3 m split at the front
+        disc(3, 0x4f7a3c, 0.03);
+        for (let a = 0; a < Math.PI * 2; a += 0.09) {
+          const d = Math.atan2(Math.sin(a), Math.cos(a)); if (Math.abs(d) < 0.44) continue;
+          const h = 3 - Math.max(0, 0.6 - Math.abs(Math.abs(d) - 0.44)) * 1.5 + rng.range(-0.2, 0.2);
+          for (let y = 0; y < h; y += 0.5) b.add(Math.sin(a) * 3.25, y + 0.25, Math.cos(a) * 3.25, 0.5, y + 0.5 >= h ? 0x5f8a48 : (Math.round(y * 2) % 3 ? 0x6b4a2e : 0x5a3e26), { sx: 0.6 });
+        }
+        for (let x = -1.25; x <= 1.26; x += 0.25) { const L = rng.range(0.4, 1); for (let d = 0; d < L; d += U) f.add(x, 2.6 - d, 3.3, U, d + U >= L ? 0xa7c86a : (Math.round(x * 4) % 2 ? 0x5c8f44 : 0x7fae4a)); }
+        f.add(-1.5, 2.7, 3.3, U, 0x6b4a2e, { sx: 3.2 }); // the lintel the curtain hangs from
+        for (let i = 0; i < 14; i++) { const a = rng.range(0, 6.28), r = rng.range(0.5, 2.8); f.add(Math.sin(a) * r, rng.range(0.05, 0.4), Math.cos(a) * r, U, 0xa7f08a, { glow: 1.5 }); }
+        for (let i = 0; i < 6; i++) f.add(rng.range(-0.6, 0.6), 0.06 + i * 0.03, -0.6 + rng.range(-0.3, 0.3), U, 0x6a7a50, { sx: 0.4, sy: 0.06, sz: 0.3 }); // old shell plates = the bed
+        for (let i = 0; i < 10; i++) { const a = rng.range(0.6, 5.7), r = rng.range(4, 6); b.add(Math.sin(a) * r, 0.2, Math.cos(a) * r, 0.5, 0x4f7a3c, { sx: 1, sy: 0.4 }); f.add(Math.sin(a) * r + 0.3, 0.5, Math.cos(a) * r, U, 0x3f6e35, { sx: 0.5, sy: U, sz: 0.2 }); }
+        wall(3.25, 0.6, 0.44); cv.throne = { x: 0, z: -0.6 };
+        cv.claw = this.clawStone(g, -1.9, 4.2, 0x555c4e);
+        break;
+      }
+      case 'wind': { // grass mat 12 m across; a woven half-dome nest at the back; wind-chime poles at the corners
+        disc(6, 0x9bb85a, 0.03);
+        for (let a = 0; a < Math.PI; a += 0.12) for (let e = 0; e < Math.PI / 2; e += 0.16) {
+          const x = Math.cos(a) * Math.cos(e) * 1.5, y = Math.sin(e) * 2, z = -3 - Math.sin(a) * Math.cos(e) * 1.5;
+          if (Math.abs(x) < 0.6 && y < 1.2 && Math.sin(a) > 0.8) continue; // the opening
+          f.add(x, y + 0.1, z, 0.25, (Math.round(a * 8 + e * 6) % 2) ? 0xc8a868 : 0xa88a4e);
+        }
+        for (let i = 0; i < 5; i++) f.add(rng.range(-0.4, 0.4), 0.1, -3 + rng.range(-0.4, 0.4), U, [0xfff3b0, 0xcfe7f2, 0xe8b048][i % 3], { glow: 1.3 });
+        const sw = new THREE.Group();
+        for (const [sx, sz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) {
+          b.add(sx, 1.5, sz, 0.15, 0x6d5238, { sy: 3 }); f.add(sx, 2.9, sz, U, 0x6d5238, { sx: 0.8 });
+          for (let i = 0; i < 3; i++) f.add(sx - 0.3, 2.75 - i * 0.15, sz, U, i === 2 ? 0xdff3ff : 0xcfe7f2, i === 2 ? { glow: 1.4 } : {});
+          const cl = new VoxelBuilder(new Rng(3)), cg = new THREE.Group(); cg.position.set(sx + 0.3, 2.85, sz);
+          cl.add(0, -0.3, 0, U, (sx + sz) % 8 ? 0xd8513e : 0xf4ead8, { sy: 0.6, sz: 0.04 }); cl.build(cg, { tex: true }); sw.add(cg);
+        }
+        g.add(sw); cv.sway = sw;
+        cv.throne = { x: 0, z: -1.6 };
+        cv.claw = this.clawStone(g, -2, 5.6, 0x7d6a44);
+        break;
+      }
+      case 'lake': { // a round pond 16 m across, an 8 m grass island, stepping stones from the shore
+        const water = new THREE.Mesh(new THREE.RingGeometry(4, 8, 40), new THREE.MeshStandardMaterial({ color: 0x4f8fb0, transparent: true, opacity: 0.85, roughness: 0.12 }));
+        water.rotation.x = -Math.PI / 2; water.position.y = 0.04; g.add(water);
+        disc(4, 0x6f9a5a, 0.06);
+        b.add(0, 0.3, -0.4, 0.5, 0x8a9a9c, { sx: 1.6, sy: 0.6, sz: 1.4 }); // the throne stone
+        for (let z = 8.4; z > 4; z -= 1.1) b.add(rng.range(-0.15, 0.15), 0.08, z, 0.9, 0x9aa4a6, { sy: 0.16 });
+        for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.35) continue; const x = Math.sin(a) * 3.9, z = Math.cos(a) * 3.9, h = rng.range(0.8, 1.2); for (let y = 0; y < h; y += U) f.add(x, y + U / 2, z, U, 0x8aa65a); f.add(x, h + U / 2, z, U, 0x7a5a3a); }
+        for (let i = 0; i < 5; i++) { const a = rng.range(0, 6.28), r = rng.range(5, 7.5); f.add(Math.sin(a) * r, 0.06, Math.cos(a) * r, U, 0x5c9a4a, { sx: 0.5, sy: 0.03, sz: 0.5 }); if (i < 2) f.add(Math.sin(a) * r, 0.14, Math.cos(a) * r, U, 0xe68aa0); }
+        const bm = new THREE.MeshStandardMaterial({ color: 0xbfe8f4, transparent: true, opacity: 0.35, roughness: 0.05 });
+        cv.bubbles = Array.from({ length: 5 }, (_, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), bm); const a = i * 1.3; m.position.set(Math.sin(a) * 5.5, 0.4, Math.cos(a) * 5.5); m.userData.t = i * 0.7; g.add(m); return m; });
+        // the water itself is not walkable: colliders on the ring, leaving the stepping stones
+        for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.3) continue;
+          for (const rr of [5, 6.5]) { const p = this.toWorld(cv, Math.sin(a) * rr, Math.cos(a) * rr); addCollider(`nest-${n.biome}`, p.x - 0.7, p.x + 0.7, p.z - 0.7, p.z + 0.7, y0 - 1, y0 + 6); } }
+        cv.throne = { x: 0, z: -0.4 };
+        cv.claw = this.clawStone(g, -1.3, 8.9, 0x4a5e62);
+        break;
+      }
+      case 'shroom': { // a ring of glowing mushrooms 14 m across; a 6 m poison mushroom in the middle
+        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + rng.range(-0.1, 0.1), x = Math.sin(a) * 7, z = Math.cos(a) * 7, c = i % 2 ? 0x6ff0e0 : 0xc58cf0;
+          f.add(x, 0.15, z, U, 0xd8e8e0, { sy: 0.3 }); f.add(x, 0.36, z, 0.4, c, { glow: 1.5, sy: U }); }
+        b.add(1.6, 2.5, -1.6, 0.5, 0xe8dcc8, { sx: 0.9, sy: 5, sz: 0.9 }); // stem, off to one side so the lord sits under the cap
+        for (let a = 0; a < Math.PI * 2; a += 0.2) for (let r = 0; r < 3; r += 0.5) {
+          const y = 5.4 - (r / 3) ** 2 * 1.1; b.add(1.6 + Math.sin(a) * r, y, -1.6 + Math.cos(a) * r, 0.5, (Math.round(a * 3 + r * 2) % 7 === 0) ? 0xf4ead8 : 0x9a3a6a);
+        }
+        for (let i = 0; i < 6; i++) { const a = rng.range(0, 6.28), r = rng.range(1, 2.8), L = rng.range(0.4, 1.2); for (let d = 0; d < L; d += U) f.add(1.6 + Math.sin(a) * r, 4.3 - d, -1.6 + Math.cos(a) * r, U, 0xe8dcc8); }
+        for (let i = 0; i < 30; i++) { const a = rng.range(0, 6.28), r = rng.range(0, 6); f.add(Math.sin(a) * r, 0.03, Math.cos(a) * r, 0.08, i % 2 ? 0x6ff0e0 : 0xc58cf0, { glow: 1.2, sy: 0.03 }); }
+        const st = this.toWorld(cv, 1.6, -1.6); addCollider(`nest-${n.biome}`, st.x - 0.5, st.x + 0.5, st.z - 0.5, st.z + 0.5, y0 - 1, y0 + 6);
+        cv.throne = { x: -0.2, z: -0.4 };
+        cv.claw = this.clawStone(g, -1.6, 7.6, 0x3a2c36);
+        break;
+      }
+      case 'thunder': { // a scorched hollow 12 m across, six black pillars around, a thunder crystal cluster in the middle
+        disc(6, 0x3a3230, 0.03);
+        for (let i = 0; i < 6; i++) { const a = (i + 0.5) / 6 * Math.PI * 2, x = Math.sin(a) * 6.5, z = Math.cos(a) * 6.5, h = rng.range(2.5, 4);
+          b.add(x, h / 2, z, 0.5, 0x2b2626, { sx: 0.6, sy: h, sz: 0.6 });
+          for (let k = 0; k < 3; k++) f.add(x - Math.sin(a) * 0.31, 0.7 + k * 0.7, z - Math.cos(a) * 0.31, U, 0xf2d45a, { glow: 1.6, sx: 0.4, sz: 0.04 });
+          const p = this.toWorld(cv, x, z); addCollider(`nest-${n.biome}`, p.x - 0.4, p.x + 0.4, p.z - 0.4, p.z + 0.4, y0 - 1, y0 + 6); }
+        const cr = new VoxelBuilder(new Rng(5));
+        for (let i = 0; i < 5; i++) cr.add(rng.range(-0.4, 0.4), rng.range(0.3, 0.6), -2.2 + rng.range(-0.3, 0.3), 0.25, 0xf2d45a, { glow: 1.6, sy: rng.range(0.6, 1.2) });
+        const cg = cr.build(g); cv.crystal = (cg.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        cv.throne = { x: 0, z: -0.6 };
+        cv.claw = this.clawStone(g, -1.8, 7.2, 0x2b2626);
+        break;
+      }
+    }
+    if (b.count) b.build(g, { tex: true }); if (f.count) f.build(g, { tex: true });
     return cv;
   }
 
@@ -126,55 +233,6 @@ export class Nests {
     const arch = (x: number) => 1.5 + 0.7 * Math.sqrt(Math.max(0, 1 - (x / 1.25) ** 2));
     const col = (x: number, y0: number, h: number, z: number, c: number, glow?: number) => { for (let y = 0; y < h; y += U) f.add(x, y0 + y + U / 2, z, U, c, glow ? { glow } : {}); };
     switch (cv.n.biome) {
-      case 'moss':
-        for (let x = -1.125; x <= 1.13; x += 0.25) { const y = arch(x), L = rng.range(0.4, 1); for (let d = 0; d < L; d += U) f.add(x, y - d, az + 0.05, U, d + U >= L ? 0xa7c86a : (Math.round(x * 4) % 2 ? 0x5c8f44 : 0x7fae4a)); }
-        for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) f.add(sx * (1.7 + i * 0.08), 0.35, az + 0.4 + i * 0.1, U, 0x3f6e35, { sx: 0.5, sy: U, sz: 0.18 });
-        for (const sx of [-0.6, 0.5]) for (let i = 0; i < 8; i++) f.add(sx + i * 0.06 * Math.sign(sx), ay + 0.9 - i * 0.12, az - 0.2 + i * 0.05, U, 0x6b4a2e);
-        break;
-      case 'wind': {
-        f.add(0, ay + 0.15, az + 0.1, U, 0x6d5238, { sx: 3, sz: U });
-        for (const x of [-0.9, 0, 0.9]) for (let i = 0; i < 3; i++) f.add(x, ay + 0.02 - i * 0.15, az + 0.1, U, i === 2 ? 0xdff3ff : 0xcfe7f2, i === 2 ? { glow: 1.4 } : {});
-        const cloth = new VoxelBuilder(new Rng(3));
-        [-1.2, -0.45, 0.45, 1.2].forEach((x, i) => cloth.add(x, -0.3, 0, U, i % 2 ? 0xf4ead8 : 0xd8513e, { sy: 0.6, sz: 0.04 }));
-        const sw = new THREE.Group(); sw.position.set(0, ay + 0.1, az + 0.12); cloth.build(sw, { tex: true }); g.add(sw); cv.sway = sw;
-        // sky light through the roof crack: a soft cone with dust
-        const sh = new THREE.Group(); sh.position.set(0, 0, -0.4);
-        const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, 2.8, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff3d0, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-        cone.position.y = 1.4; sh.add(cone);
-        const dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 36 }, (_, i) => i % 3 === 1 ? Math.random() * 2.6 : (Math.random() - 0.5) * 1.1), 3)),
-          new THREE.PointsMaterial({ color: 0xfff6dc, size: 0.05, transparent: true, opacity: 0.8, depthWrite: false }));
-        sh.add(dust); g.add(sh); cv.shaft = sh;
-        break;
-      }
-      case 'lake': {
-        const water = new THREE.Mesh(new THREE.CircleGeometry(1.5, 20, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x4f8fb0, transparent: true, opacity: 0.8, roughness: 0.15 }));
-        water.rotation.x = -Math.PI / 2; water.position.set(0, -0.06, az + 0.5); g.add(water);
-        const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.8), water.material); pool.rotation.x = -Math.PI / 2; pool.position.set(-1.1, 0.02, 0.3); g.add(pool);
-        for (const sx of [-1, 1]) for (let i = 0, k = rng.int(5, 7); i < k; i++) { const x = sx * rng.range(1.5, 2.2), z = az + rng.range(0, 1.2), h = rng.range(0.8, 1.2); col(x, 0, h, z, 0x8aa65a); f.add(x, h + U / 2, z, U, 0x7a5a3a); }
-        for (const [x, z] of [[-0.5, az + 1], [0.6, az + 0.7]]) f.add(x, 0, z, U, 0x5c9a4a, { sx: 0.5, sy: 0.03, sz: 0.5 });
-        f.add(0.6, 0.08, az + 0.7, U, 0xe68aa0);
-        // ripples of light on the wall by the pool
-        const cv2 = document.createElement('canvas'); cv2.width = 32; cv2.height = 32; const c = cv2.getContext('2d')!; c.fillStyle = '#7fd0d6';
-        for (const y0 of [6, 17, 27]) for (let x = 0; x < 32; x++) c.fillRect(x, y0 + Math.round(Math.sin(x / 32 * Math.PI * 4 + y0) * 2), 1, 1);
-        const tex = new THREE.CanvasTexture(cv2); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = THREE.NearestFilter; tex.repeat.set(2, 1);
-        const rip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
-        rip.position.set(-2.35, 0.9, 0); rip.rotation.y = Math.PI / 2; g.add(rip); cv.ripple = tex;
-        break;
-      }
-      case 'shroom':
-        for (let i = 0; i < 8; i++) {
-          const t = i / 7, x = -1.35 + t * 2.7, y = i === 0 || i === 7 ? rng.range(0, 1.2) : arch(x) + 0.05, c = i % 2 ? 0x6ff0e0 : 0xc58cf0;
-          f.add(x, y + U / 2, az + 0.1, U, 0xd8e8e0); f.add(x, y + U * 1.5, az + 0.1, U * 2, c, { glow: 1.5, sy: U });
-        }
-        for (const x of [-0.6, -0.1, 0.4, 0.8]) { const L = rng.range(0.4, 0.9); for (let d = 0; d < L; d += U) f.add(x, arch(x) - d, az - 0.3, U, 0xe8dcc8); }
-        break;
-      case 'thunder':
-        for (const [x, h] of [[-1.8, 2.5], [1.8, 3]] as const) {
-          f.add(x, h / 2, az + 0.3, 0.5, 0x2b2626, { sy: h });
-          for (let i = 0; i < 3; i++) f.add(x + (x < 0 ? 0.26 : -0.26), 0.6 + i * 0.6, az + 0.3, U, 0xf2d45a, { glow: 1.6, sx: 0.04, sz: 0.4 });
-        }
-        for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI, rr = rng.range(1.2, 2); f.add(Math.cos(a) * rr, 0.01, az + 0.6 + Math.sin(a) * rr * 0.6, 0.4, 0x3a3230, { sy: 0.03 }); }
-        break;
       case 'rim':
         for (const [x, z] of [[-0.5, az - 0.4], [0.55, az - 0.6]]) for (let i = 0; i < 6; i++) f.add(x + (i % 2) * 0.5 - 0.25, ay + 0.55 + Math.floor(i / 2) * 0.0, z + (i % 3) * 0.5 - 0.5, 0.5, 0x9aa0ac);
         for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
@@ -192,14 +250,18 @@ export class Nests {
       if (cv.sway) cv.sway.children.forEach(o => { o.rotation.x = Math.sin(t * Math.PI) * 0.15; });
       if (cv.shaft) { cv.shaft.visible = weather.now !== 'fog'; cv.shaft.children[1].position.y = Math.sin(t * 0.5) * 0.15; }
       if (cv.ripple) cv.ripple.offset.x = t * 0.1;
+      cv.bubbles?.forEach(m => { const k = ((t * 0.12 + m.userData.t) % 1); m.position.y = 0.3 + k * 2.4; m.scale.setScalar(0.6 + k * 0.6); (m.material as THREE.Material).opacity = 0.35 * (1 - k); });
+      if (cv.crystal) cv.crystal.color.setScalar(weather.now === 'storm' && Math.sin(t * 7) > 0.97 ? 3 : 1.6);
     }
     let near: Cave | null = null, nd = 18;
     for (const cv of this.caves) {
+      if (!cv.roof) { cv.claw.color.setHex(this.has(cv.n.biome) ? 0xff6a4a : 0x8fe07a); continue; }
       const d = Math.hypot(player.x - cv.n.x, player.z - cv.n.z); if (d < nd) { nd = d; near = cv; }
       cv.claw.color.setHex(this.has(cv.n.biome) ? 0xff6a4a : 0x8fe07a);
     }
     this.inCave = near && nd < 3.4 ? near : null;
     for (const cv of this.caves) {
+      if (!cv.roof) continue;
       const show = cv !== this.inCave, mats = cv.roof.userData.mats as THREE.Material[];
       for (const m of mats) { m.transparent = true; m.opacity += ((show ? 1 : 0) - m.opacity) * Math.min(1, dt * 6); }
       cv.roof.visible = mats[0].opacity > 0.03;
@@ -221,7 +283,7 @@ export class Nests {
       if (Math.hypot(player.x - n.x, player.z - n.z) > 30) continue;
       this.spawned[n.biome] = this.back[n.biome] ?? 0;
       const sp = SPECIES.find(s => s.id === TABLE[n.biome][0])!, [lo, hi] = zoneAt(n.x, n.z).lv;
-      const cv = this.caves.find(c => c.n === n)!, bed = this.toWorld(cv, 0, -1.1), door = this.toWorld(cv, 0.6, 2.6);
+      const cv = this.caves.find(c => c.n === n)!, bed = this.toWorld(cv, cv.throne.x, cv.throne.z), door = this.toWorld(cv, cv.throne.x + 2, cv.throne.z + 0.6);
       const w = this.wild.spawnAt(sp, hi + 1, bed.x, bed.z, { lord: n.biome, apt: lordAptitude(), anchor: { ...bed, r: 1.2 } });
       w.c.root.scale.multiplyScalar(1.4); (w.c as { height: number }).height *= 1.4;
       this.crown(w);
