@@ -149,7 +149,7 @@ export class Camp {
     };
     battle.onDrops = list => loot(list);
     // nest lords (巢主) and the weather
-    this.nests = new Nests(stage.scene, wild); this.nests.day = () => this.day;
+    this.nests = new Nests(stage.scene, wild, terrain); this.nests.day = () => this.day;
     this.puddles = new Puddles(stage.scene); this.puddles.set(this.day);
     wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
     battle.onLord = (w, how) => {
@@ -476,10 +476,10 @@ export class Camp {
     const pp0 = this.player.p, shroom = biomeAt(pp0.x, pp0.z) === 'shroom';
     const shadeT = (weather.now === 'rain' ? 0.25 : weather.now === 'storm' ? 0.38 : 0) + (shroom ? 0.3 + (isWet() || weather.now === 'fog' ? 0.2 : 0) : 0);
     this.shade += (shadeT - this.shade) * Math.min(1, dt * 1.5);
-    this.stage.setWeather(this.shade, weather.now === 'fog' ? 2 : 1);
+    this.nests.update(pp0, dt);
+    this.stage.setWeather(Math.min(0.9, this.shade + (this.nests.inside ? 0.55 : 0)), weather.now === 'fog' && !this.nests.inside ? 2 : 1);
     this.lightning.update(dt);
-    this.rainEl.className = `rainfx ${isWet() && !this.menuEl.isConnected ? weather.now : ''}`;
-    this.nests.update(pp0);
+    this.rainEl.className = `rainfx ${isWet() && !this.menuEl.isConnected && !this.nests.inside ? weather.now : ''}`;
     // frogs sit beside the rain puddles
     for (const pd of this.puddles.list) if (!pd.frog && Math.hypot(pd.x - pp0.x, pd.z - pp0.z) < 40) {
       pd.frog = true; this.wild.spawnAt(SPECIES.find(s => s.id === 'bubblefrog')!, zoneAt(pd.x, pd.z).lv[0], pd.x + 2, pd.z + 1);

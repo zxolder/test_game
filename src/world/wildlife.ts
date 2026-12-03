@@ -12,7 +12,7 @@ import { aptitude } from '../battle/aptitude';
 
 const RADIUS = 2;
 export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number;
-  /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId }
+  /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number } }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
@@ -122,7 +122,7 @@ export class Wildlife {
     }
     const shy = sp.gait === 'trot' && !w.tame;
     // creatures stay in their own eco-zone
-    const homeOk = (x: number, z: number) => !w.home || biomeAt(x, z) === w.home;
+    const homeOk = (x: number, z: number) => w.anchor ? Math.hypot(x - w.anchor.x, z - w.anchor.z) < w.anchor.r : !w.home || biomeAt(x, z) === w.home;
     if (!w.tame && dd < (shy ? 3.2 : 2.2) && w.state !== 'flee' && player.y < 0.5) {
       if (sp.gait === 'stomp') { w.state = 'watch'; w.t = 1.5; }
       else {
