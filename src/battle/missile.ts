@@ -4,76 +4,78 @@ import * as THREE from 'three';
 import type { Element } from '../creatures/species';
 
 export type MissileEl = Element | 'none';
-const COL: Record<MissileEl, [number, number]> = { // [main, accent]
-  fire: [0xff6a2a, 0xffd25a], water: [0x3aa0ff, 0xbfe8ff], plant: [0x5cc040, 0xb8f07a], thunder: [0xffd23a, 0xfffbe0],
-  dark: [0x7a4ad8, 0x241040], light: [0xfff0b0, 0xffffff], wind: [0x8ff0c0, 0xe8fff4], rock: [0xa07848, 0xd0a46a], none: [0x9a9488, 0xd8d0c0],
+// [body, core (0 = none), edge] from the art spec missile-spec.md
+const COL: Record<MissileEl, [number, number, number]> = {
+  fire: [0xef7a3a, 0xfff0a0, 0xa8401c], water: [0x5aaee0, 0xe8f8ff, 0x2f6f9a], plant: [0x7fbf5a, 0xd8ffb0, 0x3f6e35],
+  thunder: [0xf2d45a, 0xffffff, 0xa8862a], dark: [0x7a4ad0, 0xc8a8ff, 0x2a1840], light: [0xffe7a0, 0xffffff, 0xc8a040],
+  wind: [0x9fd9d0, 0xf0fffc, 0x4f9a90], rock: [0xb39a78, 0, 0x6f5a40], none: [0x8f8b82, 0, 0x5a5650],
 };
+const V = 0.0625; // one voxel
 const box = new THREE.BoxGeometry(1, 1, 1);
-const glow = (c: number, k = 1.35, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), transparent: true, opacity: o, depthWrite: false });
+const glow = (c: number, k = 1.2, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), transparent: true, opacity: o, depthWrite: false });
+const flat = (c: number) => new THREE.MeshBasicMaterial({ color: c });
 const solid = (c: number) => new THREE.MeshLambertMaterial({ color: c });
-function cube(g: THREE.Object3D, m: THREE.Material, s: number, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
-  const b = new THREE.Mesh(box, m); b.scale.set(s * sx, s * sy, s * sz); b.position.set(x, y, z); g.add(b); return b;
+type Layer = 'c' | 'b' | 'e';
+/** cells: [x, y, z, layer] in voxels; +z points along the flight */
+function vox(g: THREE.Object3D, cells: [number, number, number, Layer][], mats: Record<Layer, THREE.Material>) {
+  for (const [x, y, z, l] of cells) { const b = new THREE.Mesh(box, mats[l]); b.scale.setScalar(V); b.position.set(x * V, y * V, z * V); g.add(b); }
 }
-
-/** Build the missile body for an element. `spin` is how the body turns in flight. */
-function body(el: MissileEl): { g: THREE.Group; spin: THREE.Vector3; mats: THREE.Material[] } {
-  const g = new THREE.Group(), [a, b] = COL[el], mats: THREE.Material[] = [];
-  const M = (m: THREE.Material) => (mats.push(m), m);
-  const s = 0.07;
-  let spin = new THREE.Vector3(0, 8, 0);
-  switch (el) {
-    case 'fire': { // fireball: hot core, orange shell, flame tail
-      const sh = M(glow(a)), co = M(glow(b, 1.5));
-      cube(g, sh, s * 3); cube(g, co, s * 1.8); cube(g, sh, s * 1.6, 0, 0, -s * 2.4); cube(g, sh, s * 1, 0, s * 0.6, -s * 3.6);
-      spin = new THREE.Vector3(0, 0, 0); break;
-    }
-    case 'water': { // drop: round belly, pointed top, light glint
-      const w = M(glow(a, 1.1, 0.85)), hi = M(glow(b, 1.2));
-      cube(g, w, s * 2.6); cube(g, w, s * 1.6, 0, s * 1.9, 0); cube(g, w, s * 0.8, 0, s * 3, 0); cube(g, hi, s * 0.7, -s * 0.7, s * 0.6, s * 1.1);
-      spin = new THREE.Vector3(0, 0, 0); break;
-    }
-    case 'plant': { // spinning leaf with a vein
-      const l = M(glow(a, 1.1)), v = M(glow(b, 1.2));
-      for (let i = -2; i <= 2; i++) cube(g, l, s, 0, 0, i * s, 3 - Math.abs(i) * 1.1, 0.4, 1);
-      cube(g, v, s * 0.5, 0, s * 0.25, 0, 0.6, 0.6, 9);
-      spin = new THREE.Vector3(0, 14, 3); break;
-    }
-    case 'thunder': { // zig-zag spark
-      const y = M(glow(a, 1.5)), w = M(glow(b, 1.6));
-      cube(g, y, s, -s, s * 1.5, 0, 1, 2, 1); cube(g, y, s, 0, 0, 0, 3, 1, 1); cube(g, y, s, s, -s * 1.5, 0, 1, 2, 1); cube(g, w, s * 0.8);
-      spin = new THREE.Vector3(0, 0, 0); break;
-    }
-    case 'dark': { // void orb: dark core inside a violet shell, two orbiting motes
-      const sh = M(glow(a, 1.2, 0.75)), co = M(new THREE.MeshBasicMaterial({ color: b }));
-      cube(g, sh, s * 3.2); cube(g, co, s * 2); cube(g, sh, s * 0.9, s * 2.6, 0, 0); cube(g, sh, s * 0.9, -s * 2.6, 0, 0);
-      spin = new THREE.Vector3(0, 9, 0); break;
-    }
-    case 'light': { // four-point star
-      const y = M(glow(a, 1.4)), w = M(glow(b, 1.6));
-      cube(g, y, s, 0, 0, 0, 5, 1, 1); cube(g, y, s, 0, 0, 0, 1, 5, 1); cube(g, w, s * 1.6);
-      spin = new THREE.Vector3(0, 0, 6); break;
-    }
-    case 'wind': { // flat crescent blade
-      const c = M(glow(a, 1.1, 0.85)), e = M(glow(b, 1.2, 0.9));
-      for (let i = 0; i < 7; i++) { const t = (i / 6 - 0.5) * 2.2; cube(g, i % 3 === 1 ? e : c, s, Math.sin(t) * s * 3.2, 0, Math.cos(t) * s * 3.2 - s * 2, 1, 0.4, 1); }
-      spin = new THREE.Vector3(0, 16, 0); break;
-    }
-    case 'rock': { // tumbling lump of stone (lit, not glowing)
-      const r = M(solid(a)), h = M(solid(b));
-      cube(g, r, s * 3); cube(g, h, s * 1.6, s, s, s); cube(g, r, s * 1.6, -s * 1.2, -s * 0.8, s * 0.6);
-      spin = new THREE.Vector3(9, 5, 0); break;
-    }
-    default: { // the hero's pebble
-      const r = M(solid(a)), h = M(solid(b));
-      cube(g, r, s * 2.2); cube(g, h, s * 1.1, s * 0.6, s * 0.7, 0);
-      spin = new THREE.Vector3(10, 6, 0);
-    }
+const sphere = (r: number, coreR: number): [number, number, number, Layer][] => {
+  const out: [number, number, number, Layer][] = [], n = Math.ceil(r);
+  for (let x = -n; x <= n; x++) for (let y = -n; y <= n; y++) for (let z = -n; z <= n; z++) {
+    const d = Math.hypot(x, y, z); if (d > r) continue;
+    out.push([x, y, z, d <= coreR ? 'c' : d > r - 1 ? 'e' : 'b']);
   }
-  return { g, spin, mats };
+  return out;
+};
+/** Three jagged segments for the thunder spark (re-rolled while flying). */
+export function zig(): [number, number, number, Layer][] {
+  const out: [number, number, number, Layer][] = []; let x = 0, y = 0;
+  for (let s = 0; s < 3; s++) {
+    const dx = s % 2 ? -1 : 1, dy = Math.random() < 0.5 ? 1 : -1;
+    for (let i = 0; i < 2; i++) { out.push([x, y, s * 2 + i - 2, s === 1 && i === 0 ? 'c' : 'b']); x += i ? dx : 0; y += i ? 0 : dy * 0.5; }
+  }
+  return out;
 }
 
-interface Puff { m: THREE.Mesh; v: THREE.Vector3; life: number; t: number; s: number }
-export interface Missile { obj: THREE.Group; el: MissileEl; spin: THREE.Vector3; mats: THREE.Material[]; acc: number; last: THREE.Vector3 }
+/** Build the missile body for an element. */
+function body(el: MissileEl): { g: THREE.Group; inner: THREE.Group; mats: THREE.Material[]; mm: Record<Layer, THREE.Material> } {
+  const g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
+  const [b, c, e] = COL[el];
+  const lit = el === 'rock' || el === 'none';
+  const mm: Record<Layer, THREE.Material> = { c: glow(c || b, 1.2), b: lit ? solid(b) : flat(b), e: lit ? solid(e) : flat(e) };
+  const cells: [number, number, number, Layer][] = [];
+  const P = (x: number, y: number, z: number, l: Layer) => cells.push([x, y, z, l]);
+  switch (el) {
+    case 'fire': // teardrop, tip trailing (-z)
+      cells.push(...sphere(1.6, 0.6)); P(0, 0, -2, 'b'); P(0, 0, -3, 'e'); P(0, 1, -2, 'e'); break;
+    case 'water': // round front, pointed back
+      cells.push(...sphere(1.6, 0.6)); P(0, 0, -2, 'b'); P(0, 0, -3, 'e'); break;
+    case 'plant': // two crossed leaves, 0.25 x 0.1
+      for (let z = -2; z <= 1; z++) for (const k of [-0.5, 0.5]) { P(k, 0, z, z === -2 || z === 1 ? 'e' : 'b'); P(0, k, z, z === -2 || z === 1 ? 'e' : 'b'); }
+      P(0, 0, 0, 'c'); break;
+    case 'thunder': cells.push(...zig()); break;
+    case 'dark': // 0.22 m: dark core wrapped in a violet rim
+      for (const [x, y, z] of sphere(1.7, 0)) { const d = Math.hypot(x, y, z); P(x, y, z, d > 0.9 ? 'b' : 'e'); }
+      P(0, 0, 2, 'c'); break;
+    case 'light': // four-point star, arms 0.15 m, 1 voxel wide
+      P(0, 0, 0, 'c'); for (let i = 1; i <= 2; i++) for (const [x, y] of [[i, 0], [-i, 0], [0, i], [0, -i]]) P(x, y, 0, i === 2 ? 'e' : 'b'); break;
+    case 'wind': // crescent, 0.3 m arc, 1 thick
+      for (let i = 0; i < 5; i++) { const t = (i / 4 - 0.5) * 2.2; P(Math.sin(t) * 2.4, 0, Math.cos(t) * 2.4 - 2, i === 2 ? 'c' : i === 0 || i === 4 ? 'e' : 'b'); } break;
+    case 'rock': // irregular 3x3x3
+      for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (Math.abs(x) + Math.abs(y) + Math.abs(z) < 3 || (x + y * 2 + z * 3) % 4 === 0) P(x, y, z, (x + y + z) % 2 ? 'e' : 'b');
+      break;
+    default: // hero pebble 2x2x2
+      for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) for (let z = 0; z < 2; z++) P(x - 0.5, y - 0.5, z - 0.5, x + y + z === 3 ? 'e' : 'b');
+  }
+  vox(inner, cells, mm);
+  if (el === 'dark') for (const a of [0, Math.PI]) { const o = new THREE.Mesh(box, mm.b); o.scale.setScalar(V); o.position.set(Math.cos(a) * 0.25, 0, Math.sin(a) * 0.25); o.userData.orbit = a; inner.add(o); }
+  return { g, inner, mats: [mm.c, mm.b, mm.e], mm };
+}
+
+interface Puff { m: THREE.Mesh; v: THREE.Vector3; life: number; t: number; s: number; fall?: boolean; keep?: boolean }
+const ringGeo = new THREE.RingGeometry(0.26, 0.3, 20);
+export interface Missile { obj: THREE.Group; inner: THREE.Group; el: MissileEl; mats: THREE.Material[]; mm: Record<Layer, THREE.Material>; acc: number; age: number; flick: number; last: THREE.Vector3 }
 
 /** Missiles, their trails and hit bursts for one scene. Call update() every frame. */
 export class MissileFx {
@@ -82,18 +84,28 @@ export class MissileFx {
   constructor(private scene: THREE.Scene) {}
 
   make(el: MissileEl, at: THREE.Vector3): Missile {
-    const { g, spin, mats } = body(el); g.position.copy(at); this.scene.add(g);
-    return { obj: g, el, spin, mats, acc: 0, last: at.clone() };
+    const { g, inner, mats, mm } = body(el); g.position.copy(at); this.scene.add(g);
+    return { obj: g, inner, el, mats, mm, acc: 0, age: 0, flick: 0, last: at.clone() };
   }
-  /** Move a missile to p this frame (it faces its flight and leaves a trail). */
+  /** Move a missile to p this frame: it faces its flight (only the wind blade and rocks spin) and leaves a trail. */
   fly(m: Missile, p: THREE.Vector3, dt: number) {
     const d = p.clone().sub(m.last);
     if (d.lengthSq() > 1e-6) m.obj.lookAt(p.clone().add(d));
-    m.obj.position.copy(p);
-    m.obj.rotateX(m.spin.x * dt); m.obj.rotateY(m.spin.y * dt); m.obj.rotateZ(m.spin.z * dt);
-    m.acc += dt;
-    const every = m.el === 'none' || m.el === 'rock' ? 0.05 : 0.025;
-    while (m.acc > every) { m.acc -= every; this.trail(m.el, p); }
+    m.obj.position.copy(p); m.age += dt; m.flick += dt;
+    const I = m.inner;
+    switch (m.el) {
+      case 'plant': I.rotation.z += dt * Math.PI * 4; break;
+      case 'wind': I.rotation.y += dt * Math.PI * 6; break;
+      case 'light': I.rotation.z += dt * 2; break;
+      case 'rock': case 'none': I.rotation.x += dt * 9; I.rotation.y += dt * 5; break;
+      case 'dark': for (const o of I.children) if (o.userData.orbit != null) { const a = o.userData.orbit + m.age * 6; o.position.set(Math.cos(a) * 0.25, 0, Math.sin(a) * 0.25); } break;
+      case 'thunder': if (m.flick > 0.06) { m.flick = 0; I.clear(); vox(I, zig(), m.mm); } I.visible = Math.random() > 0.12; break;
+      case 'fire': if (m.flick > 0.1) { m.flick = 0; const t = I.children[I.children.length - 1]; t.position.x = (Math.random() - 0.5) * 2 * V; } break;
+    }
+    if (m.el !== 'none') {
+      m.acc += dt;
+      while (m.acc > 0.03) { m.acc -= 0.03; this.trail(m, p); }
+    }
     m.last.copy(p);
   }
   done(m: Missile, burst = true) {
@@ -103,39 +115,40 @@ export class MissileFx {
 
   private mat(c: number, o: number) {
     const k = `${c}:${o}`; let m = this.pmat.get(k);
-    if (!m) { m = glow(c, 1.25, o); this.pmat.set(k, m); }
+    if (!m) { m = glow(c, 1, o); m.side = THREE.DoubleSide; this.pmat.set(k, m); }
     return m;
   }
-  private puff(c: number, o: number, p: THREE.Vector3, v: THREE.Vector3, s: number, life: number) {
+  private puff(c: number, o: number, p: THREE.Vector3, v: THREE.Vector3, s: number, life: number, fall = false) {
     const m = new THREE.Mesh(box, this.mat(c, o)); m.position.copy(p); m.scale.setScalar(s); this.scene.add(m);
-    this.puffs.push({ m, v, life, t: 0, s });
+    this.puffs.push({ m, v, life, t: 0, s, fall });
   }
-  private trail(el: MissileEl, p: THREE.Vector3) {
-    const [a, b] = COL[el], r = () => (Math.random() - 0.5) * 0.12;
-    const q = new THREE.Vector3(p.x + r(), p.y + r(), p.z + r());
-    switch (el) {
-      case 'fire': this.puff(Math.random() < 0.5 ? a : b, 0.9, q, new THREE.Vector3(r(), 0.9, r()), 0.09, 0.35); break;
-      case 'water': this.puff(b, 0.7, q, new THREE.Vector3(r(), -1.4, r()), 0.05, 0.3); break;
-      case 'plant': if (Math.random() < 0.5) this.puff(a, 0.85, q, new THREE.Vector3(r() * 4, -0.4, r() * 4), 0.06, 0.45); break;
-      case 'thunder': this.puff(Math.random() < 0.6 ? a : b, 1, q.add(new THREE.Vector3(r() * 2, r() * 2, r() * 2)), new THREE.Vector3(), 0.05, 0.12); break;
-      case 'dark': this.puff(a, 0.45, q, new THREE.Vector3(r(), 0.2, r()), 0.12, 0.5); break;
-      case 'light': this.puff(b, 0.9, q, new THREE.Vector3(r() * 3, r() * 3, r() * 3), 0.04, 0.3); break;
-      case 'wind': this.puff(b, 0.5, q, new THREE.Vector3(r() * 6, 0.2, r() * 6), 0.05, 0.3); break;
-      case 'rock': case 'none': this.puff(0xb8a890, 0.45, q, new THREE.Vector3(r(), 0.3, r()), 0.07, 0.35); break;
+  private trail(m: Missile, p: THREE.Vector3) {
+    const [b, c] = COL[m.el], r = () => (Math.random() - 0.5) * 0.06, q = new THREE.Vector3(p.x + r(), p.y + r(), p.z + r());
+    if (m.el === 'wind') { // two thin arcs: puffs left at the blade's two tips
+      for (const s of [-1, 1]) { const tip = new THREE.Vector3(s * 0.14, 0, -0.08).applyQuaternion(m.inner.getWorldQuaternion(new THREE.Quaternion())).add(p); this.puff(b, 0.8, tip, new THREE.Vector3(), V, 0.25); }
+      return;
     }
+    this.puff(b, 0.9, q, new THREE.Vector3(), V, 0.25);
+    if (m.el === 'fire' && Math.random() < 0.25) this.puff(c, 0.9, q.clone(), new THREE.Vector3(r(), 0.8, r()), V * 0.8, 0.3); // rising embers (half)
   }
   burst(el: MissileEl, p: THREE.Vector3) {
-    const [a, b] = COL[el], n = el === 'none' ? 4 : 8;
+    const [b, c, e] = COL[el], n = el === 'water' ? 8 : el === 'none' ? 6 : el === 'rock' ? 4 : 8;
     for (let i = 0; i < n; i++) {
-      const t = (i / n) * Math.PI * 2, v = new THREE.Vector3(Math.cos(t) * 2.2, 1 + Math.random() * 1.5, Math.sin(t) * 2.2);
-      this.puff(i % 2 ? a : b, 0.95, p, v, el === 'none' || el === 'rock' ? 0.08 : 0.07, 0.35);
+      const t = (i / n) * Math.PI * 2, out = 0.4 / 0.3;
+      const v = el === 'water' || el === 'rock' ? new THREE.Vector3(Math.cos(t) * out * 0.7, 1.2, Math.sin(t) * out * 0.7) : new THREE.Vector3(Math.cos(t) * out, (Math.random() - 0.3) * out, Math.sin(t) * out);
+      this.puff(i % 3 === 0 && c ? c : i % 3 === 1 ? e : b, 0.95, p, v, V, el === 'rock' ? 0.5 : 0.3, el === 'water' || el === 'rock');
     }
+    // one-frame flash ring, 0.6 m
+    const ring = new THREE.Mesh(ringGeo, this.mat(b, 0.7)); ring.position.copy(p); ring.lookAt(p.clone().add(new THREE.Vector3(0, 1, 0))); this.scene.add(ring);
+    this.puffs.push({ m: ring, v: new THREE.Vector3(), life: 0.05, t: 0, s: 1, keep: true });
   }
   update(dt: number) {
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const f = this.puffs[i]; f.t += dt;
       if (f.t >= f.life) { f.m.removeFromParent(); this.puffs.splice(i, 1); continue; }
-      f.m.position.addScaledVector(f.v, dt); f.m.scale.setScalar(f.s * (1 - f.t / f.life));
+      if (f.fall) f.v.y -= 9 * dt;
+      f.m.position.addScaledVector(f.v, dt); if (f.fall && f.m.position.y < 0.03) { f.v.set(0, 0, 0); }
+      if (!f.keep) f.m.scale.setScalar(f.s * (1 - f.t / f.life));
     }
   }
 }
