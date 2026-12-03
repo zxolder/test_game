@@ -56,9 +56,12 @@ function body(el: MissileEl): { g: THREE.Group; inner: THREE.Group; mats: THREE.
       for (let z = -2; z <= 1; z++) for (const k of [-0.5, 0.5]) { P(k, 0, z, z === -2 || z === 1 ? 'e' : 'b'); P(0, k, z, z === -2 || z === 1 ? 'e' : 'b'); }
       P(0, 0, 0, 'c'); break;
     case 'thunder': cells.push(...zig()); break;
-    case 'dark': // ~0.22 m disc facing the camera: black core, violet rim, a faint lilac glint
-      for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) P(x, y, 0, x || y ? 'b' : 'e');
-      P(0.5, 0.5, 0.6, 'c'); break;
+    case 'dark': // 0.25 m round disc facing the camera (art spec)
+      // 4x4 minus corners: 2x2 black core, 8 violet rim cells, the top-left rim cell is the glint
+      for (const x of [-1.5, -0.5, 0.5, 1.5]) for (const y of [-1.5, -0.5, 0.5, 1.5]) {
+        if (Math.abs(x) > 1 && Math.abs(y) > 1) continue;
+        P(x, y, 0, x === -0.5 && y === 1.5 ? 'c' : Math.abs(x) < 1 && Math.abs(y) < 1 ? 'e' : 'b');
+      } break;
     case 'light': // four-point star, arms 0.15 m, 1 voxel wide
       P(0, 0, 0, 'c'); for (let i = 1; i <= 2; i++) for (const [x, y] of [[i, 0], [-i, 0], [0, i], [0, -i]]) P(x, y, 0, i === 2 ? 'e' : 'b'); break;
     case 'wind': // crescent, 0.3 m arc, 1 thick
