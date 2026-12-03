@@ -11,6 +11,7 @@ const COL: Record<MissileEl, [number, number, number]> = {
   wind: [0x9fd9d0, 0xf0fffc, 0x4f9a90], rock: [0xb39a78, 0, 0x6f5a40], none: [0x8f8b82, 0, 0x5a5650],
 };
 const V = 0.0625; // one voxel
+const ORBIT = 0.085; // dark motes' orbit radius (kept inside the 0.30 m size rule)
 const box = new THREE.BoxGeometry(1, 1, 1);
 const glow = (c: number, k = 1.2, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), transparent: true, opacity: o, depthWrite: false });
 const flat = (c: number) => new THREE.MeshBasicMaterial({ color: c });
@@ -33,7 +34,7 @@ export function zig(): [number, number, number, Layer][] {
   const out: [number, number, number, Layer][] = []; let x = 0, y = 0;
   for (let s = 0; s < 3; s++) {
     const dx = s % 2 ? -1 : 1, dy = Math.random() < 0.5 ? 1 : -1;
-    for (let i = 0; i < 2; i++) { out.push([x, y, s * 2 + i - 2, s === 1 && i === 0 ? 'c' : 'b']); x += i ? dx : 0; y += i ? 0 : dy * 0.5; }
+    for (let i = 0; i < 2; i++) { if (s === 2 && i === 1) break; out.push([x, y, s * 2 + i - 2, s === 1 && i === 0 ? 'c' : 'b']); x += i ? dx : 0; y += i ? 0 : dy * 0.5; }
   }
   return out;
 }
@@ -48,20 +49,20 @@ function body(el: MissileEl): { g: THREE.Group; inner: THREE.Group; mats: THREE.
   const P = (x: number, y: number, z: number, l: Layer) => cells.push([x, y, z, l]);
   switch (el) {
     case 'fire': // teardrop, tip trailing (-z)
-      cells.push(...sphere(1.6, 0.6)); P(0, 0, -2, 'b'); P(0, 0, -3, 'e'); P(0, 1, -2, 'e'); break;
+      cells.push(...sphere(1.3, 0.6)); P(0, 0, -2, 'e'); P(0, 1, -2, 'e'); break;
     case 'water': // round front, pointed back
-      cells.push(...sphere(1.6, 0.6)); P(0, 0, -2, 'b'); P(0, 0, -3, 'e'); break;
+      cells.push(...sphere(1.3, 0.6)); P(0, 0, -2, 'e'); break;
     case 'plant': // two crossed leaves, 0.25 x 0.1
       for (let z = -2; z <= 1; z++) for (const k of [-0.5, 0.5]) { P(k, 0, z, z === -2 || z === 1 ? 'e' : 'b'); P(0, k, z, z === -2 || z === 1 ? 'e' : 'b'); }
       P(0, 0, 0, 'c'); break;
     case 'thunder': cells.push(...zig()); break;
-    case 'dark': // 0.22 m: dark core wrapped in a violet rim
-      for (const [x, y, z] of sphere(1.7, 0)) { const d = Math.hypot(x, y, z); P(x, y, z, d > 0.9 ? 'b' : 'e'); }
-      P(0, 0, 2, 'c'); break;
+    case 'dark': // ~0.22 m disc facing the camera: black core, violet rim, a faint lilac glint
+      for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) P(x, y, 0, x || y ? 'b' : 'e');
+      P(0.5, 0.5, 0.6, 'c'); break;
     case 'light': // four-point star, arms 0.15 m, 1 voxel wide
       P(0, 0, 0, 'c'); for (let i = 1; i <= 2; i++) for (const [x, y] of [[i, 0], [-i, 0], [0, i], [0, -i]]) P(x, y, 0, i === 2 ? 'e' : 'b'); break;
     case 'wind': // crescent, 0.3 m arc, 1 thick
-      for (let i = 0; i < 5; i++) { const t = (i / 4 - 0.5) * 2.2; P(Math.sin(t) * 2.4, 0, Math.cos(t) * 2.4 - 2, i === 2 ? 'c' : i === 0 || i === 4 ? 'e' : 'b'); } break;
+      for (let i = 0; i < 5; i++) { const t = (i / 4 - 0.5) * 2.2; P(Math.sin(t) * 2.1, 0, Math.cos(t) * 2.1 - 1.6, i === 2 ? 'c' : i === 0 || i === 4 ? 'e' : 'b'); } break;
     case 'rock': // irregular 3x3x3
       for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (Math.abs(x) + Math.abs(y) + Math.abs(z) < 3 || (x + y * 2 + z * 3) % 4 === 0) P(x, y, z, (x + y + z) % 2 ? 'e' : 'b');
       break;
@@ -69,7 +70,7 @@ function body(el: MissileEl): { g: THREE.Group; inner: THREE.Group; mats: THREE.
       for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) for (let z = 0; z < 2; z++) P(x - 0.5, y - 0.5, z - 0.5, x + y + z === 3 ? 'e' : 'b');
   }
   vox(inner, cells, mm);
-  if (el === 'dark') for (const a of [0, Math.PI]) { const o = new THREE.Mesh(box, mm.b); o.scale.setScalar(V); o.position.set(Math.cos(a) * 0.25, 0, Math.sin(a) * 0.25); o.userData.orbit = a; inner.add(o); }
+  if (el === 'dark') for (const a of [0, Math.PI]) { const o = new THREE.Mesh(box, mm.b); o.scale.setScalar(V * 0.6); o.position.set(Math.cos(a) * ORBIT, Math.sin(a) * ORBIT, 0); o.userData.orbit = a; inner.add(o); }
   return { g, inner, mats: [mm.c, mm.b, mm.e], mm };
 }
 
@@ -81,6 +82,8 @@ export interface Missile { obj: THREE.Group; inner: THREE.Group; el: MissileEl; 
 export class MissileFx {
   private puffs: Puff[] = [];
   private pmat = new Map<string, THREE.MeshBasicMaterial>();
+  /** set by the battle so flat missiles can face the view */
+  cam?: THREE.Camera;
   constructor(private scene: THREE.Scene) {}
 
   make(el: MissileEl, at: THREE.Vector3): Missile {
@@ -92,13 +95,17 @@ export class MissileFx {
     const d = p.clone().sub(m.last);
     if (d.lengthSq() > 1e-6) m.obj.lookAt(p.clone().add(d));
     m.obj.position.copy(p); m.age += dt; m.flick += dt;
+    // flat shapes (dark disc, light star) always face the camera so their rim and arms read
+    if ((m.el === 'dark' || m.el === 'light') && this.cam) {
+      m.inner.quaternion.copy(m.obj.quaternion).invert().multiply(this.cam.quaternion);
+      if (m.el === 'light') m.inner.rotateZ(m.age * 2);
+    }
     const I = m.inner;
     switch (m.el) {
       case 'plant': I.rotation.z += dt * Math.PI * 4; break;
       case 'wind': I.rotation.y += dt * Math.PI * 6; break;
-      case 'light': I.rotation.z += dt * 2; break;
       case 'rock': case 'none': I.rotation.x += dt * 9; I.rotation.y += dt * 5; break;
-      case 'dark': for (const o of I.children) if (o.userData.orbit != null) { const a = o.userData.orbit + m.age * 6; o.position.set(Math.cos(a) * 0.25, 0, Math.sin(a) * 0.25); } break;
+      case 'dark': for (const o of I.children) if (o.userData.orbit != null) { const a = o.userData.orbit + m.age * 6; o.position.set(Math.cos(a) * ORBIT, Math.sin(a) * ORBIT, 0); } break;
       case 'thunder': if (m.flick > 0.06) { m.flick = 0; I.clear(); vox(I, zig(), m.mm); } I.visible = Math.random() > 0.12; break;
       case 'fire': if (m.flick > 0.1) { m.flick = 0; const t = I.children[I.children.length - 1]; t.position.x = (Math.random() - 0.5) * 2 * V; } break;
     }
