@@ -38,6 +38,8 @@ const BEATS: Partial<Record<Element, Element[]>> = {
   fire: ['plant'], plant: ['thunder', 'water'], thunder: ['fire', 'water'], water: ['fire', 'rock'], wind: ['plant'], rock: ['thunder', 'wind'], light: ['dark'], dark: ['light'],
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
+import { lordTitle } from '../world/lordTitle';
+import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
 import { aptitude } from './aptitude';
 /** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
@@ -183,7 +185,7 @@ export class Battle {
   onFresh?: (m: Member) => void;
   /** contracted during the fight: their cards open once it is over */
   private fresh: Member[] = [];
-  private newLog(p: THREE.Vector3): BeastLog { return { day: this.dayNow(), place: zoneAt(p.x, p.z).name, ko: 0, out: 0, boss: 0 }; }
+  private newLog(p: THREE.Vector3, lord?: BiomeId): BeastLog { return { day: this.dayNow(), place: zoneAt(p.x, p.z).name + (lord ? ` · 收服${lordTitle(lord)}` : ''), ko: 0, out: 0, boss: 0 }; }
   /** HP fraction of a wild beast in the current fight (for the hover card); 1 outside fights. */
   unitHp(w: Wild) { const u = this.units.find(o => o.wild === w); return u ? Math.max(0, u.hp / u.max) : 1; }
   private freeSeed(seed: number) { return this.party.some(o => o.seed === seed) ? Math.floor(Math.random() * 1e6) : seed; }
@@ -269,7 +271,7 @@ export class Battle {
     if (o.wild?.lord) { s.max = Math.round(s.max * 2.5); s.atk *= 1.2; }
     s.move *= moveMod();
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
-    bar.innerHTML = `<b>${o.wild?.lord ? '👑 巢主 ' : ''}${c.name} <small>Lv${c.level}</small></b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
+    bar.innerHTML = `<b>${o.wild?.lord ? `👑 ${lordTitle(o.wild.lord)} <small>巢主・${c.species.name} Lv${c.level}</small>` : `${c.name} <small>Lv${c.level}</small>`}</b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
     this.layer.appendChild(bar);
     const h0 = hp < 0 ? s.max : hp;
     return { c, side, el: c.species.element, hp: h0, charge: 0, lag: h0, lagT: 0, ...s, mana: side ? 20 : 0, slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
@@ -413,7 +415,7 @@ export class Battle {
       if (w) this.wild.release(w); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
       // a full party sends the newcomer home to the den
       const stay = this.party.filter(o => !o.stay).length >= this.outMax();
-      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay, log: this.newLog(u.c.root.position) }, u.c.root.position, u.c);
+      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay, log: this.newLog(u.c.root.position, w?.lord) }, u.c.root.position, u.c);
       this.fresh.push(m);
       if (w?.lord) this.onLord?.(w, 'contract');
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));

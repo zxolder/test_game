@@ -9,6 +9,7 @@ import { CHUNK, Terrain, dirtness, forestness } from './terrain';
 import type { Wildlife } from './wildlife';
 import { BIOMES, CAMP, RINGS, biomeAt, waterAt, zoneAt } from './zones';
 import { inside } from './island';
+import { lordTitle } from './lordTitle';
 
 // Step 2, exploration: resource nodes to gather, a minimap with fog of war, name plates on
 // nearby wild creatures, and a banner when you cross into a new region.
@@ -293,7 +294,7 @@ export class Explore {
     }
     for (const m of this.markers()) {
       const [x, z] = at(m.x, m.z);
-      if (m.shape === 'claw') { claw(c, x, z, 1.3, m.color!); continue; }
+      if (m.shape === 'claw') { claw(c, x, z, 1.3, m.color!); if (m.label) { c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000b'; c.strokeText(m.label, x, z + 20); c.fillStyle = m.color!; c.fillText(m.label, x, z + 20); } continue; }
       c.save(); c.translate(x, z); c.rotate(Math.PI / 4);
       c.fillStyle = m.color ?? (m.lit ? '#ffd27a' : '#b89cff'); c.strokeStyle = '#000c'; c.lineWidth = 1.5;
       c.fillRect(-5, -5, 10, 10); c.strokeRect(-5, -5, 10, 10); c.restore();
@@ -307,7 +308,7 @@ export class Explore {
   }
 
   /** Map markers supplied by the world (the ruins). */
-  markers: () => { x: number; z: number; lit: boolean; color?: string; shape?: 'claw' }[] = () => [];
+  markers: () => { x: number; z: number; lit: boolean; color?: string; shape?: 'claw'; label?: string }[] = () => [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -395,7 +396,8 @@ export class Explore {
       if (!el) {
         el = document.createElement('div'); el.className = 'label plate';
         const info = ELEMENT_INFO[w.c.species.element];
-        el.innerHTML = `<b>${w.lord ? "👑 巢主 " : ""}${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level} · 資質 ?</span>`;
+        el.innerHTML = w.lord ? `<b>👑 ${lordTitle(w.lord)}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>巢主・${w.c.species.name} · Lv${w.c.level} · 資質 ?</span>`
+          : `<b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level} · 資質 ?</span>`;
         this.plates.appendChild(el); this.plateEls.set(w, el);
       }
       v.copy(q); v.y += w.c.height + 0.3; v.project(camera);

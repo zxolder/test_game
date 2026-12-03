@@ -24,6 +24,7 @@ import { WildNight } from './wildnight';
 import { JOBS } from './jobs';
 import { addBond, spById } from '../battle/battle';
 import { Defense } from './defense';
+import { lordTitle } from '../world/lordTitle';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
 // fixed plots around the campfire, and every night wild creatures raid the camp. After night five the
@@ -154,10 +155,10 @@ export class Camp {
     wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
     battle.onLord = (w, how) => {
       this.nests.down(w, how);
-      if (how !== 'ko') { this.toast(`巢主 ${w.c.name} 成為你的夥伴了！巢穴會平靜 3 天`, '#ffe7a0'); return []; }
+      if (how !== 'ko') { this.toast(`${lordTitle(w.lord!)}（${w.c.species.name}）成為你的夥伴了！巢穴會平靜 3 天`, '#ffe7a0'); return []; }
       const sp = w.c.species, got: string[] = [];
       for (const [id, n] of [[`core_${sp.id}`, 1], [`cr_${sp.element}`, 2], [baseMat(sp), 3]] as [string, number][]) { const k = this.bag.addLoot(id, n); if (k) got.push(`${itemDef(id).name} +${k}`); }
-      return [`巢主掉落：${got.join('、') || '背包滿了'}`];
+      return [`${lordTitle(w.lord!)} 倒下了！掉落：${got.join('、') || '背包滿了'}`];
     };
     this.beacons = new Beacons(stage.scene, explore, battle, player, {
       toast: (t, c) => this.toast(t, c), isNight: () => this.hour >= PREP_H || this.hour < 6,
