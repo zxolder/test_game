@@ -14,7 +14,7 @@ import type { Battle } from '../battle/battle';
 import { addCollider, dropColliders } from '../world/collision';
 import { RES_INFO, type Res, type Explore } from '../world/explore';
 import type { Terrain } from '../world/terrain';
-import type { Wildlife } from '../world/wildlife';
+import type { Wild, Wildlife } from '../world/wildlife';
 import { CAMP } from '../world/zones';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
 import { WildNight } from './wildnight';
@@ -56,6 +56,9 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const MENUS = ['campfire', 'forge'];
+/** Buildings a raider that breaks in can damage (not the fire, den or storage: no kicking beasts out or overflowing the bag). */
+const DAMAGEABLE = ['forge', 'tower', 'farm', 'wall'];
+type Loot = Partial<Record<Res, number>>;
 const MENU_NAME: Record<string, string> = { campfire: '營火料理', forge: '鍛造爐：打護符', den: '契獸小屋：出營／留守' };
 const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forge: 1.5, tower: 1.1, farm: 0, wall: 1.4 };
 // 06–18:00 daytime, 18:00 dusk prep (the clock waits while you are in camp), 18:00–19:30 sunset (slow),
@@ -91,10 +94,16 @@ export class Camp {
   private planDay = 0;
   private planText = '';
   private cheered = false;
+  /** break-ins tonight (≥3: the camp is turned over, the next morning is worse) */
+  private breaks = 0;
+  /** damaged buildings: no effect until repaired with B by day */
+  damaged: string[] = [];
+  private thieves: { w: Wild; loot: Loot; t: number; tag: HTMLDivElement }[] = [];
 
   constructor(private stage: Stage, terrain: Terrain, private explore: Explore, private battle: Battle, private wild: Wildlife, private player: { p: THREE.Vector3 }) {
     const saved = store.get('bf.camp', { lv: { campfire: 1 } as Record<string, number>, day: 1, hour: 7, stats: this.stats });
     this.lv = saved.lv; this.day = saved.day; this.hour = saved.hour; this.stats = saved.stats ?? this.stats;
+    this.damaged = (saved as { damaged?: string[] }).damaged ?? []; this.breaks = (saved as { breaks?: number }).breaks ?? 0;
     for (const b of BUILDINGS) {
       const [x, z] = PLOTS[b.id];
       terrain.clearings.push({ x, z, r: b.id === 'campfire' ? 2.6 : 3 });
@@ -106,14 +115,14 @@ export class Camp {
     addEventListener('keydown', e => {
       if (e.code === 'KeyB') this.upgrade();
       if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near?.id === 'den' && (this.lv.den ?? 0) > 0 && !this.roster.open) this.roster.toggle();
-      else if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) this.openMenu(this.near.id);
+      else if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) { if (this.damaged.includes(this.near.id)) this.toast('受損了，先按 B 修理', '#ff8a7a'); else this.openMenu(this.near.id); }
       else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
       else if (this.menuEl.isConnected && /^Digit[1-9]$/.test(e.code)) this.pick(+e.code.slice(5) - 1);
       if (e.code === 'KeyR') this.sleep();
       if (e.code === 'KeyN') this.beginWatch();
     });
     this.defense = new Defense(stage.scene, terrain, battle, explore, player, {
-      toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), stolen: () => { this.stats.stolen++; },
+      toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), breakIn: n => this.breakIn(n), recover: l => this.recover(l), lootTag: l => this.lootTag(l),
     });
     this.defense.onBoss = () => this.clearChapter();
     // knocked down during the night raid: the fire burns low (posts fight at 70%) and you wake beside it 10 s later
@@ -157,7 +166,61 @@ export class Camp {
     this.apply();
   }
 
-  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats }); }
+  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks }); }
+
+  // ------------------------------------------------------------------ break-ins (a raider reached the fire)
+  lootTag(loot: Loot) { return (Object.keys(loot) as Res[]).map(r => `<img src="${iconURL(r, 2)}" alt="">${loot[r]}`).join(' ') || '空手'; }
+  private lootText(loot: Loot) { return (Object.keys(loot) as Res[]).map(r => `${RES_INFO[r].name} ${loot[r]}`).join('、'); }
+  /** Steals 15% (at least 2) of wood, stone and berries and damages one building. Returns what was taken. */
+  breakIn(name: string): Loot {
+    const loot: Loot = {};
+    for (const r of ['wood', 'stone', 'berry'] as Res[]) { const have = this.explore.inv[r], n = Math.min(have, Math.max(2, Math.ceil(have * 0.15))); if (n > 0) { this.explore.spend(r, n); loot[r] = n; } }
+    this.stats.stolen++; this.breaks++;
+    const pool = DAMAGEABLE.filter(id => (this.lv[id] ?? 0) > 0 && !this.damaged.includes(id));
+    let hit = '';
+    if (pool.length) {
+      const id = pool[Math.floor(Math.random() * pool.length)]; this.damaged.push(id);
+      const p = this.plots.find(o => o.id === id); if (p) this.build(p);
+      this.apply(); hit = BUILDINGS.find(b => b.id === id)!.name;
+    }
+    this.toast(`${name} 闖進營地！偷走 ${this.lootText(loot) || '（沒東西可偷）'}${hit ? `，${hit}受損了` : ''}。8 秒內打倒牠能搶回來`, '#ff8a7a');
+    this.save();
+    return loot;
+  }
+  recover(loot: Loot) {
+    for (const r of Object.keys(loot) as Res[]) this.explore.give(r, loot[r]!);
+    if (Object.keys(loot).length) this.toast(`搶回了 ${this.lootText(loot)}！`, '#9ff0a0');
+  }
+  private repairCost(id: string): Cost {
+    const lv = this.lv[id] ?? 0, base = COSTS[id][lv] ?? COSTS[id][lv - 1] ?? {}, c: Cost = {};
+    for (const r of Object.keys(base) as Res[]) c[r] = Math.max(1, Math.ceil(base[r]! * 0.3));
+    return c;
+  }
+  private repair(p: Plot) {
+    if (this.isNight || this.hour >= PREP_H) return this.toast('白天才能修理', '#ffd27a');
+    const cost = this.repairCost(p.id);
+    for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return this.toast(`${RES_INFO[r].name} 不夠`, '#ff8a7a');
+    for (const r of Object.keys(cost) as Res[]) this.explore.spend(r, cost[r]!);
+    this.damaged = this.damaged.filter(id => id !== p.id);
+    this.build(p); this.apply(); this.save();
+    this.toast(`${BUILDINGS.find(b => b.id === p.id)!.name} 修好了`, '#9ff0a0');
+  }
+  private tickThieves(dt: number) {
+    const cam = this.battle.cam;
+    for (const o of [...this.thieves]) {
+      const done = () => { this.thieves.splice(this.thieves.indexOf(o), 1); o.tag.remove(); };
+      // beaten (knocked out or contracted): it is gone from the wild list
+      if (!this.wild.list.includes(o.w)) { done(); this.recover(o.loot); continue; }
+      if (!o.w.battle) o.t -= dt;
+      if (o.t <= 0) { done(); this.wild.release(o.w); o.w.c.dispose(); this.toast(`${o.w.c.name} 帶著物資逃走了`, '#ff8a7a'); continue; }
+      if (cam) {
+        const v = o.w.c.root.position.clone(); v.y += o.w.c.height + 0.5; v.project(cam);
+        o.tag.style.display = v.z < 1 ? '' : 'none';
+        o.tag.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+      }
+    }
+  }
+
 
   // ------------------------------------------------------------------ buildings
   private build(p: Plot) {
@@ -179,13 +242,18 @@ export class Camp {
       const l = new THREE.PointLight(L.color, L.power, 6, 1.4); l.position.set(L.x, L.y, L.z); p.g.add(l);
       p.lights.push({ l, p: L.power });
     }
+    if (lv > 0 && this.damaged.includes(p.id)) {
+      // damaged: dark smoke puffs rising from it (animated in update)
+      const mat = new THREE.MeshBasicMaterial({ color: 0x3a3632, transparent: true, opacity: 0.55, depthWrite: false });
+      for (let i = 0; i < 5; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat); s.userData.smoke = i / 5; p.g.add(s); }
+    }
     const f = FOOT[p.id];
     if (lv > 0 && f) addCollider(`camp-${p.id}`, p.x - f, p.x + f, p.z - f, p.z + f);
   }
 
   /** Building levels feed into exploring and fighting. */
   private apply() {
-    const L = (id: string) => this.lv[id] ?? 0;
+    const L = (id: string) => this.damaged.includes(id) ? 0 : this.lv[id] ?? 0;
     this.explore.revealR = 7 + L('tower') * 2;
     this.explore.gatherBonus = [0, 1, 1, 2][L('storage')];
     this.battle.contractBonus = L('forge') * 0.08;
@@ -197,6 +265,7 @@ export class Camp {
 
   private upgrade() {
     const p = this.near; if (!p || this.over) return;
+    if (this.damaged.includes(p.id)) return this.repair(p);
     const lv = this.lv[p.id] ?? 0; if (lv >= (MAX_LV[p.id] ?? 3)) return;
     if (lv >= (CH1_LV[p.id] ?? 99)) return this.toast('需要第 2 章的素材才能再升級', '#ffd27a');
     const cost = COSTS[p.id][lv];
@@ -232,7 +301,7 @@ export class Camp {
     this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
   }
   private makePlan() {
-    this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.lv.wall ?? 0, this.bossReady() && !this.chapterClear);
+    this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0, this.bossReady() && !this.chapterClear);
     const w = this.worker('tower'), r = this.defense.bossRoute();
     if (w && r) this.planText += `，${w.c.name}看到頭目會從${r}來`;
   }
@@ -259,27 +328,30 @@ export class Camp {
 
   private morning() {
     for (const w of this.raiders()) { this.wild.release(w); w.c.dispose(); }
-    if (this.nightStarted) this.stats.raidsBeaten++;
+    // held only if nobody broke in; 3+ break-ins turn the camp over (worse sleep, half the overnight work)
+    if (this.nightStarted && !this.breaks) this.stats.raidsBeaten++;
+    const messy = this.breaks >= 3; this.breaks = 0;
+    for (const o of this.thieves) { o.tag.remove(); if (this.wild.list.includes(o.w)) { this.wild.release(o.w); o.w.c.dispose(); } } this.thieves = [];
     this.nightStarted = false; this.watch = false;
     this.night.morning(); this.defense.morning();
     if (this.day >= DAYS) { this.day++; this.hour = 7; this.save(); this.summary(); return; }
     for (const m of this.battle.party) if (m.log && (!m.stay || m.posted || m.away)) m.log.out++;
     this.day++;
-    const berries = [0, 2, 4, 7][this.lv.farm ?? 0];
+    const berries = this.damaged.includes('farm') ? 0 : [0, 2, 4, 7][this.lv.farm ?? 0];
     if (berries) this.explore.give('berry', berries);
     // what the beasts at home did overnight
-    const made: string[] = [], wk = (id: string) => this.worker(id);
+    const made: string[] = [], wk = (id: string) => { const w = this.worker(id); return w && messy && Math.random() < 0.5 ? undefined : w; };
     if (wk('farm')) { this.explore.give('berry', 1); made.push(`${wk('farm')!.c.name} 漿果 +1`); }
     if (wk('storage')) { this.explore.give('stone', 1); made.push(`${wk('storage')!.c.name} 石材 +1`); }
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
-    const heal = Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0));
+    const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0)) - (messy ? 0.25 : 0));
     this.battle.healAll(heal);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
     for (const m of this.battle.party) { if (!m.stay || m.posted) addBond(m, 1); m.posted = false; }
     this.battle.save();
-    this.banner(`第 ${this.day} 天`, [`昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天`, [messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();
   }
 
@@ -315,7 +387,7 @@ export class Camp {
   stayMax() { return DEN_STAY[this.lv.den ?? 0] ?? 16; }
   /** The beast working at a building, if its element fits the job. */
   worker(id: string) {
-    const j = JOBS.find(o => o.id === id); if (!j || !(this.lv[id] ?? 0)) return undefined;
+    const j = JOBS.find(o => o.id === id); if (!j || !(this.lv[id] ?? 0) || this.damaged.includes(id)) return undefined;
     return this.battle.party.find(m => m.job === id && m.stay && !m.away && j.els.includes(spById(m.sp).element));
   }
   private renderMenu() {
@@ -382,14 +454,18 @@ export class Camp {
     if (this.defense.done && !this.cheered) { this.cheered = true; this.toast('守住了！回營火按 R 睡覺', '#9ff0a0'); }
     for (const p of this.plots) for (const o of p.lights) o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1);
 
+    this.tickThieves(dt);
+    for (const p of this.plots) p.g?.children.forEach(s => { if (s.userData.smoke === undefined) return; const k = (s.userData.smoke + time * 0.25) % 1; s.position.set(Math.sin(k * 9 + p.x) * 0.4, 1.6 + k * 3, Math.cos(k * 7) * 0.3); s.scale.setScalar(0.6 + k * 1.4); });
     // raiders reaching the fire steal supplies
     for (const w of this.raiders()) {
       if (w.battle) continue;
       if (Math.hypot(w.c.root.position.x - CAMP.x, w.c.root.position.z - CAMP.z) < 2.2) {
-        const lost: string[] = [];
-        for (const r of ['wood', 'berry'] as Res[]) { const n = Math.ceil(this.explore.inv[r] * 0.25); if (n) { this.explore.spend(r, n); lost.push(`${RES_INFO[r].name} -${n}`); } }
-        this.wild.release(w); w.c.dispose(); this.stats.stolen++;
-        this.toast(`夜襲者偷走了物資 ${lost.join(' ')}`, '#ff8a7a');
+        if (this.thieves.some(o => o.w === w)) continue;
+        const loot = this.breakIn(w.c.name), p = w.c.root.position, from = w.from ?? { x: p.x + 30, z: p.z };
+        // run back out the way it came, 1.5x speed, loot on its head
+        w.tx = from.x; w.tz = from.z; w.fast = 1.5;
+        const tag = document.createElement('div'); tag.className = 'thief-tag'; tag.innerHTML = this.lootTag(loot); document.body.appendChild(tag);
+        this.thieves.push({ w, loot, t: 8, tag });
       }
     }
 
@@ -402,9 +478,10 @@ export class Camp {
     if (best && !this.battle.active && !this.over) {
       const lv = this.lv[best.id] ?? 0, b = BUILDINGS.find(x => x.id === best!.id)!;
       const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
-      if (lv > 0 && MENUS.includes(best.id)) lines.push(`<kbd>F</kbd> ${MENU_NAME[best.id]}`);
+      if (lv > 0 && MENUS.includes(best.id) && !this.damaged.includes(best.id)) lines.push(`<kbd>F</kbd> ${MENU_NAME[best.id]}`);
       if (lv > 0 && best.id === 'den') lines.push('<kbd>F</kbd> 契獸總覽（出營／留守／工作）');
-      if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
+      if (this.damaged.includes(best.id)) lines.push(`<span style="color:#ff9a8a">⚠ 受損：效果失效</span><br><kbd>B</kbd> 修理：${this.costText(this.repairCost(best.id))}${this.isNight || this.hour >= PREP_H ? '<br><small>白天才能修</small>' : ''}`);
+      else if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
       else if (lv < (MAX_LV[best.id] ?? 3)) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
       if (best.id === 'campfire') lines.push(this.isNight ? (this.raiders().length || this.foesLeft ? '<small>夜襲者還沒清完，守住後才能睡</small>' : '<kbd>R</kbd> 睡覺到天亮') : this.hour >= PREP_H ? '<kbd>N</kbd> 不等了，馬上入夜' : '<small>19:30 自動入夜</small>');

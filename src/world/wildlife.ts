@@ -9,7 +9,7 @@ import { BiomeId, CAMP, biomeAt, zoneAt } from './zones';
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
-export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean }
+export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
@@ -77,7 +77,7 @@ export class Wildlife {
   spawn(sp: Species, level: number, x: number, z: number, fog = 0): Wild {
     const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), fog });
     c.root.position.set(x, 0, z); this.scene.add(c.root);
-    const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'move', t: 0, tx: x, tz: z, speed: 0, raid: true };
+    const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'move', t: 0, tx: x, tz: z, speed: 0, raid: true, from: { x, z } };
     this.list.push(w); return w;
   }
 
@@ -98,7 +98,7 @@ export class Wildlife {
     if (w.raid) {
       const mx = w.tx - p.x, mz = w.tz - p.z, d = Math.hypot(mx, mz);
       let speed = 0;
-      if (d > 0.6) { turnTo(g, Math.atan2(mx, mz), dt * 5); const st = Math.min(d, dt * 1.3); p.x += mx / d * st; p.z += mz / d * st; speed = 1; }
+      if (d > 0.6) { turnTo(g, Math.atan2(mx, mz), dt * 5); const st = Math.min(d, dt * 1.3 * (w.fast ?? 1)); p.x += mx / d * st; p.z += mz / d * st; speed = 1; }
       w.speed += (speed - w.speed) * Math.min(1, dt * 6); w.c.update(dt, time, w.speed); return;
     }
     const shy = sp.gait === 'trot' && !w.tame;

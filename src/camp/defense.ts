@@ -61,9 +61,11 @@ export class Defense {
   /** Set by the camp: a knocked-out raider leaves a 霧晶 half the time. */
   fogShard?: () => void;
   private fleeing: { f: Foe; t: number }[] = [];
+  /** raiders that reached the fire, running back out with the loot: beat them within 8 s to get it back */
+  private thieves: { f: Foe; loot: Partial<Record<Res, number>>; t: number }[] = [];
 
   constructor(private scene: THREE.Scene, terrain: Terrain, private battle: Battle, private explore: Explore, private player: { p: THREE.Vector3 },
-    private ui: { toast(t: string, c: string): void; banner(t: string, s: string): void; stolen(): void }) {
+    private ui: { toast(t: string, c: string): void; banner(t: string, s: string): void; breakIn(name: string): Partial<Record<Res, number>>; recover(loot: Partial<Record<Res, number>>): void; lootTag(loot: Partial<Record<Res, number>>): string }) {
     this.layer.className = 'labels'; this.prompt.className = 'prompt';
     document.body.append(this.layer, this.prompt);
     const vb = new VoxelBuilder(new Rng(21));
@@ -181,7 +183,7 @@ export class Defense {
   /** Dawn: clear whatever is left, broken fences stay broken. */
   morning() {
     for (const f of this.foes) this.removeFoe(f);
-    this.foes = []; this.queue = []; this.active = false; this.wave = -1;
+    this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
   }
 
   private spawn(route: Route, lv: number, boss = false) {
@@ -203,6 +205,8 @@ export class Defense {
     f.hp -= dmg; f.hit = 1; f.c.flash(); f.d = Math.min(START_R, f.d + 0.3); sfx('hit');
     this.float(f.c.root.position, f.c.height, `${dmg}${m > 1 ? '!' : ''}`, m > 1 ? '#ffd23a' : '#fff');
     if (f.hp <= 0) {
+      const th = this.thieves.find(o => o.f === f);
+      if (th) { this.thieves.splice(this.thieves.indexOf(th), 1); this.ui.recover(th.loot); }
       // the fog blows away and the little beast underneath runs off; 5% stay and can be contracted directly
       f.alive = false; f.bar.remove(); f.c.unfog();
       if (f.boss) setTimeout(() => this.removeFoe(f), 900);
@@ -322,6 +326,15 @@ export class Defense {
     for (const f of this.foes) {
       if (!f.alive) continue;
       f.cd -= dt;
+      const th = this.thieves.find(o => o.f === f);
+      if (th) {
+        // back down the route at 1.5x, carrying the loot; gone after 8 s
+        th.t -= dt; f.d += dt * 1.25 * 1.5;
+        const q = pt(f.route, f.d); f.c.root.position.x = q.x; f.c.root.position.z = q.z;
+        f.c.root.rotation.y = Math.atan2(f.route.dir[0], f.route.dir[1]);
+        if (th.t <= 0 || f.d > START_R) { this.thieves.splice(this.thieves.indexOf(th), 1); this.removeFoe(f); this.ui.toast(`${f.c.name} 帶著物資逃走了`, '#ff8a7a'); }
+        continue;
+      }
       // you get hit when you come within 2 m of a raider
       const pp = this.player.p, fp = f.c.root.position, hero = this.battle.hero;
       if (hero.hp > 0 && hero.down <= 0 && !this.battle.active && Math.hypot(fp.x - pp.x, fp.z - pp.z) < 2) {
@@ -354,10 +367,9 @@ export class Defense {
       f.c.root.rotation.y = Math.atan2(-f.route.dir[0], -f.route.dir[1]);
       f.cd = Math.max(f.cd, 0.6);
       if (f.d <= FIRE_R) {
-        const lost: string[] = [];
-        for (const r of ['wood', 'berry'] as Res[]) { const n = Math.ceil(this.explore.inv[r] * 0.2); if (n) { this.explore.spend(r, n); lost.push(`${r === 'wood' ? '木材' : '漿果'} -${n}`); } }
-        this.removeFoe(f); this.ui.stolen();
-        this.ui.toast(`${f.c.name} 闖到營火偷走物資 ${lost.join(' ')}`, '#ff8a7a');
+        const loot = this.ui.breakIn(f.c.name);
+        this.thieves.push({ f, loot, t: 8 });
+        f.bar.insertAdjacentHTML('afterbegin', `<div class="loot">${this.ui.lootTag(loot)}</div>`); f.bar.classList.add('thief');
       }
     }
   }

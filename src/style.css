@@ -383,3 +383,8 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .bmini .q { color: var(--mute); font-size: 11.5px; }
 .roster .card .main { cursor: pointer; }
 @media (max-width: 760px) { .bcols, .bcard .skills, .bcard .evo, .bcard .reqs { grid-template-columns: minmax(0,1fr); } .bcard .blog { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+/* thieves running off with loot */
+.thief-tag, .ubar.thief .loot { position: fixed; left: 0; top: 0; z-index: 7; pointer-events: none; display: flex; gap: 3px; align-items: center; padding: 1px 6px; border-radius: 4px; font: 700 12px/18px ui-monospace, monospace; color: #ffe7a0; background: rgba(60,20,14,.85); box-shadow: 0 0 0 1px #ff8a7a, 0 0 10px rgba(255,120,90,.6); animation: thiefb .5s ease-in-out infinite alternate; white-space: nowrap; }
+.thief-tag img, .ubar.thief .loot img { width: 16px; height: 16px; image-rendering: pixelated; }
+.ubar.thief .loot { position: static; margin-bottom: 2px; width: max-content; }
+@keyframes thiefb { to { filter: brightness(1.3); } }
