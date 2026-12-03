@@ -76,7 +76,8 @@ export class Wildlife {
       }
     }
     // despawn far chunks
-    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
+    // nest lords and their kin stay put (the nest spawns them once, not every time their chunk loads)
+    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid || w.lord || w.kin) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
     for (const key of [...this.seen]) if (!near(key)) this.seen.delete(key);
 
     for (const w of this.list) if (!w.battle) this.think(w, dt, time, player);
@@ -92,7 +93,7 @@ export class Wildlife {
 
   /** A beast placed by the world (nest lords and their kin, frogs by rain puddles). */
   spawnAt(sp: Species, level: number, x: number, z: number, o: Partial<Wild> = {}): Wild {
-    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6) });
+    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), evolved: !!o.lord });
     c.root.position.set(x, 0, z); c.root.rotation.y = Math.random() * 6.28; this.scene.add(c.root);
     const home = biomeAt(x, z);
     const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'idle', t: 1 + Math.random() * 2, tx: x, tz: z, speed: 0, home, apt: aptitude(c.seed, this.boost(home)), ...o };

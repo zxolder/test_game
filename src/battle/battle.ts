@@ -211,7 +211,8 @@ export class Battle {
   useHoney?: (peek: boolean) => boolean;
   /** Rebuild any beast whose level changed (its size and markings follow the level). */
   rebuildLevels() {
-    for (const m of this.party) if (m.c.level !== m.lv) {
+    // (a contracted nest lord also goes back to its young form: evolution comes later)
+    for (const m of this.party) if (m.c.level !== m.lv || m.c.evolvedForm) {
       const pos = m.c.root.position.clone(), rot = m.c.root.rotation.y;
       m.c.dispose();
       m.c = new Creature(spById(m.sp), { level: m.lv, seed: m.seed, shiny: m.shiny });

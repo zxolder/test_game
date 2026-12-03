@@ -50,7 +50,7 @@ function varyPalette(p: Palette, rng: Rng): Palette {
 interface Emitter { obj: THREE.Object3D; local: THREE.Vector3 }
 
 /** stage: the codex's look preview (1 young … 3 evolved, 4 evolved with aura). In play the look follows the level. */
-export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean; stage?: number; /** 霧蝕獸: fog hue (FOG_HUE[chapter]); 0 = normal */ fog?: number }
+export interface CreatureOptions { level?: number; seed?: number; shiny?: boolean; light?: boolean; stage?: number; /** nest lords: the evolved look at their own level */ evolved?: boolean; /** 霧蝕獸: fog hue (FOG_HUE[chapter]); 0 = normal */ fog?: number }
 
 const WHITE = new THREE.Color(1, 1, 1);
 export class Creature {
@@ -83,6 +83,7 @@ export class Creature {
   private pix?: PixelBeast;
   private fog = 0;
   private evolved = false;
+  get evolvedForm() { return this.evolved; }
   /** 霧蝕獸 knocked out: the fog clears and the beast's own colours show. */
   get fogged() { return this.fog > 0; }
   unfog() { this.fog = 0; this.pix?.unfog(); }
@@ -96,7 +97,7 @@ export class Creature {
     // in play there is no automatic evolution: the young form grows a little every level up to Lv8
     // and its markings start to glow from Lv6. Evolved looks are only previewed in the codex for now.
     const lv = o.stage ? LEVELS[Math.min(4, o.stage) - 1]
-      : { lv: this.level, scale: 0.78 + 0.05 * (Math.min(8, this.level) - 1), evolved: false, aura: false };
+      : { lv: this.level, scale: 0.78 + 0.05 * (Math.min(8, this.level) - 1), evolved: !!o.evolved, aura: false };
     this.seed = o.seed ?? 1;
     this.rng = new Rng(this.seed);
     const rng = this.rng;

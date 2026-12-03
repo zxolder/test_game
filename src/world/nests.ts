@@ -21,6 +21,8 @@ export interface LordEvent { biome: BiomeId; species: string; how: 'ko' | 'contr
 export class Nests {
   /** day the nest has a lord again (0 = from day 2 as usual) */
   private back: Partial<Record<BiomeId, number>> = {};
+  /** which lord generation is already out (keyed by its return day): never spawn the same lord twice */
+  private spawned: Partial<Record<BiomeId, number | undefined>> = {};
   day: () => number = () => 1;
   /** Fired when a lord is knocked out or contracted (for commissions later). Also sent as a 'bf:lord' DOM event. */
   onLordDown?: (e: LordEvent) => void;
@@ -43,8 +45,10 @@ export class Nests {
 
   update(player: THREE.Vector3) {
     for (const n of NESTS) {
-      if (!this.has(n.biome) || this.wild.list.some(w => w.lord === n.biome)) continue;
-      if (Math.hypot(player.x - n.x, player.z - n.z) > 45) continue;
+      // spawn once per lord: a lord (or its kin) still around blocks the next one
+      if (!this.has(n.biome) || this.spawned[n.biome] === (this.back[n.biome] ?? 0) || this.wild.list.some(w => w.lord === n.biome || w.kin === n.biome)) continue;
+      if (Math.hypot(player.x - n.x, player.z - n.z) > 30) continue;
+      this.spawned[n.biome] = this.back[n.biome] ?? 0;
       const sp = SPECIES.find(s => s.id === TABLE[n.biome][0])!, [lo, hi] = zoneAt(n.x, n.z).lv;
       const w = this.wild.spawnAt(sp, hi + 1, n.x, n.z, { lord: n.biome, apt: lordAptitude() });
       w.c.root.scale.multiplyScalar(1.4); (w.c as { height: number }).height *= 1.4;
