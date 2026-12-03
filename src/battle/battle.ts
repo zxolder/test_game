@@ -39,10 +39,13 @@ const BEATS: Partial<Record<Element, Element[]>> = {
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 import { lordTitle } from '../world/lordTitle';
+import { MissileFx, type Missile } from './missile';
 import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
-import { aptitude } from './aptitude';
+import { aptitude, GRADES } from './aptitude';
 /** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
+/** Saved aptitudes outside today's C–S range (old rules) are pulled back into it. */
+const clampApt = (a: number) => Math.min(GRADES[3].hi, Math.max(GRADES[0].lo, a));
 const oldAptitude = (seed: number) => 0.9 + 0.2 * ((Math.sin(seed * 12.9898) * 43758.5453) % 1 + 1) % 1;
 /** Ability = base × (1 + 0.12 × (Lv − 1)) × rarity × aptitude. */
 export const statsOf = (sp: Species, lv: number, apt = 1) => {
@@ -144,7 +147,7 @@ export class Battle {
   private R = 6;
   private arena: THREE.Mesh;
   private fx: Fx[] = [];
-  private shots: { m: THREE.Mesh; from: Unit; to: Unit; t: number; dmg: number; skill: boolean }[] = [];
+  private shots: { m: Missile; from: Unit; to: Unit; t: number; dmg: number; skill: boolean }[] = [];
   private layer = document.createElement('div');
   private panel = document.createElement('div');
   private hint = document.createElement('div');
@@ -157,7 +160,8 @@ export class Battle {
   /** The contractor: same rules day and night. 100 health, Z throws a stone, foes within 2 m hit you. */
   hero = { hp: 100, max: 100, down: 0 };
   private sling = 0;
-  private stones: { m: THREE.Mesh; to: Unit; t: number; a: THREE.Vector3; raw: number }[] = [];
+  readonly mfx: MissileFx;
+  private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number }[] = [];
   /** contract being cast (1 s, broken if you are hit or walk away) */
   private casting: { u: Unit; t: number; at: THREE.Vector3; line: THREE.Line } | null = null;
 
@@ -166,9 +170,9 @@ export class Battle {
     document.body.append(this.layer, this.panel, this.hint, this.banner);
     const am = glowMat('#ffb45a', 1.4); am.map = fadeTex; am.side = THREE.DoubleSide;
     this.arena = new THREE.Mesh(wallGeo, am); this.arena.visible = false; this.arena.renderOrder = 2;
-    scene.add(this.arena);
+    scene.add(this.arena); this.mfx = new MissileFx(scene);
     // saves from before aptitude grades: keep the old multiplier, it is just shown with the new grade bounds
-    for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember({ ...d, apt: d.apt ?? (store.get('bf.party', null) ? oldAptitude(d.seed) : aptitude(d.seed)) }, player.p);
+    for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember({ ...d, apt: d.apt ?? (store.get('bf.party', null) ? oldAptitude(d.seed) : aptitude(d.seed)), log: d.log ?? { day: 0, place: '', ko: 0, out: 0, boss: 0 } }, player.p);
     addEventListener('keydown', e => {
       if (e.code === 'Space') e.preventDefault();
       if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else this.challenge(); }
@@ -190,7 +194,7 @@ export class Battle {
   unitHp(w: Wild) { const u = this.units.find(o => o.wild === w); return u ? Math.max(0, u.hp / u.max) : 1; }
   private freeSeed(seed: number) { return this.party.some(o => o.seed === seed) ? Math.floor(Math.random() * 1e6) : seed; }
   private addMember(d: MemberData, at: THREE.Vector3, c?: Creature) {
-    const sp = spById(d.sp);
+    const sp = spById(d.sp); if (d.apt != null) d.apt = clampApt(d.apt);
     c ??= new Creature(sp, { level: d.lv, seed: d.seed, shiny: d.shiny });
     if (!c.root.parent) { c.root.position.set(at.x + Math.random() * 2 - 1, 0, at.z + 1.5); this.scene.add(c.root); }
     const m: Member = { ...d, c, speed: 0 };
@@ -332,17 +336,16 @@ export class Battle {
     for (const u of this.units) if (u.side === 1 && u.alive) { const d = u.c.root.position.distanceTo(p); if (d < bd) { bd = d; t = u; } }
     if (!t) return this.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
     this.sling = 1.2; sfx('throw');
-    const m = new THREE.Mesh(sparkGeo, glowMat('#e8e0c8', 1.3)); m.scale.setScalar(2.2);
-    const a = new THREE.Vector3(p.x, p.y + 1.2, p.z); m.position.copy(a); this.scene.add(m);
+    const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make('none', a);
     // half the attack of an ordinary beast of the target's level
     this.stones.push({ m, to: t, t: 0, a, raw: stoneAtk(t.c.level) });
   }
   private tickStones(dt: number) {
     for (const s of [...this.stones]) {
       s.t += dt * 6; const b = s.to.c.root.position, k = Math.min(1, s.t);
-      s.m.position.set(s.a.x + (b.x - s.a.x) * k, s.a.y + (b.y + s.to.c.height * 0.5 - s.a.y) * k + Math.sin(k * Math.PI) * 0.5, s.a.z + (b.z - s.a.z) * k);
+      this.mfx.fly(s.m, new THREE.Vector3(s.a.x + (b.x - s.a.x) * k, s.a.y + (b.y + s.to.c.height * 0.5 - s.a.y) * k + Math.sin(k * Math.PI) * 0.5, s.a.z + (b.z - s.a.z) * k), dt);
       if (k < 1) continue;
-      s.m.removeFromParent(); (s.m.material as THREE.Material).dispose(); this.stones.splice(this.stones.indexOf(s), 1);
+      this.mfx.done(s.m); this.stones.splice(this.stones.indexOf(s), 1);
       const t = s.to; if (!t.alive) continue;
       const dmg = Math.max(1, Math.round(s.raw * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
       t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.c.flash(); sfx('hit');
@@ -427,6 +430,7 @@ export class Battle {
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, playerMoving: boolean) {
     this.shake = Math.max(0, this.shake - dt * 2.5);
+    this.mfx.update(dt);
     if (this.paused) return;
     if (this.freeze > 0) { this.freeze -= dt; this.tickFx(dt); return; } // hit-stop
     // a skill winding up slows the whole fight a little
@@ -588,11 +592,10 @@ export class Battle {
     }
     // projectiles
     for (const s of [...this.shots]) {
-      s.t += dt * 7 / Math.max(1, s.m.position.distanceTo(s.to.c.root.position) + 0.5) * 1.5;
+      s.t += dt * 7 / Math.max(1, s.m.obj.position.distanceTo(s.to.c.root.position) + 0.5) * 1.5;
       const a = s.from.c.root.position, b = s.to.c.root.position, k = Math.min(1, s.t);
-      s.m.position.set(a.x + (b.x - a.x) * k, 0.5 + s.to.c.height * 0.5 * k + Math.sin(k * Math.PI) * 0.6, a.z + (b.z - a.z) * k);
-      s.m.rotation.y += dt * 10;
-      if (k >= 1) { this.scene.remove(s.m); this.shots.splice(this.shots.indexOf(s), 1); if (s.to.alive) this.damage(s.from, s.to, s.dmg); }
+      this.mfx.fly(s.m, new THREE.Vector3(a.x + (b.x - a.x) * k, (a.y + s.from.c.height * 0.5) * (1 - k) + (b.y + s.to.c.height * 0.5) * k + Math.sin(k * Math.PI) * 0.6, a.z + (b.z - a.z) * k), dt);
+      if (k >= 1) { this.mfx.done(s.m); this.shots.splice(this.shots.indexOf(s), 1); if (s.to.alive) this.damage(s.from, s.to, s.dmg); }
     }
     // end of battle
     if (!this.outcome) {
@@ -637,8 +640,7 @@ export class Battle {
     u.mana += 25;
     const dmg = u.atk * (u.weak > 0 ? 0.65 : 1) * (0.9 + Math.random() * 0.2);
     if (u.range > 2) {
-      const m = new THREE.Mesh(sparkGeo, glowMat(ELEMENT_INFO[u.el].color, 3)); m.scale.setScalar(2.2);
-      m.position.copy(u.c.root.position); this.scene.add(m);
+      const m = this.mfx.make(u.el, u.c.root.position.clone().setY(u.c.root.position.y + u.c.height * 0.5));
       this.shots.push({ m, from: u, to: t, t: 0, dmg, skill: false });
     } else { u.lunge = 1; this.damage(u, t, dmg); }
   }
@@ -780,7 +782,7 @@ export class Battle {
     // level-ups rebuild the creature (Lv3 changes its whole look)
     this.rebuildLevels();
     for (const m of this.party) m.c.root.rotation.z = 0;
-    for (const s of this.stones) { s.m.removeFromParent(); (s.m.material as THREE.Material).dispose(); } this.stones = [];
+    for (const s of this.stones) this.mfx.done(s.m, false); this.stones = [];
     if (lose) {
       if (this.hero.hp <= 0) this.hero.hp = 30; this.heroDown = false;
       this.player.p.set(CAMP.x - 3, 0, CAMP.z);

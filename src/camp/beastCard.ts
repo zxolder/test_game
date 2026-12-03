@@ -131,7 +131,7 @@ export class BeastCard {
     const hh = hearts(m), core = this.lootCount?.(`core_${m.sp}`) ?? 0, cr = this.lootCount?.(`cr_${el}`) ?? 0;
     const reqs: [string, string, number][] = [[`Lv12`, `現在 ${m.lv}`, Math.min(1, m.lv / 12)], ['物種之核', `${core}/1`, Math.min(1, core)], [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], ['羈絆 3 顆心', `${hh}/3`, Math.min(1, hh / 3)]];
     const lg = m.log;
-    const logs: [string, string][] = [[lg ? `第 ${lg.day} 天` : '最初', lg ? `締約 · ${lg.place}` : '一起出發的夥伴'], [`${lg?.ko ?? 0}`, '擊倒數'], [`${lg?.out ?? 0}`, '一起出營天數'], [`${lg?.boss ?? 0}`, '參加首領夜']];
+    const logs: [string, string][] = [[lg?.day ? `第 ${lg.day} 天` : '最初', lg?.day ? `締約 · ${lg.place}` : '一起出發的夥伴'], [`${lg?.ko ?? 0}`, '擊倒數'], [`${lg?.out ?? 0}`, '一起出營天數'], [`${lg?.boss ?? 0}`, '參加首領夜']];
     const xpn = xpNeed(m.lv), name = m.nick ?? m.c.name;
     this.el.innerHTML = `<article class="bcard${this.fresh ? ' new' : ''}">
       <div class="nbanner">新夥伴！</div><button class="x" data-x title="關閉（Esc）">✕</button>

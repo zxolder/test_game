@@ -1,6 +1,7 @@
 import { FOG_HUE } from '../creatures/pixelBeast';
 import { heightAt } from '../world/height';
 import * as THREE from 'three';
+import type { Missile, MissileEl } from '../battle/missile';
 import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
@@ -29,14 +30,13 @@ const START_R = 34, CHOKE_R = 11, HIGH_R = 12.5, FENCE_R = 14.5, FIRE_R = 2.2, H
 interface Slot { id: string; route: Route; kind: 'choke' | 'high'; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh }
 interface Fence { route: Route; x: number; z: number; hp: number; g?: THREE.Group }
 interface Foe { c: Creature; route: Route; d: number; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean }
-interface Shot { m: THREE.Mesh; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
+interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 
 const pt = (r: Route, d: number, off = 0) => {
   const [dx, dz] = r.dir, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l;
   return { x: CAMP.x + ux * d - uz * off, z: CAMP.z + uz * d + ux * off };
 };
 const markGeo = new THREE.RingGeometry(0.7, 0.95, 32).rotateX(-Math.PI / 2);
-const ballGeo = new THREE.SphereGeometry(0.1, 8, 6);
 
 export class Defense {
   slots: Slot[] = [];
@@ -213,7 +213,7 @@ export class Defense {
       const th = this.thieves.find(o => o.f === f);
       if (th) { this.thieves.splice(this.thieves.indexOf(th), 1); this.ui.recover(th.loot); }
       // the fog blows away and the little beast underneath runs off; 5% stay and can be contracted directly
-      f.alive = false; f.bar.remove(); f.c.unfog();
+      f.alive = false; f.bar.remove(); f.c.unfog(); if (by?.log) by.log.ko++;
       if (f.boss) setTimeout(() => this.removeFoe(f), 900);
       else if (Math.random() < 0.05) { this.battle.leaveTame(f.c); this.ui.toast(`霧散了，${f.c.name} 沒有逃走（走近按 C 締約）`, '#ffe7a0'); }
       else this.fleeing.push({ f, t: 1.6 });
@@ -226,9 +226,8 @@ export class Defense {
     }
   }
 
-  private fire(from: THREE.Vector3, fy: number, target: Foe | Slot, col: string, hit: () => void) {
-    const m = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(3) }));
-    const a = new THREE.Vector3(from.x, from.y + fy, from.z); m.position.copy(a); this.scene.add(m);
+  private fire(from: THREE.Vector3, fy: number, target: Foe | Slot, el: MissileEl, hit: () => void) {
+    const a = new THREE.Vector3(from.x, from.y + fy, from.z), m = this.battle.mfx.make(el, a);
     const b = () => 'c' in target ? target.c.root.position.clone().setY(target.c.root.position.y + target.c.height * 0.6) : new THREE.Vector3(target.x, target.y + 0.6, target.z);
     this.shots.push({ m, a, b, t: 0, hit });
   }
@@ -239,7 +238,7 @@ export class Defense {
     for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
     if (!best) return this.ui.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
     this.sling = 1.2; const t = best; sfx('throw');
-    this.fire(p, 1.3, t, '#e8e0c8', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * (0.9 + Math.random() * 0.2), 'none', '主角'); });
+    this.fire(p, 1.3, t, 'none', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * (0.9 + Math.random() * 0.2), 'none', '主角'); });
   }
 
   update(dt: number, time: number, cam: THREE.Camera, prep: boolean) {
@@ -271,8 +270,8 @@ export class Defense {
     // shots and bars
     for (const s of [...this.shots]) {
       s.t += dt * 3.2; const b = s.b();
-      s.m.position.lerpVectors(s.a, b, Math.min(1, s.t)); s.m.position.y += Math.sin(Math.min(1, s.t) * Math.PI) * 0.6;
-      if (s.t >= 1) { s.hit(); s.m.removeFromParent(); (s.m.material as THREE.Material).dispose(); this.shots.splice(this.shots.indexOf(s), 1); }
+      const p = new THREE.Vector3().lerpVectors(s.a, b, Math.min(1, s.t)); p.y += Math.sin(Math.min(1, s.t) * Math.PI) * 0.6; this.battle.mfx.fly(s.m, p, dt);
+      if (s.t >= 1) { s.hit(); this.battle.mfx.done(s.m); this.shots.splice(this.shots.indexOf(s), 1); }
     }
     for (const f of this.foes) if (f.alive) {
       f.hit = Math.max(0, f.hit - dt * 4);
@@ -324,7 +323,7 @@ export class Defense {
       (m as Member & { cd?: number }).cd = 1 / st.rate;
       const t = best, el = spById(m.sp).element, raw = st.atk * (0.9 + Math.random() * 0.2) * eff;
       m.c.root.rotation.y = Math.atan2(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z);
-      if (ranged) this.fire(pos, 0.6, t, ELEMENT_INFO[el].color, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m); });
+      if (ranged) this.fire(pos, 0.6, t, el, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m); });
       else this.hurtFoe(t, raw, el, m.c.name, m);
     }
     // raiders walk the route, stop at fences and blockers
@@ -362,7 +361,7 @@ export class Defense {
           f.cd = 1 / f.rate;
           const m = target.member, def = memberStats(m), dmg = Math.max(1, Math.round(f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => { m.hp = Math.max(0, m.hp - dmg); this.float(m.c.root.position, m.c.height, `-${dmg}`, '#ff8a7a'); this.battle.renderParty(); };
-          if (f.range > 2) this.fire(pos, 0.5, target, ELEMENT_INFO[f.c.species.element].color, apply); else apply();
+          if (f.range > 2) this.fire(pos, 0.5, target, f.c.species.element, apply); else apply();
         }
         f.c.root.rotation.y = Math.atan2(target.x - pos.x, target.z - pos.z);
         continue;
