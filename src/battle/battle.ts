@@ -28,7 +28,7 @@ export const BASE: Record<string, Base> = {
   seraph: { hp: 90, atk: 16, def: 6, rate: 1.0, move: 3.2, range: 1.3, skill: '焰翼斬' },
 };
 /** How each species' skill works. */
-const KIND: Record<string, string> = {
+export const KIND: Record<string, string> = {
   emberfox: 'burst', mossshell: 'heal', voltrhino: 'chain', mushkin: 'drain', dawnwing: 'teamheal',
   bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar', seraph: 'flamewing',
 };
@@ -97,7 +97,8 @@ const store = {
 };
 
 // ------------------------------------------------------------------ party
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number }
+export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
@@ -110,7 +111,7 @@ export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 interface Unit {
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
   mana: number; cd: number; target?: Unit; alive: boolean; speed: number; lunge: number; hit: number; base: number;
-  member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number;
+  member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** last unit that hit it (KO credit) */ by?: Unit;
   /** status timers (seconds) and shield points */
   slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** skill wind-up left (foes 0.6 s, allies 0.3 s); a stone during a foe's wind-up cancels it */
@@ -188,6 +189,15 @@ export class Battle {
   }
 
   /** Seeds double as ids: keep the wild beast's own seed (same look) unless a member already has it. */
+  /** Set by the camp: today's day number (data card record). */
+  dayNow = () => 1;
+  /** Set by the camp: open the data card for a new partner ("新夥伴！"). */
+  onFresh?: (m: Member) => void;
+  /** contracted during the fight: their cards open once it is over */
+  private fresh: Member[] = [];
+  private newLog(p: THREE.Vector3): BeastLog { return { day: this.dayNow(), place: zoneAt(p.x, p.z).name, ko: 0, out: 0, boss: 0 }; }
+  /** HP fraction of a wild beast in the current fight (for the hover card); 1 outside fights. */
+  unitHp(w: Wild) { const u = this.units.find(o => o.wild === w); return u ? Math.max(0, u.hp / u.max) : 1; }
   private freeSeed(seed: number) { return this.party.some(o => o.seed === seed) ? Math.floor(Math.random() * 1e6) : seed; }
   private addMember(d: MemberData, at: THREE.Vector3, c?: Creature) {
     const sp = spById(d.sp);
@@ -198,7 +208,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -372,7 +382,8 @@ export class Battle {
     this.wild.release(w);
     const stay = this.party.filter(o => !o.stay).length >= this.outMax();
     w.c.root.rotation.z = 0;
-    this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: this.freeSeed(w.c.seed), apt: aptitude(w.c.seed), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay }, w.c.root.position, w.c);
+    this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: this.freeSeed(w.c.seed), apt: aptitude(w.c.seed), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay, log: this.newLog(w.c.root.position) }, w.c.root.position, w.c);
+    this.onFresh?.(this.party[this.party.length - 1]);
     sfx('bindOk'); this.ring(w.c.root.position, '#ffe7a0', 1.6);
     this.toast(`${w.c.name} 願意跟著你！${stay ? '（出營名額滿了，先回小屋留守）' : '加入隊伍'}`, '#ffe7a0');
     this.renderParty(); this.save();
@@ -406,7 +417,8 @@ export class Battle {
       if (u.wild) this.wild.release(u.wild); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
       // a full party sends the newcomer home to the den
       const stay = this.party.filter(o => !o.stay).length >= this.outMax();
-      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt: aptitude(u.c.seed), shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay }, u.c.root.position, u.c);
+      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt: aptitude(u.c.seed), shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay, log: this.newLog(u.c.root.position) }, u.c.root.position, u.c);
+      this.fresh.push(m);
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
       this.toast(`締約成功！${u.c.name} ${stay ? '先回契獸小屋留守（出營名額滿了）' : '加入隊伍'}`, '#ffe7a0');
       this.renderParty(); this.save();
@@ -695,7 +707,7 @@ export class Battle {
     const m = mult(u.el, t.el);
     let dmg = Math.max(1, Math.round(raw * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
-    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.mana = Math.min(100, t.mana + 8); sfx(crit ? 'crit' : 'hit');
+    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + 8); sfx(crit ? 'crit' : 'hit');
     t.c.flash(crit ? 1.4 : 1);
     // knockback, kept inside the ring
     const tp = t.c.root.position, up = u.c.root.position, dx = tp.x - up.x, dz = tp.z - up.z, d = Math.hypot(dx, dz) || 1;
@@ -714,6 +726,7 @@ export class Battle {
   private ko(t: Unit) {
     t.hp = 0; t.alive = false; t.charge = 0; this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
     if (t.member) t.member.hp = 0;
+    else if (t.by?.member?.log) t.by.member.log.ko++;
     else if (t.c.fogged) { t.c.unfog(); t.fled = true; } // the fog blows away and the little beast runs
   }
   private heal(t: Unit, amt: number) {
@@ -772,6 +785,8 @@ export class Battle {
       for (const m of this.party) { m.hp = Math.round(memberStats(m).max * 0.3); m.c.root.position.set(CAMP.x - 3 + Math.random() * 2, 0, CAMP.z + 1.5); }
     } else for (const m of this.party) if (m.hp <= 0) m.hp = 1;
     this.units = []; this.active = false; this.arena.visible = false; this.cool = 6;
+    const f = this.fresh.filter(m => this.party.includes(m)); this.fresh = [];
+    if (f.length) setTimeout(() => this.onFresh?.(f[f.length - 1]), 300);
     this.renderParty(); this.save();
   }
 
@@ -787,7 +802,7 @@ export class Battle {
     const h = this.hero;
     this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + `<div class="pm hero ${h.hp <= 0 || h.down > 0 ? 'down' : ''}"><div>主角 <small>${Math.ceil(h.hp)} / ${h.max}</small></div><div class="hp"><i style="width:${(h.hp / h.max) * 100}%"></i></div></div>` + this.party.map(m => {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
-      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.c.name} <small>Lv${m.lv}</small></div>
+      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small></div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
         <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv)) * 100}%"></i></div></div>`;
     }).join('');

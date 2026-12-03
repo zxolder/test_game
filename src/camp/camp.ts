@@ -1,5 +1,6 @@
 import { Beacons } from './beacons';
 import { Roster } from './roster';
+import { BeastCard } from './beastCard';
 import { baseMat, itemDef, rollDrops } from '../items';
 import type { Species } from '../creatures/species';
 import { iconURL } from './icons';
@@ -76,6 +77,7 @@ export class Camp {
   bag!: Bag;
   beacons!: Beacons;
   roster!: Roster;
+  card!: BeastCard;
   private style = STYLES[0];
   private nightStarted = false;
   private clock = document.createElement('div');
@@ -136,6 +138,11 @@ export class Camp {
     this.defense.useFineStone = () => spendLoot('fine_stone');
     this.roster = new Roster(battle, this.beacons, this);
     battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();
+    this.card = new BeastCard(battle); this.roster.card = this.card; this.card.bindMouse();
+    this.card.move = (m, to) => this.roster.move(m, to);
+    this.card.lootCount = id => this.bag.loot[id] ?? 0;
+    this.card.changed = () => { if (this.roster.open) this.roster.render(); };
+    battle.onFresh = m => this.card.show(m, true); battle.dayNow = () => this.day;
     battle.onRelease = m => {
       this.defense.forget(m);
       const id = baseMat(spById(m.sp)), n = this.bag.addLoot(id, 2);
@@ -233,7 +240,7 @@ export class Camp {
   bossReady: () => boolean = () => false;
   chapterClear = (() => { try { return localStorage.getItem('bf.ch1') === '1'; } catch { return false; } })();
   private clearChapter() {
-    for (const m of this.battle.party) if (!m.stay || m.post) addBond(m, 5);
+    for (const m of this.battle.party) if (!m.stay || m.post) { addBond(m, 5); if (m.log) m.log.boss++; }
     this.battle.save();
     this.chapterClear = true; try { localStorage.setItem('bf.ch1', '1'); } catch { /* ignore */ }
     this.banner('第 1 章 完', '森冠巨龜倒下了，碎空之眼的光柱接上了天空。始源島恢復了平靜……（晶石 +12）', true);
@@ -256,6 +263,7 @@ export class Camp {
     this.nightStarted = false; this.watch = false;
     this.night.morning(); this.defense.morning();
     if (this.day >= DAYS) { this.day++; this.hour = 7; this.save(); this.summary(); return; }
+    for (const m of this.battle.party) if (m.log && (!m.stay || m.posted || m.away)) m.log.out++;
     this.day++;
     const berries = [0, 2, 4, 7][this.lv.farm ?? 0];
     if (berries) this.explore.give('berry', berries);
@@ -349,6 +357,7 @@ export class Camp {
 
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, camera: THREE.Camera) {
+    this.card.updateMini(this.wild.list, camera, w => this.battle.unitHp(w));
     if (!this.over && !this.battle.active && !this.holding) {
       const was = this.hour, h0 = this.hour;
       const dawn = h0 >= 4.5 && h0 < 6.5;

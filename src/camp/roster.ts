@@ -2,6 +2,7 @@ import { ELEMENT_INFO, RARITY } from '../creatures/species';
 import { aptitude, gradeOf, hearts, memberStats, spById, type Battle, type Member } from '../battle/battle';
 import { JOBS } from './jobs';
 import type { Beacons } from './beacons';
+import type { BeastCard } from './beastCard';
 
 // 契獸總覽板 (Tab): every contracted beast in three columns — out with you, staying at camp, posted at a
 // beacon. Drag a card between 出營 and 留守 to swap (only inside the camp; out in the wild you can only
@@ -13,13 +14,14 @@ const COLS: [Col, string][] = [['out', '出營'], ['stay', '留守'], ['away', '
 export class Roster {
   private el = document.createElement('div');
   private drag: Member | null = null;
+  card?: BeastCard;
 
   constructor(private battle: Battle, private beacons: Beacons,
     private camp: { inCamp: boolean; outMax(): number; stayMax(): number; lv: Record<string, number>; toast(t: string, c: string): void }) {
     this.el.className = 'roster';
     addEventListener('keydown', e => {
       if (e.code === 'Tab') { e.preventDefault(); this.toggle(); }
-      else if (e.code === 'Escape' && this.open) this.toggle();
+      else if (e.code === 'Escape' && this.open && !this.card?.open) this.toggle();
     });
     this.el.addEventListener('click', e => {
       const t = e.target as HTMLElement;
@@ -33,6 +35,9 @@ export class Roster {
       if (wk) { const m = this.battle.party.find(o => o.seed === +wk.dataset.work!); if (m) { if (m.job) this.setJob(m, undefined); else { const j = JOBS.find(o => o.els.includes(spById(m.sp).element) && (this.camp.lv[o.id] ?? 0) > 0 && !this.battle.party.some(x => x.job === o.id)); if (j) this.setJob(m, j.id); else this.camp.toast('沒有適合牠屬性、而且空著的工位', '#ffd27a'); } } }
       const un = t.closest('[data-unjob]') as HTMLElement | null;
       if (un) { const m = this.battle.party.find(o => o.job === un.dataset.unjob); if (m) this.setJob(m, undefined); }
+      // click a card (not one of its buttons): open its data card
+      const cd = t.closest('.card[data-seed]') as HTMLElement | null;
+      if (cd && !t.closest('button')) { const m = this.battle.party.find(o => o.seed === +cd.dataset.seed!); if (m) this.card?.show(m); }
     });
     this.el.addEventListener('dragstart', e => {
       const c = (e.target as HTMLElement).closest('[data-seed]') as HTMLElement | null;
@@ -53,7 +58,7 @@ export class Roster {
 
   private where(m: Member): Col { return m.away ? 'away' : m.stay ? 'stay' : 'out'; }
 
-  private move(m: Member, to: Col) {
+  move(m: Member, to: Col) {
     const from = this.where(m);
     if (from === to) return;
     if (to === 'away' || from === 'away') return this.camp.toast('派駐要在野外的豐饒點按 V，從留守契獸裡選；要叫回來請按「叫回」', '#ffd27a');
@@ -92,7 +97,7 @@ export class Roster {
       const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>
-        <div class="main"><b>${m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
+        <div class="main" title="點一下看資料卡"><b>${m.nick ?? m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
           <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}</div></div>
         ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}">${col === 'out' ? '留守' : '出營'}</button>`}
       </div>`;
