@@ -433,3 +433,16 @@ body.talking #hud, body.talking .party, body.talking .explore .inv, body.talking
 @keyframes npcb { 0%, 70%, 100% { transform: translateY(0); } 35% { transform: translateY(-6px); } }
 .goal { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 3px 12px; border-radius: 6px; font-size: 13px; pointer-events: none; max-width: calc(100vw - 32px); }
 .goal small { color: #ffe7a0; margin-right: 6px; }
+
+/* big map: icons + legend (art line map icons v1) */
+.bigmap .mapbody { display: flex; gap: 10px; align-items: flex-start; margin: 0 12px; }
+.bigmap .mapbody canvas { margin: 0; width: min(640px, calc(100vw - 230px), calc(100vh - 110px)); }
+.bigmap .legend { display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
+.bigmap .lrow { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; color: var(--parch); background: #2a1f16cc; border: 1px solid #4a3a28; border-radius: 4px; padding: 3px 8px; cursor: pointer; text-align: left; }
+.bigmap .lrow canvas { width: 24px; height: 24px; image-rendering: pixelated; flex: none; }
+.bigmap .lrow span { flex: 1; }
+.bigmap .lrow b { color: #ffe7a0; font-weight: 700; }
+.bigmap .lrow.off { opacity: .4; }
+.bigmap .lrow.off span { text-decoration: line-through; }
+.bigmap .maptip { position: absolute; pointer-events: none; background: #14100ce8; color: #f4ead8; font-size: 12px; padding: 2px 8px; border-radius: 4px; box-shadow: 0 0 0 1px #8a6a3e; white-space: nowrap; }
+@media (max-width: 760px) { .bigmap .mapbody { flex-direction: column; } .bigmap .legend { flex-direction: row; flex-wrap: wrap; min-width: 0; } .bigmap .mapbody canvas { width: min(640px, calc(100vw - 56px)); } }

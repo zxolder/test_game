@@ -2,6 +2,7 @@ import { heightAt } from './height';
 import * as THREE from 'three';
 import { Rng, seedOf } from '../core/rng';
 import { VoxelBuilder, boxGeo, disposeGroup } from '../core/voxel';
+import { CATS, LAYER, drawIcon, iconCanvas, type IconId, type MapMark } from './mapIcons';
 import { ELEMENT_INFO } from '../creatures/species';
 import { iconURL } from '../camp/icons';
 import { HOUSE } from './house';
@@ -161,7 +162,8 @@ export class Explore {
       if (e.code === 'Escape' && this.big.isConnected) this.toggleBig();
     });
     this.big.className = 'bigmap';
-    this.big.innerHTML = '<header><h3>始源島</h3><small>只畫出走過的地方 · M 或 Esc 關閉</small></header><canvas width="640" height="640"></canvas>';
+    this.big.innerHTML = '<header><h3>始源島</h3><small>只畫出走過的地方 · 滑鼠移到圖示上看名稱 · M 或 Esc 關閉</small></header><div class="mapbody"><canvas width="640" height="640"></canvas><div class="legend"></div></div><div class="maptip" style="display:none"></div>';
+    this.big.querySelector('canvas')!.addEventListener('pointermove', e => this.hoverBig(e));
     this.renderInv();
   }
 
@@ -313,6 +315,30 @@ export class Explore {
     if (this.big.isConnected) { this.big.remove(); return; }
     document.body.append(this.big); this.drawBig();
   }
+  /** Everything for the maps, bottom layer first: rich spots (here), then what the world supplies (nests, NPC homes, ruins). */
+  private allMarks(): MapMark[] {
+    const rich: MapMark[] = this.richSpecs().map(r => {
+      const q = this.richPos.get(r.id) ?? r, busy = this.busy(r.id), used = (this.richDay[r.id] ?? -1) >= this.day();
+      return { x: q.x, z: q.z, cat: busy ? 'post' : 'rich', icon: busy ? 'post' : used ? 'rich_used' : `rich_${r.type}` as IconId, name: `豐饒點・${RES_INFO[r.type].name}${busy ? '（派駐中）' : used ? '（今天採過了）' : ''}` };
+    });
+    const camp: MapMark = { x: CAMP.x, z: CAMP.z, cat: 'camp', icon: 'camp', name: '營地' };
+    return [...rich, ...this.markers(), camp].sort((a, b) => LAYER[a.cat] - LAYER[b.cat]);
+  }
+  /** Shown on the maps: explored, or a ruin (always), and its category not hidden in the legend. */
+  private visible(m: MapMark) { return !this.hidden.has(m.cat) && (m.always || this.seen(m.x, m.z)); }
+  /** The unlit ruin nearest to you: the current goal, ringed in pulsing gold. */
+  private target(p: THREE.Vector3) {
+    let best: MapMark | null = null, bd = Infinity;
+    for (const m of this.markers()) if (m.icon === 'ruin_off') { const d = Math.hypot(m.x - p.x, m.z - p.z); if (d < bd) { bd = d; best = m; } }
+    return best;
+  }
+  private goldRing(c: CanvasRenderingContext2D, x: number, y: number, r: number) {
+    const k = (Math.sin(performance.now() / 260) + 1) / 2;
+    c.strokeStyle = `rgba(255,210,90,${0.55 + k * 0.45})`; c.lineWidth = 2; c.beginPath(); c.arc(x, y, r + k * 3, 0, 7); c.stroke();
+  }
+  private hidden = new Set<string>(store.get<string[]>('bf.maphide', []));
+  private bigMarks: { x: number; y: number; m: MapMark }[] = [];
+
   /** Whole island, north up, 2.5 m per screen px around the camp; fog where you have not been. */
   private drawBig() {
     const cv = this.big.querySelector('canvas')!, c = cv.getContext('2d')!, W = 640, M = 92, S = W / (M * 2); // map px shown each side of the camp
@@ -321,46 +347,64 @@ export class Explore {
     c.fillStyle = '#0d1116'; c.fillRect(0, 0, W, W);
     c.drawImage(this.mapC, 256 - M, 256 - M, M * 2, M * 2, 0, 0, W, W);
     c.setLineDash([5, 5]); c.lineWidth = 1;
-    RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a66', '#ff9a4a66', '#ff4a4a66'][i]; c.beginPath(); c.arc(x, z, r / 2 * S, 0, 7); c.stroke(); });
+    RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a44', '#ff9a4a44', '#ff4a4a44'][i]; c.beginPath(); c.arc(x, z, r / 2 * S, 0, 7); c.stroke(); });
     c.setLineDash([]);
-    // zone names, once you have seen a bit of the zone
+    // zone names only (small, muted), once you have seen a bit of the zone; other names show on hover
     const names = new Map<string, { x: number; z: number; n: number }>();
     for (let gz = -170; gz <= 170; gz += 10) for (let gx = -170; gx <= 170; gx += 10) {
       const x = CAMP.x + gx, z = CAMP.z + gz; if (inside(x, z) < 4 || !this.seen(x, z)) continue;
       const b = BIOMES[biomeAt(x, z)].name, o = names.get(b) ?? { x: 0, z: 0, n: 0 }; o.x += x; o.z += z; o.n++; names.set(b, o);
     }
-    c.font = 'bold 15px "Noto Sans TC", sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#000b'; c.fillStyle = '#f4ead8';
+    c.font = '12px "Noto Sans TC", sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#0009'; c.fillStyle = '#d8ccb4aa';
     for (const [b, o] of names) {
       let mx = o.x / o.n - CAMP.x, mz = o.z / o.n - CAMP.z;
       if (b === BIOMES.rim.name) { const d = Math.hypot(mx, mz) || 1; mx *= 140 / d; mz *= 140 / d; } // a ring: label it out on the rim
-      const [x, z] = at(CAMP.x + mx, CAMP.z + mz), dy = b === BIOMES.camp.name ? 24 : 0;
+      const [x, z] = at(CAMP.x + mx, CAMP.z + mz), dy = b === BIOMES.camp.name ? 26 : 0;
       c.strokeText(b, x, z + dy); c.fillText(b, x, z + dy);
     }
-    // camp
-    { const [x, z] = at(CAMP.x, CAMP.z); c.fillStyle = '#ffb45a'; c.strokeStyle = '#000'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, z - 9); c.lineTo(x + 8, z); c.lineTo(x - 8, z); c.closePath(); c.fill(); c.stroke(); c.fillRect(x - 5, z, 10, 6); c.strokeRect(x - 5, z, 10, 6); }
-    for (const r of this.richSpecs()) {
-      const q = this.richPos.get(r.id) ?? r; if (!this.seen(q.x, q.z)) continue;
-      const [x, z] = at(q.x, q.z);
-      c.fillStyle = '#3a2a1a'; c.fillRect(x - 1, z - 10, 2, 11);
-      c.fillStyle = this.richReady(r.id) ? RES_INFO[r.type].color : '#6a6a6a'; c.beginPath(); c.moveTo(x + 1, z - 10); c.lineTo(x + 9, z - 7); c.lineTo(x + 1, z - 4); c.fill();
+    // icons ×2, layered
+    this.bigMarks = [];
+    for (const m of this.allMarks()) {
+      if (!this.visible(m)) continue;
+      const [x, z] = at(m.x, m.z), fog = m.always && !this.seen(m.x, m.z);
+      drawIcon(c, m.icon, x, z, 2, fog ? 0.45 : 1);
+      if (m.badge) drawIcon(c, m.badge, x + 14, z - 14, 1.5);
+      this.bigMarks.push({ x, y: z, m });
     }
-    for (const m of this.markers()) {
-      const [x, z] = at(m.x, m.z);
-      if (m.shape === 'claw') { claw(c, x, z, 1.3, m.color!); if (m.label) { c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000b'; c.strokeText(m.label, x, z + 20); c.fillStyle = m.color!; c.fillText(m.label, x, z + 20); } continue; }
-      c.save(); c.translate(x, z); c.rotate(Math.PI / 4);
-      c.fillStyle = m.color ?? (m.lit ? '#ffd27a' : '#b89cff'); c.strokeStyle = '#000c'; c.lineWidth = 1.5;
-      c.fillRect(-5, -5, 10, 10); c.strokeRect(-5, -5, 10, 10); c.restore();
-    }
+    const t = this.target(this.lastP);
+    if (t && !this.hidden.has('ruin')) { const [x, z] = at(t.x, t.z); this.goldRing(c, x, z, 20); }
     // you: the arrow points where the camera looks
     const [px, pz] = at(this.lastP.x, this.lastP.z);
     c.save(); c.translate(px, pz); c.rotate(-this.lastYaw);
     c.fillStyle = '#fff'; c.strokeStyle = '#000'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 7); c.lineTo(0, 3); c.lineTo(-7, 7); c.closePath(); c.stroke(); c.fill(); c.restore();
     c.font = '13px "Noto Sans TC", sans-serif'; c.fillStyle = '#f4ead8'; c.textAlign = 'left'; c.fillText('N ↑', 12, 22);
+    this.paintLegend();
+  }
+  /** Right-hand legend: icon, name, count; click a row to hide or show that kind. */
+  private paintLegend() {
+    const lg = this.big.querySelector('.legend') as HTMLElement, marks = this.allMarks().filter(m => m.always || this.seen(m.x, m.z));
+    const key = CATS.map(k => `${k.id}${marks.filter(m => m.cat === k.id).length}${this.hidden.has(k.id)}`).join();
+    if (lg.dataset.key === key) return; lg.dataset.key = key; lg.innerHTML = '';
+    for (const k of CATS) {
+      const row = document.createElement('button'); row.className = 'lrow' + (this.hidden.has(k.id) ? ' off' : '');
+      row.append(iconCanvas(k.icon, 2), Object.assign(document.createElement('span'), { textContent: k.name }), Object.assign(document.createElement('b'), { textContent: `${marks.filter(m => m.cat === k.id).length}` }));
+      row.onclick = () => { if (this.hidden.has(k.id)) this.hidden.delete(k.id); else this.hidden.add(k.id); store.set('bf.maphide', [...this.hidden]); this.drawBig(); };
+      lg.appendChild(row);
+    }
+  }
+  /** Hover a big-map icon: its name. */
+  private hoverBig(e: PointerEvent) {
+    const cv = this.big.querySelector('canvas')!, r = cv.getBoundingClientRect(), k = 640 / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
+    let best: MapMark | null = null, bd = 16;
+    for (const o of this.bigMarks) { const d = Math.hypot(o.x - x, o.y - y); if (d < bd) { bd = d; best = o.m; } }
+    const tip = this.big.querySelector('.maptip') as HTMLElement;
+    tip.style.display = best?.name ? '' : 'none';
+    if (best?.name) { tip.textContent = best.name; tip.style.left = `${e.clientX - this.big.getBoundingClientRect().left + 12}px`; tip.style.top = `${e.clientY - this.big.getBoundingClientRect().top - 8}px`; }
   }
 
-  /** Map markers supplied by the world (the ruins). */
-  markers: () => { x: number; z: number; lit: boolean; color?: string; shape?: 'claw'; label?: string }[] = () => [];
+  /** Map markers supplied by the world (ruins, nests, NPC homes). */
+  markers: () => MapMark[] = () => [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -374,14 +418,6 @@ export class Explore {
     c.lineWidth = 1.5; c.setLineDash([4, 4]);
     RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a55', '#ff9a4a55', '#ff4a4a55'][i]; c.lineWidth = 1; c.beginPath(); c.arc(x, z, r, 0, 7); c.stroke(); });
     c.setLineDash([]);
-    // camp
-    { const [x, z] = at((HOUSE.x0 + HOUSE.x1) / 2, (HOUSE.z0 + HOUSE.z1) / 2); c.fillStyle = '#ffb45a'; c.beginPath(); c.moveTo(x, z - 7); c.lineTo(x + 6, z); c.lineTo(x - 6, z); c.fill(); c.fillRect(x - 4, z, 8, 5); }
-    for (const r of this.richSpecs()) {
-      const q = this.richPos.get(r.id) ?? r; if (!this.seen(q.x, q.z)) continue;
-      const [x, z] = at(q.x, q.z), ok = this.richReady(r.id);
-      c.fillStyle = '#3a2a1a'; c.fillRect(x - 0.75, z - 8, 1.5, 9);
-      c.fillStyle = ok ? RES_INFO[r.type].color : '#6a6a6a'; c.beginPath(); c.moveTo(x + 0.75, z - 8); c.lineTo(x + 7, z - 5.5); c.lineTo(x + 0.75, z - 3); c.fill();
-    }
     // Clean-map rule (style guide v2 §7): ordinary resource nodes are not drawn (you see them in the world);
     // wild beasts only show within 22 m, as small cream dots, fading out toward that edge. A shiny gets a gold dot.
     for (const w of this.wild.list) {
@@ -391,14 +427,22 @@ export class Explore {
       c.fillStyle = w.c.shiny ? '#ffd23a' : '#fff6e4'; c.fillRect(x - 2.5, z - 2.5, 5, 5);
       c.globalAlpha = 1;
     }
-    // ruin beacons: shown even before you find them; pinned to the rim when far away
-    for (const m of this.markers()) {
-      let [x, z] = at(m.x, m.z); const d = Math.hypot(x, z), R = W / 2 - 9;
-      if (d > R) { if (m.shape === 'claw') continue; x *= R / d; z *= R / d; }
-      if (m.shape === 'claw') { claw(c, x, z, 1, m.color!); continue; }
-      c.save(); c.translate(x, z); c.rotate(-yaw + Math.PI / 4);
-      c.fillStyle = m.color ?? (m.lit ? '#ffd27a' : '#b89cff'); c.strokeStyle = '#000c'; c.lineWidth = 1.5;
-      c.fillRect(-4, -4, 8, 8); c.strokeRect(-4, -4, 8, 8); c.restore();
+    // icons ×1, upright while the map turns
+    const R = W / 2 - 10, up = (x: number, z: number, f: () => void) => { c.save(); c.translate(x, z); c.rotate(-yaw); f(); c.restore(); };
+    for (const m of this.allMarks()) {
+      if (!this.visible(m)) continue;
+      const [x, z] = at(m.x, m.z); if (Math.hypot(x, z) > R + 4) continue;
+      const fog = m.always && !this.seen(m.x, m.z);
+      up(x, z, () => { drawIcon(c, m.icon, 0, 0, 1, fog ? 0.45 : 1); if (m.badge) drawIcon(c, m.badge, 7, -7, 0.75); });
+    }
+    // the goal ruin: gold ring, pinned to the rim with an arrow when it is off the map
+    const t = this.target(p);
+    if (t && !this.hidden.has('ruin')) {
+      let [x, z] = at(t.x, t.z); const d = Math.hypot(x, z), out = d > R;
+      if (out) { x *= R / d; z *= R / d; }
+      this.goldRing(c, x, z, 10);
+      up(x, z, () => drawIcon(c, t.icon, 0, 0, 1, out || !this.seen(t.x, t.z) ? 0.8 : 1));
+      if (out) { c.save(); c.translate(x, z); c.rotate(Math.atan2(z, x)); c.fillStyle = '#ffd25a'; c.beginPath(); c.moveTo(13, 0); c.lineTo(8, -4); c.lineTo(8, 4); c.closePath(); c.fill(); c.restore(); }
     }
     c.restore();
     // player, always centred and pointing up (the map turns with the camera)

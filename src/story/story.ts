@@ -23,6 +23,7 @@ import porKuri from './art/por_kuri.png';
 import porBell from './art/por_bell.png';
 import markStory from './art/mark_story.png';
 import markQuest from './art/mark_quest.png';
+import type { MapMark } from '../world/mapIcons';
 import { HINTS, QUESTS, SCENES, SPEAKERS, type Line, type NpcId, type Scene } from './ch1Script';
 
 const KEY = 'bf.story';
@@ -142,6 +143,7 @@ export class Story {
     let saved: Partial<Save> = {};
     try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* ignore */ }
     this.s = { seen: [], aff: {}, flags: [], quests: {}, goal: '', ...saved };
+    if (this.s.goal.startsWith('點亮第 1 座遺跡')) this.s.goal = '點亮遺跡 {lit} / 5（找紫色光柱）';
     this.prompt.className = 'prompt'; this.goalEl.className = 'goal';
     document.body.append(this.prompt, this.goalEl); this.paintGoal();
 
@@ -182,7 +184,10 @@ export class Story {
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* ignore */ } }
   private setFlag(f: string) { if (!this.flag(f)) this.s.flags.push(f); this.save(); }
   private addAff(n: NpcId, k: number) { this.s.aff[n] = Math.max(0, Math.min(5, this.aff(n) + k)); this.save(); }
-  private paintGoal() { this.goalEl.style.display = this.s.goal ? '' : 'none'; this.goalEl.innerHTML = `<small>目標</small> ${this.s.goal}`; }
+  private paintGoal() {
+    const html = `<small>目標</small> ${this.s.goal.replace('{lit}', `${this.ruins?.count ?? 0}`)}`;
+    this.goalEl.style.display = this.s.goal ? '' : 'none'; if (this.goalEl.innerHTML !== html) this.goalEl.innerHTML = html;
+  }
 
   private test(sc: Scene) {
     const dist = (id: NpcId) => { const n = this.npcs.find(o => o.id === id)!; return n.shown && Math.hypot(n.x - this.player.p.x, n.z - this.player.p.z) < 7; };
@@ -256,6 +261,18 @@ export class Story {
   }
 
   private t = 0;
+  /** NPC homes on the maps, with a ! / ? badge like the head marks. */
+  mapMarks(): MapMark[] {
+    const out: MapMark[] = [];
+    for (const n of this.npcs) {
+      if (!n.shown) continue;
+      const h = n.home!.position, icon = n.id === 'ola' ? 'lighthouse' : n.id === 'kuri' ? 'tent' : 'stall';
+      const story = SCENES.some(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`));
+      const ready = Object.keys(QUESTS).some(id => QUESTS[id].npc === n.id && this.questReady(id));
+      out.push({ x: h.x, z: h.z, cat: 'npc', icon, name: `${{ ola: '燈塔小屋', kuri: '拾荒帳篷', bell: '行商攤' }[n.id]}・${n.name}`, badge: story ? 'hub_story' : ready ? 'hub_quest' : undefined });
+    }
+    return out;
+  }
   update(dt: number, cam: THREE.Camera) {
     this.t += dt;
     // who is where today
@@ -288,7 +305,7 @@ export class Story {
     // scenes: queued events first, then triggers (not mid-fight)
     if (this.dialog.open) return;
     if (this.queue.length) { this.play(this.queue.shift()!); return; }
-    this.checkT -= dt; if (this.checkT > 0 || this.battle.active) return; this.checkT = 0.4;
+    this.checkT -= dt; if (this.checkT > 0 || this.battle.active) return; this.checkT = 0.4; this.paintGoal();
     const sc = SCENES.find(o => !this.seen(o.id) && !o.trigger.includes('event') && o.trigger !== 'false' && this.test(o));
     if (sc) this.play(sc.id);
   }

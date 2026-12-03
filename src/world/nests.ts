@@ -9,6 +9,7 @@ import { ELEMENT_INFO } from '../creatures/species';
 import type { Terrain } from './terrain';
 import { weather } from './weather';
 import { lordTitle } from './lordTitle';
+import type { MapMark } from './mapIcons';
 import { TABLE, type Wild, type Wildlife } from './wildlife';
 import { BIOMES, CAMP, type BiomeId, zoneAt } from './zones';
 
@@ -310,9 +311,11 @@ export class Nests {
     if (how === 'contract') { w.c.root.scale.multiplyScalar(1 / 1.4); (w.c as { height: number }).height /= 1.4; }
   }
 
-  /** Claw marks on the maps: red = a lord lives there, green = calm (shown from day 2). */
-  markers() {
+  /** Nest icons on the maps: a lord at home or calm (shown from day 2); the lord's title shows on hover. */
+  markers(): MapMark[] {
     if (this.day() < 2) return [];
-    return NESTS.map(n => ({ x: n.x, z: n.z, lit: false, color: this.has(n.biome) ? '#ff5a4a' : '#7cd38a', shape: 'claw' as const, name: `${BIOMES[n.biome].name}巢穴`, label: this.has(n.biome) ? lordTitle(n.biome) : undefined }));
+    return NESTS.map(n => this.has(n.biome)
+      ? { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_on' as const, name: `${lordTitle(n.biome)}（${BIOMES[n.biome].name}巢穴）` }
+      : { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_calm' as const, name: `${BIOMES[n.biome].name}巢穴（平靜中）` });
   }
 }

@@ -39,12 +39,13 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
   wild.hour = () => camp.hour; wild.day = () => camp.day;
-  explore.markers = () => [...ruins.sites, ...camp.beacons.markers(), ...camp.nests.markers()];
   explore.ruinSpots = () => ruins.sites;
   explore.day = () => camp.day;
   explore.busy = id => camp.beacons.list.some(b => b.node === id);
   camp.bossReady = () => ruins.count >= ruins.sites.length;
   const story = new Story(scene, terrain, battle, camp, explore, ruins, player, fresh);
+  explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(),
+    ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
   camp.defense.onChief = () => story.fire('chief'); camp.onClear = () => story.fire('boss_down');
   battle.isNight = () => camp.hour >= 19 || camp.hour < 6;
   const stam = Object.assign(document.createElement('div'), { className: 'stamina' }); stam.innerHTML = '<i></i>'; document.body.appendChild(stam);
