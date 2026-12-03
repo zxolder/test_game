@@ -369,7 +369,7 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .bcard .foot { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid rgba(138,106,62,.45); padding-top: 12px; }
 .bcard .foot .sp { flex: 1; }
 .bcard .confirm { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #ffc8bc; }
-.bmini { position: fixed; z-index: 15; width: 232px; pointer-events: none; background: var(--grain), linear-gradient(180deg, rgba(50,38,28,.96), rgba(26,20,16,.96)); box-shadow: var(--frame); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; color: var(--parch); font-size: 13px;
+.bmini { position: fixed; z-index: 15; width: 232px; pointer-events: none; background: var(--grain), linear-gradient(180deg, rgb(50,38,28), rgb(26,20,16)); box-shadow: var(--frame); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; color: var(--parch); font-size: 13px;
   --mute: #b8a27e; --next: #8ff08a; }
 .bmini:before { content: ""; position: absolute; left: -9px; top: 52px; border: 8px solid transparent; border-right-color: var(--wood-edge); border-left: 0; }
 .bmini.left:before { left: auto; right: -9px; border-right: 0; border-left: 8px solid var(--wood-edge); border-color: transparent transparent transparent var(--wood-edge); }
@@ -401,9 +401,13 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 /* ---- story: dialogue box (art line npc-art-concept .dlg), NPC marks, goal line */
 .dlg { position: fixed; inset: 0; z-index: 200; cursor: pointer; background: radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 30%, rgba(0,0,0,.45)), rgba(0,0,0,.18); animation: dlgin .2s ease-out; }
 @keyframes dlgin { from { opacity: 0; } }
-.dlg .frame { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); width: min(780px, calc(100vw - 32px)); box-sizing: border-box; }
+.dlg .frame { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(760px, 92vw); box-sizing: border-box; }
+/* while talking the lower HUD fades out (map, clock and goal stay, dimmed by the backdrop) */
+#hud, .party, .explore .inv, .bag-btn, .prompt, .stamina, .bhint { transition: opacity .2s; }
+body.talking #hud, body.talking .party, body.talking .explore .inv, body.talking .bag-btn, body.talking .prompt, body.talking .stamina, body.talking .bhint { opacity: 0 !important; pointer-events: none !important; }
 .dlg .frame { min-height: 96px; display: flex; gap: 14px; align-items: stretch; padding: 14px 16px 12px 12px; border-radius: 6px; color: #f4ead8;
-  background: repeating-linear-gradient(180deg, rgba(255,220,170,.025) 0 2px, transparent 2px 7px, rgba(0,0,0,.05) 7px 8px, transparent 8px 13px), linear-gradient(180deg, rgba(50,38,28,.96), rgba(26,20,16,.96));
+  background: repeating-linear-gradient(180deg, rgb(54,42,31) 0 2px, rgb(50,38,28) 2px 7px, rgb(44,33,25) 7px 8px, rgb(48,36,27) 8px 13px);
+  background-color: rgb(40,30,22);
   box-shadow: 0 0 0 2px #8a6a3e, 0 0 0 4px rgba(20,14,10,.75), 0 8px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,230,180,.16); }
 .dlg .por, .dlg .face { width: 80px; height: 80px; flex: 0 0 80px; border-radius: 4px; box-shadow: 0 0 0 2px #8a6a3e, inset 0 0 12px rgba(0,0,0,.6); background: #3a2c21; image-rendering: pixelated; align-self: center; }
 .dlg .face { background: var(--c); display: grid; place-items: center; font-size: 30px; font-weight: 800; color: #fff8; }

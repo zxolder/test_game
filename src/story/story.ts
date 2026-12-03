@@ -52,7 +52,7 @@ export class Dialog {
   /** Play lines (already filtered), then optional choices. */
   play(lines: Line[], choices: string[], onPick: (i: number) => void, onDone: () => void) {
     this.lines = lines; this.i = 0; this.choices = choices; this.pick = onPick; this.done = onDone;
-    this.open = true; document.body.appendChild(this.el); this.paint();
+    this.open = true; document.body.appendChild(this.el); document.body.classList.add('talking'); this.paint();
   }
   /** choices show under the last line */
   private get atChoice() { return this.i >= this.lines.length - 1 && this.choices.length > 0; }
@@ -63,7 +63,7 @@ export class Dialog {
     this.paint();
   }
   private choose(k: number) { if (!this.atChoice || k >= this.choices.length) return; const f = this.pick; this.finish(false); f?.(k); }
-  private finish(callDone = true) { this.open = false; this.el.remove(); this.releaseEsc(); const d = this.done; this.done = undefined; if (callDone) d?.(); }
+  private finish(callDone = true) { this.open = false; this.el.remove(); document.body.classList.remove('talking'); this.releaseEsc(); const d = this.done; this.done = undefined; if (callDone) d?.(); }
   /** Skip the whole scene (choices still have to be made: the first is taken). */
   private skip() { if (this.choices.length) { this.i = this.lines.length - 1; this.choose(0); } else this.finish(); }
   private holdEsc() {
