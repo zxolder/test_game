@@ -35,22 +35,30 @@ const store = {
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-/** 豐饒點 marker (replaces the light beam): a golden crown of shards floating over the node, motes in the
- * resource colour drifting up around it, and a ring of tiny glowing sprouts on the ground. Local units (the node is scaled ×2.2). */
-function richFx(hex: string): THREE.Group {
-  const fx = new THREE.Group(); fx.name = 'richfx';
-  const col = new THREE.Color(hex), gold = new THREE.Color(0xffd25a);
-  const glow = (c: THREE.Color, k: number) => new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(k), toneMapped: false });
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const crown = new THREE.Group();
-  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2, m = new THREE.Mesh(box, glow(i % 2 ? col : gold, 1.6)); m.scale.set(0.1, 0.26, 0.1); m.position.set(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22); m.rotation.z = Math.cos(a) * 0.35; m.rotation.x = -Math.sin(a) * 0.35; crown.add(m); }
-  const core = new THREE.Mesh(box, glow(col, 1.9)); core.scale.setScalar(0.15); core.rotation.set(0.6, 0, 0.6); crown.add(core);
-  const motes = new THREE.Group();
-  for (let i = 0; i < 7; i++) motes.add(new THREE.Mesh(box, glow(i % 3 ? col : gold, 1.5)));
-  const ring = new THREE.Group();
-  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, m = new THREE.Mesh(box, glow(i % 2 ? col : gold, 1.2)); m.scale.set(0.06, 0.12, 0.06); m.position.set(Math.cos(a) * 0.7, 0.06, Math.sin(a) * 0.7); ring.add(m); }
-  fx.add(crown, motes, ring);
-  return fx;
+/** 豐饒點 marker (art spec rich-node-spec, 2026-12-03): a 0.45 m crown of five thin shards (0.04 m voxels: gold base,
+ * resource-colour body, pale tip) floating 0.9 m over the node with a glowing core, 4 rising motes and 6 unlit sprouts at 1 m.
+ * It stays when the spot is taken: gold and still while a beacon works it, grey once hand-gathered today. */
+const RV = 0.04, rbox = boxGeo;
+interface RichMark { g: THREE.Group; crown: THREE.Group; motes: THREE.Group; ring: THREE.Group; shard: THREE.MeshLambertMaterial[]; core: THREE.MeshBasicMaterial; col: THREE.Color; state: string }
+function richMark(hex: string): RichMark {
+  const col = new THREE.Color(hex), g = new THREE.Group(), crown = new THREE.Group(), motes = new THREE.Group(), ring = new THREE.Group();
+  const lam = (c: THREE.Color) => new THREE.MeshLambertMaterial({ color: c, emissive: c.clone().multiplyScalar(0.35), transparent: true });
+  const base = lam(new THREE.Color(0xd8a840)), body = lam(col.clone()), tip = lam(col.clone().lerp(new THREE.Color(0xffffff), 0.55));
+  const vox = (p: THREE.Object3D, m: THREE.Material, x: number, y: number, z: number, s = RV) => { const b = new THREE.Mesh(rbox, m); b.scale.setScalar(s); b.position.set(x, y, z); p.add(b); };
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2, sh = new THREE.Group(); sh.position.set(Math.cos(a) * 0.16, 0, Math.sin(a) * 0.16); sh.rotation.set(-Math.sin(a) * 0.3, 0, Math.cos(a) * 0.3);
+    vox(sh, base, 0, 0, 0); vox(sh, body, 0, RV, 0); vox(sh, body, 0, RV * 2, 0); if (i % 2 === 0) vox(sh, body, 0, RV * 3, 0); vox(sh, tip, 0, RV * (i % 2 ? 3 : 4), 0);
+    crown.add(sh);
+  }
+  for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; vox(crown, base, Math.cos(a + 0.6) * 0.12, -RV, Math.sin(a + 0.6) * 0.12); }
+  const core = new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.3), transparent: true });
+  vox(crown, core, 0, RV, 0, RV * 2);
+  const mote = new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.9), transparent: true });
+  for (let i = 0; i < 4; i++) vox(motes, mote, 0, 0, 0);
+  const sprout = new THREE.MeshLambertMaterial({ color: col.clone().lerp(new THREE.Color(0x5c8a32), 0.5) });
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, b = new THREE.Mesh(rbox, sprout); b.scale.set(0.05, 0.1, 0.05); b.position.set(Math.cos(a), 0.05, Math.sin(a)); ring.add(b); }
+  g.add(crown, motes, ring);
+  return { g, crown, motes, ring, shard: [base, body, tip], core, col, state: '' };
 }
 
 interface Node { id: string; type: Res; x: number; z: number; g: THREE.Group; amount: number; pop: number; rich?: boolean }
@@ -198,9 +206,38 @@ export class Explore {
         this.richPos.set(r.id, pos);
       }
       const g = buildNode(r.type, new Rng(7)); g.scale.setScalar(2.2);
-      g.add(richFx(RES_INFO[r.type].color));
       g.position.set(pos.x, heightAt(pos.x, pos.z), pos.z); this.scene.add(g);
       this.nodes.set(r.id, { id: r.id, type: r.type, x: pos.x, z: pos.z, g, amount: r.amount, pop: 0, rich: true });
+    }
+  }
+
+  private marks = new Map<string, RichMark>();
+  /** Rich-spot crowns: built within 45 m, motes and sprouts only within 25 m, the crown fades out by 40 m. */
+  private tickMarks(time: number, p: THREE.Vector3) {
+    for (const r of this.richSpecs()) {
+      const q = this.richPos.get(r.id) ?? r, d = Math.hypot(q.x - p.x, q.z - p.z);
+      let mk = this.marks.get(r.id);
+      if (d > 48) { if (mk) { disposeGroup(mk.g); this.marks.delete(r.id); } continue; }
+      if (!mk) { mk = richMark(RES_INFO[r.type].color); this.marks.set(r.id, mk); this.scene.add(mk.g); }
+      const y = heightAt(q.x, q.z); mk.g.position.set(q.x, y, q.z);
+      const state = this.busy(r.id) ? 'post' : (this.richDay[r.id] ?? -1) >= this.day() ? 'empty' : 'ready';
+      if (state !== mk.state) {
+        mk.state = state;
+        const [base, body, tip] = mk.shard, gold = new THREE.Color(0xe8b048), grey = new THREE.Color(0x8a8680);
+        const tint = state === 'post' ? gold : state === 'empty' ? grey : null;
+        body.color.copy(tint ?? mk.col); tip.color.copy(tint ? tint.clone().lerp(new THREE.Color(0xffffff), 0.4) : mk.col.clone().lerp(new THREE.Color(0xffffff), 0.55));
+        base.color.set(state === 'empty' ? 0x6a6660 : 0xd8a840);
+        for (const m of mk.shard) m.emissive.copy(m.color).multiplyScalar(state === 'empty' ? 0 : 0.35);
+        mk.core.color.copy(state === 'empty' ? grey.clone().multiplyScalar(0.8) : (tint ?? mk.col).clone().lerp(new THREE.Color(0xffffff), 0.3));
+      }
+      // a ready spot carries a node 2.2x its size; the crown floats 0.9 m over it
+      const fade = Math.max(0, Math.min(1, (40 - d) / 6));
+      mk.crown.visible = fade > 0; for (const m of [...mk.shard, mk.core]) m.opacity = fade;
+      mk.crown.position.y = 1.6 + (state === 'ready' ? Math.sin(time * 2 + q.x) * 0.05 : 0);
+      if (state === 'ready') mk.crown.rotation.y = time * 1.1;
+      const near = d < 25;
+      mk.motes.visible = near && state !== 'empty'; mk.ring.visible = near && state === 'ready';
+      if (mk.motes.visible) mk.motes.children.forEach((m, i) => { const t = (time * 0.3 + i / 4) % 1, a = i * 1.57 + time * 0.5; m.position.set(Math.cos(a) * 0.35, 1.1 + t * 1.2, Math.sin(a) * 0.35); m.scale.setScalar(RV * (1 - t * 0.7)); });
     }
   }
 
@@ -378,6 +415,7 @@ export class Explore {
     for (const { cx, cz, key } of this.terrain.loadedChunks()) if (!this.chunksDone.has(key) && inRange(cx, cz)) { this.chunksDone.add(key); this.spawnChunk(cx, cz); }
     for (const key of [...this.chunksDone]) { const [cx, cz] = key.split(',').map(Number); if (!inRange(cx, cz)) this.chunksDone.delete(key); }
     this.spawnRich(inRange);
+    this.tickMarks(time, p);
     let best: Node | null = null, bd = 1.5;
     for (const nd of [...this.nodes.values()]) {
       if (!inRange(Math.floor(nd.x / CHUNK), Math.floor(nd.z / CHUNK))) { dropNode(nd); this.nodes.delete(nd.id); continue; }
@@ -386,12 +424,6 @@ export class Explore {
         nd.g.scale.setScalar((nd.rich ? 2.2 : 1.45) * Math.max(0.01, k < 0.3 ? 1 + k : 1.3 - (k - 0.3) * 2)); nd.g.position.y = k * 0.6;
         if (k > 0.95) { dropNode(nd); this.nodes.delete(nd.id); }
         continue;
-      }
-      const fx = nd.rich ? nd.g.getObjectByName('richfx') : undefined;
-      if (fx) {
-        const [crown, motes] = fx.children;
-        crown.rotation.y = time * 1.2; crown.position.y = 0.78 + Math.sin(time * 2 + nd.x) * 0.06;
-        motes.children.forEach((m, i) => { const t = (time * 0.35 + i / motes.children.length) % 1, a = i * 2.4 + time * 0.6; m.position.set(Math.cos(a) * 0.45, 0.2 + t * 1.3, Math.sin(a) * 0.45); m.scale.setScalar(0.09 * (1 - t)); });
       }
       const gem = nd.g.getObjectByName('gem')!; gem.position.y = 0.95 + Math.sin(time * 2.5 + nd.x) * 0.06; gem.rotation.y = time * 1.5;
       const d = Math.hypot(nd.x - p.x, nd.z - p.z); if (d < (nd.rich ? 2.4 : bd)) { bd = d; best = nd; }
