@@ -396,3 +396,4 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .rainfx { position: fixed; inset: -40px 0 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 1s; background: repeating-linear-gradient(103deg, transparent 0 22px, rgba(200,220,240,.22) 22px 23px, transparent 23px 47px, rgba(200,220,240,.12) 47px 48px); background-size: 120px 120px; animation: rain .35s linear infinite; }
 .rainfx.rain, .rainfx.storm { opacity: 1; } .rainfx.storm { animation-duration: .25s; }
 @keyframes rain { to { background-position: -26px 120px; } }
+.elc { display: inline-block; min-width: 18px; padding: 0 3px; margin-left: 2px; border-radius: 8px; font-size: 11px; line-height: 16px; text-align: center; color: #1a1208; background: var(--c); font-weight: 900; }

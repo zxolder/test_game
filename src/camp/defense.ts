@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
-import { ELEMENT_INFO, SPECIES } from '../creatures/species';
+import { ELEMENT_INFO, SPECIES, type Element } from '../creatures/species';
 import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
-import { elMod } from '../world/weather';
+import { elMod, weather } from '../world/weather';
 import type { Terrain } from '../world/terrain';
 import { addCollider } from '../world/collision';
 import { CAMP } from '../world/zones';
@@ -43,11 +43,11 @@ export class Defense {
   fences: Fence[] = [];
   foes: Foe[] = [];
   /** tonight's plan, announced at dusk */
-  plan: { routes: Route[]; n: number; lv: number; boss: boolean }[] = [];
+  plan: { routes: Route[]; n: number; lv: number; boss: boolean; /** main elements of the wave (told at dusk unless foggy) */ els: Element[] }[] = [];
   wave = -1;
   active = false;
   private waveT = 0;
-  private queue: { route: Route; lv: number; t: number; boss?: boolean }[] = [];
+  private queue: { route: Route; lv: number; t: number; boss?: boolean; els?: Element[] }[] = [];
   /** Set by the camp: drops from a knocked-out raider go into the bag. */
   onDrops?: (sp: import('../creatures/species').Species[], boss: boolean) => void;
   /** Called when the chapter boss falls. */
@@ -161,10 +161,14 @@ export class Defense {
       const two = i > 0 && (day >= 2 || i === waves - 1) && rng.next() < 0.6;
       const a = rng.pick(ROUTES), b = rng.pick(ROUTES.filter(r => r !== a));
       const n = Math.max(1, 2 + Math.floor(day / 2) + (i === waves - 1 ? 1 : 0) - (wallLv >= 2 ? 1 : 0));
-      this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: i === waves - 1 });
+      const pool = [...new Set(SPECIES.filter(s => (s.rarity ?? 0) < 2).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
+      this.plan.push({ routes: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: i === waves - 1, els: e2 ? [e1, e2] : [e1] });
     }
     if (bossNight) { const last = this.plan[this.plan.length - 1]; last.routes = [...ROUTES]; last.n += 2; (last as { chief?: boolean }).chief = true; }
-    return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}${waves} 波（${[...new Set(this.plan.flatMap(w => w.routes.map(r => r.name)))].join('、')}）`;
+    // dusk forecast: routes and each wave's main elements (thick fog hides the elements)
+    const fog = weather.now === 'fog', chip = (e: Element) => `<b class="elc" style="--c:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`;
+    const waveTxt = this.plan.map((w, i) => `${i + 1}.${w.routes.map(r => r.name).join('+')}${fog ? '' : ' ' + w.els.map(chip).join('')}`).join(' ');
+    return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}${waves} 波：${waveTxt}${fog ? '（濃霧：看不清是什麼屬性）' : ''}`;
   }
   /** Which way tonight's sub-boss comes (the watchtower beast spots it). */
   bossRoute() { const w = this.plan.find(o => o.boss); return w ? w.routes.map(r => r.name).join('和') : ''; }
@@ -187,8 +191,8 @@ export class Defense {
     this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
   }
 
-  private spawn(route: Route, lv: number, boss = false) {
-    const pool = SPECIES.filter(s => (s.rarity ?? 0) < 2), sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
+  private spawn(route: Route, lv: number, boss = false, els?: Element[]) {
+    const all = SPECIES.filter(s => (s.rarity ?? 0) < 2), fit = all.filter(s => els?.includes(s.element)), pool = fit.length ? fit : all, sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
     if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
     const q = pt(route, START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
@@ -293,13 +297,13 @@ export class Defense {
     // waves
     if (this.queue.length) {
       this.queue[0].t -= dt;
-      if (this.queue[0].t <= 0) { const q = this.queue.shift()!; this.spawn(q.route, q.lv, q.boss); }
+      if (this.queue[0].t <= 0) { const q = this.queue.shift()!; this.spawn(q.route, q.lv, q.boss, q.els); }
     } else if (!this.foes.some(f => f.alive) && this.wave < this.plan.length - 1) {
       this.waveT -= dt;
       if (this.waveT <= 0) {
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
-        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0 });
+        for (let i = 0; i < w.n; i++) this.queue.push({ route: w.routes[i % w.routes.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0, els: w.els });
         if (chief) this.queue.push({ route: w.routes[0], lv: 8, t: 3, boss: true });
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，它的根壁會擋住整條路！' : `${w.n} 隻從${w.routes.map(r => r.name).join('和')}爬上來了`);
         this.waveT = 10;

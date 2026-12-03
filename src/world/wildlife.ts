@@ -12,7 +12,7 @@ import { aptitude } from '../battle/aptitude';
 
 const RADIUS = 2;
 export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number;
-  /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId }
+  /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }

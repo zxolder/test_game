@@ -247,7 +247,10 @@ export class Battle {
     const p = this.player.p, q = w.c.root.position;
     this.center.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
     // the inner ring (near camp) sends at most 2 at once
-    const foes = [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
+    // a nest lord fights only with its kin (no passers-by)
+    const nest = w.lord ?? w.kin;
+    const foes = nest ? [w, ...this.wild.list.filter(o => o !== w && !o.battle && (o.lord === nest || o.kin === nest) && o.c.root.position.distanceTo(q) < 8)].slice(0, 2)
+      : [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && !o.lord && !o.kin && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
     this.units = [];
     this.party.forEach(m => { if (m.hp > 0 && !m.stay && !m.away && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     // everyone is on a night post: they leave it to help rather than let you fight alone

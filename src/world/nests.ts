@@ -49,7 +49,7 @@ export class Nests {
       const w = this.wild.spawnAt(sp, hi + 1, n.x, n.z, { lord: n.biome, apt: lordAptitude() });
       w.c.root.scale.multiplyScalar(1.4); (w.c as { height: number }).height *= 1.4;
       this.crown(w);
-      this.wild.spawnAt(sp, lo, n.x + 2.5, n.z + 1.5);
+      this.wild.spawnAt(sp, lo, n.x + 2.5, n.z + 1.5, { kin: n.biome });
     }
   }
   private crown(w: Wild) {
