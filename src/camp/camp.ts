@@ -192,7 +192,7 @@ export class Camp {
     if (Object.keys(loot).length) this.toast(`搶回了 ${this.lootText(loot)}！`, '#9ff0a0');
   }
   private repairCost(id: string): Cost {
-    const lv = this.lv[id] ?? 0, base = COSTS[id][lv] ?? COSTS[id][lv - 1] ?? {}, c: Cost = {};
+    const lv = this.lv[id] ?? 0, base = COSTS[id][lv - 1] ?? {}, c: Cost = {};
     for (const r of Object.keys(base) as Res[]) c[r] = Math.max(1, Math.ceil(base[r]! * 0.3));
     return c;
   }
