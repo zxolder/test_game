@@ -78,7 +78,7 @@ export class Dialog {
     this.el.innerHTML = `<div class="frame${nar ? ' nar' : ''}">
       ${nar ? '' : sp.npc ? `<img class="por" src="${POR[sp.npc]}" alt="">` : `<div class="face" style="--c:${sp.color}"><span>${sp.mark}</span></div>`}
       <div class="body">${nar ? '' : `<b class="who">${who}</b>`}<p>${ln?.[1] ?? ''}</p>
-        ${this.atChoice ? `<div class="opts">${this.choices.map((c, k) => `<button data-c="${k}"><kbd>${k + 1}</kbd> ${c}</button>`).join('')}</div>` : '<span class="more">▼</span>'}</div>
+        ${this.atChoice ? `<div class="opts">${this.choices.map((c, k) => `<button data-c="${k}"><kbd>${k + 1}</kbd> ${c}</button>`).join('')}</div>` : '<span class="more">點一下或按 F ▼</span>'}</div>
       <div class="skip">長按 Esc 跳過<i></i></div></div>`;
   }
 }
