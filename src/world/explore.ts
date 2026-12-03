@@ -384,7 +384,7 @@ export class Explore {
       if (!el) {
         el = document.createElement('div'); el.className = 'label plate';
         const info = ELEMENT_INFO[w.c.species.element];
-        el.innerHTML = `<b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level}</span>`;
+        el.innerHTML = `<b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level} · 資質 ?</span>`;
         this.plates.appendChild(el); this.plateEls.set(w, el);
       }
       v.copy(q); v.y += w.c.height + 0.3; v.project(camera);

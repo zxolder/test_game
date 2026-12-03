@@ -37,8 +37,23 @@ const BEATS: Partial<Record<Element, Element[]>> = {
   fire: ['plant'], plant: ['thunder', 'water'], thunder: ['fire', 'water'], water: ['fire', 'rock'], wind: ['plant'], rock: ['thunder', 'wind'], light: ['dark'], dark: ['light'],
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
-/** Individual aptitude 0.9–1.1, fixed per beast by its seed. */
-export const aptitude = (seed: number) => 0.9 + 0.2 * ((Math.sin(seed * 12.9898) * 43758.5453) % 1 + 1) % 1;
+/**
+ * Individual aptitude in four grades, fixed per beast by its seed (only health, attack and defence use it):
+ * C 40% 0.92–0.97 · B 35% 0.97–1.03 · A 20% 1.03–1.08 · S 5% 1.08–1.12, even within a grade.
+ * `boost` multiplies the A and S odds (taken from C): ×2 near a nest lord or on a thick-fog day (not in the game yet).
+ */
+export const GRADES = [{ g: 'C', lo: 0.92, hi: 0.97 }, { g: 'B', lo: 0.97, hi: 1.03 }, { g: 'A', lo: 1.03, hi: 1.08 }, { g: 'S', lo: 1.08, hi: 1.12 }] as const;
+const h01 = (seed: number, k: number) => ((Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
+export function aptitude(seed: number, boost = 1) {
+  const a = 0.2 * boost, s = 0.05 * boost, w = [1 - 0.35 - a - s, 0.35, a, s];
+  let r = h01(seed, 0), i = 0;
+  while (i < 3 && r >= w[i]) { r -= w[i]; i++; }
+  const G = GRADES[i]; return G.lo + (G.hi - G.lo) * h01(seed, 1);
+}
+/** Grade letter for an aptitude (old saves are cut by the same bounds, never re-rolled). */
+export const gradeOf = (apt: number) => apt < 0.97 ? 'C' : apt < 1.03 ? 'B' : apt < 1.08 ? 'A' : 'S';
+/** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
+const oldAptitude = (seed: number) => 0.9 + 0.2 * ((Math.sin(seed * 12.9898) * 43758.5453) % 1 + 1) % 1;
 /** Ability = base × (1 + 0.12 × (Lv − 1)) × rarity × aptitude. */
 export const statsOf = (sp: Species, lv: number, apt = 1) => {
   const b = BASE[sp.id], k = (1 + (lv - 1) * 0.12) * RARITY[sp.rarity ?? 0].mult * apt;
@@ -67,8 +82,8 @@ export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: 
   return lines;
 }
 /** A member's stats including forged charms (+10% health and attack each). */
-export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number }) => {
-  const sp = spById(m.sp), s = statsOf(sp, m.lv, aptitude(m.seed)), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number; apt?: number }) => {
+  const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed)), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
   return { ...s, max: Math.round(s.max * k * h), atk: s.atk * k * h, def: s.def * h };
 };
 /** Bond: 0–5 hearts, 10 points each (15 for rare and up). Each heart is +2% to every stat. */
@@ -82,7 +97,7 @@ const store = {
 };
 
 // ------------------------------------------------------------------ party
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
@@ -161,7 +176,8 @@ export class Battle {
     const am = glowMat('#ffb45a', 1.4); am.map = fadeTex; am.side = THREE.DoubleSide;
     this.arena = new THREE.Mesh(wallGeo, am); this.arena.visible = false; this.arena.renderOrder = 2;
     scene.add(this.arena);
-    for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember(d, player.p);
+    // saves from before aptitude grades: keep the old multiplier, it is just shown with the new grade bounds
+    for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember({ ...d, apt: d.apt ?? (store.get('bf.party', null) ? oldAptitude(d.seed) : aptitude(d.seed)) }, player.p);
     addEventListener('keydown', e => {
       if (e.code === 'Space') e.preventDefault();
       if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else this.challenge(); }
@@ -171,6 +187,8 @@ export class Battle {
     this.renderParty();
   }
 
+  /** Seeds double as ids: keep the wild beast's own seed (same look) unless a member already has it. */
+  private freeSeed(seed: number) { return this.party.some(o => o.seed === seed) ? Math.floor(Math.random() * 1e6) : seed; }
   private addMember(d: MemberData, at: THREE.Vector3, c?: Creature) {
     const sp = spById(d.sp);
     c ??= new Creature(sp, { level: d.lv, seed: d.seed, shiny: d.shiny });
@@ -180,7 +198,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, charm, stay, job, bond }) => ({ sp, lv, xp, seed, shiny, hp, charm, stay, job, bond }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -354,7 +372,7 @@ export class Battle {
     this.wild.release(w);
     const stay = this.party.filter(o => !o.stay).length >= this.outMax();
     w.c.root.rotation.z = 0;
-    this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: Math.floor(Math.random() * 1e6), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay }, w.c.root.position, w.c);
+    this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: this.freeSeed(w.c.seed), apt: aptitude(w.c.seed), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay }, w.c.root.position, w.c);
     sfx('bindOk'); this.ring(w.c.root.position, '#ffe7a0', 1.6);
     this.toast(`${w.c.name} 願意跟著你！${stay ? '（出營名額滿了，先回小屋留守）' : '加入隊伍'}`, '#ffe7a0');
     this.renderParty(); this.save();
@@ -388,7 +406,7 @@ export class Battle {
       if (u.wild) this.wild.release(u.wild); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
       // a full party sends the newcomer home to the den
       const stay = this.party.filter(o => !o.stay).length >= this.outMax();
-      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: Math.floor(Math.random() * 1e6), shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay }, u.c.root.position, u.c);
+      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt: aptitude(u.c.seed), shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay }, u.c.root.position, u.c);
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
       this.toast(`締約成功！${u.c.name} ${stay ? '先回契獸小屋留守（出營名額滿了）' : '加入隊伍'}`, '#ffe7a0');
       this.renderParty(); this.save();

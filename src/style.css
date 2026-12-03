@@ -275,3 +275,7 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .dmg { font-size: 16px; }
 .dmg.big { font-size: 22px; }
 .party .pm.hero .hp i { background: #ff7a5a; }
+
+/* aptitude grade badge (C/B/A/S) */
+.grade { display: inline-block; min-width: 16px; padding: 0 3px; border-radius: 3px; font: 700 11px/16px ui-monospace, monospace; text-align: center; color: #1a120c; background: #9a948a; vertical-align: 1px; cursor: help; }
+.grade.gB { background: #8fc0e8; } .grade.gA { background: #b89cff; } .grade.gS { background: linear-gradient(135deg, #ffe7a0, #ffb45a); box-shadow: 0 0 6px #ffc46a; }

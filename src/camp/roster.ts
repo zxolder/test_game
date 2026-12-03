@@ -1,5 +1,5 @@
 import { ELEMENT_INFO, RARITY } from '../creatures/species';
-import { hearts, memberStats, spById, type Battle, type Member } from '../battle/battle';
+import { aptitude, gradeOf, hearts, memberStats, spById, type Battle, type Member } from '../battle/battle';
 import { JOBS } from './jobs';
 import type { Beacons } from './beacons';
 
@@ -88,11 +88,11 @@ export class Roster {
   render() {
     const party = this.battle.party, out = party.filter(o => !o.stay).length, lock = !this.camp.inCamp;
     const card = (m: Member) => {
-      const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[sp.rarity ?? 0], s = memberStats(m);
+      const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[sp.rarity ?? 0], s = { ...memberStats(m), apt: m.apt ?? aptitude(m.seed) };
       const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>
-        <div class="main"><b>${m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
+        <div class="main"><b>${m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
           <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}</div></div>
         ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}">${col === 'out' ? '留守' : '出營'}</button>`}
       </div>`;
