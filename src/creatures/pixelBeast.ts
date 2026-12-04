@@ -565,8 +565,8 @@ const EVO: Record<string, { keepEyes?: boolean; add?: (x: number, y: number, z: 
   cloudlamb: { keepEyes: true, // 雷絨羊: a towering storm cloud on the back, curled lightning ram horns, a cloud collar, a bolt for a tail, glowing hooves
     add(x, y, z, P) { const b = P.br * .25, hy = P.hy, o: EvoShape[] = [];
       const storm = (v: number) => y < 10.8 + (vnoise(x * .5, z * .5, 5) - .5) * 2 ? 3 : 1;
-      o.push([noiseBump(sdEll(x + 1, y - 10.2 - b, z, 7.6, 7.2, 9.8), x, y, z, .5, 1.6, 8), storm(0), 1.4]);
-      o.push([noiseBump(sdEll(x + 1.2, y - 15.6 - b, z, 6.4, 4.4, 7.6), x, y, z, .45, 1.8, 11), y < 14.4 + (vnoise(x * .6, z * .6, 7) - .5) * 2.4 ? 3 : 1, 2]);
+      o.push([noiseBump(sdEll(x + 1.6, y - 10.2 - b, z, 9.6, 7.2, 9.8), x, y, z, .5, 1.6, 8), storm(0), 1.4]);
+      o.push([noiseBump(sdEll(x + 1.8, y - 15.6 - b, z, 8, 4.4, 7.6), x, y, z, .45, 1.8, 11), y < 14.4 + (vnoise(x * .6, z * .6, 7) - .5) * 2.4 ? 3 : 1, 2]);
       o.push([noiseBump(sdEll(x + 1.8, y - 19.4 - b, z - 1, 4.2, 3, 4.8), x, y, z, .6, 1.4, 13), 1, 1.6]);
       o.push([noiseBump(sdEll(x - 4.2, y - 10, z, 2.6, 3.6, 5.4), x, y, z, .7, 1, 15), 1, 1]);
       for (const s of [-1, 1]) { const H = [[7.2, hy + 2.6, s * 2.6], [6, hy + 5.6, s * 4.4], [3.4, hy + 4.8, s * 5.6], [2.8, hy + 1.6, s * 5.6], [4.6, hy - .6, s * 5.2]];
@@ -583,7 +583,7 @@ const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
   voltrhino: { w: [1.12, 1.06, 1.05], mark: 13.5 }, stonehound: { w: [1.1, 1.1, 1], mark: 13 }, mossdeer: { w: [1.08, 1.12, .95], mark: 16 },
   mossshell: { w: [1.06, 1.12, 1.06] }, bubblefrog: { w: [1.08, 1.14, 1.04], mark: 8 }, mushkin: { w: [1.06, 1.04, 1.06] },
   dawnwing: { w: [1, 1.1, 1.05] }, glowmoth: { w: [1, 1.06, 1.08] }, shardcrab: { w: [1.06, 1.1, 1.04], mark: 8 },
-  hearthbadger: { w: [1.08, 1.1, 1.06] }, sproutwing: { w: [1.08, 1.08, 1.02] }, cloudlamb: { w: [1, 1.02, 1.2] },
+  hearthbadger: { w: [1.08, 1.1, 1.06] }, sproutwing: { w: [1.08, 1.08, 1.02] }, cloudlamb: { w: [1.12, 1.02, 1.2] },
 };
 /* evolved face: a glowing crest on the forehead [x, y(+P.hy if rel), z offset from the head], and longer pointed ears */
 const CREST: Record<string, (P: any) => number[]> = {
