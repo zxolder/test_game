@@ -84,11 +84,9 @@ export class Chapter {
   private prompt = document.createElement('div');
   private board: THREE.Group;
   private papers: THREE.Mesh[] = [];
-  private lamp = new THREE.PointLight(0xffd060, 0, 5, 1.5);
   private boardMark = document.createElement('div');
   private egg = glowSprite(eggUrl, eggGlowUrl, 16 * 0.03, 20 * 0.03);
   private shard = glowSprite(shardUrl, shardGlowUrl, 24 * 0.025, 24 * 0.025);
-  private shardLight = new THREE.PointLight(0xa080ff, 0, 3, 1.5);
   private known = new Set<Member>();
   private near: 'board' | 'egg' | 'shard' | null = null;
   private paintT = 0;
@@ -111,8 +109,9 @@ export class Chapter {
       p.position.set(-0.07, 1.62 - Math.floor(i / 3) * 0.55, -0.7 + (i % 3) * 0.7); p.rotation.x = (i * 0.37 % 0.2) - 0.1; this.board.add(p); this.papers.push(p);
     }
     this.board.position.set(BOARD_POS.x, heightAt(BOARD_POS.x, BOARD_POS.z), BOARD_POS.z);
-    this.lamp.position.set(BOARD_POS.x - 0.3, 2.2, BOARD_POS.z + 1.25);
-    scene.add(this.board, this.lamp, this.egg, this.shard, this.shardLight);
+    // no point lights here: every extra light makes the voxel (standard) material heavier, and past the GPU's
+    // uniform limit it stops compiling and every building turns invisible (only its shadow left). Glow only.
+    scene.add(this.board, this.egg, this.shard);
     this.boardMark.className = 'npcmark qu'; this.boardMark.innerHTML = '<b class="bq">？</b>'; document.body.appendChild(this.boardMark);
     this.panel.className = 'qpanel'; this.hud.className = 'qtrack'; this.menu.className = 'menu'; this.prompt.className = 'prompt';
     document.body.append(this.hud, this.prompt);
@@ -372,7 +371,7 @@ export class Chapter {
       this.save();
     }
     // board (day 3 on)
-    const showBoard = d >= 3; this.board.visible = showBoard; this.lamp.intensity = showBoard && night ? 4 : 0;
+    const showBoard = d >= 3; this.board.visible = showBoard;
     const papers = this.s.posted.length + (Object.keys(BOARD) as BoardId[]).filter(id => this.s.q[id] && this.s.q[id]!.s !== 'done').length;
     this.papers.forEach((m, i) => { m.visible = i < papers; });
     const bv = new THREE.Vector3(BOARD_POS.x, 2.9, BOARD_POS.z).project(cam), newOnes = showBoard && (this.s.posted.length > 0 || this.boardList().some(o => o.kind === 'turn'));
@@ -388,11 +387,11 @@ export class Chapter {
       if (lit.length) { const r = lit[Math.floor(Math.random() * lit.length)], a = Math.random() * Math.PI * 2, k = 6 + Math.random() * 8; this.s.shard = { x: r.x + Math.cos(a) * k, z: r.z + Math.sin(a) * k }; this.save(); this.camp.toast(`壁畫碎片出現在${r.name}附近`, '#d8c8ff'); }
     }
     const sh = this.s.q.b_shard?.s === 'on' ? this.s.shard : undefined;
-    this.shard.visible = !!sh; this.shardLight.intensity = sh ? 2 : 0;
+    this.shard.visible = !!sh;
     if (sh) {
       const y = heightAt(sh.x, sh.z) + 0.5 + Math.sin(this.t * Math.PI) * 0.1;
       this.shard.position.set(sh.x, y, sh.z); this.shard.lookAt(cam.position.x, y, cam.position.z); this.shard.scale.x = Math.cos(this.t * 1.6); // flip, a fake spin
-      (this.shard.userData.glow as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(this.t * 3.9) * 0.45; this.shardLight.position.set(sh.x, y + 0.4, sh.z);
+      (this.shard.userData.glow as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(this.t * 3.9) * 0.45;
     }
     // what F does here
     this.near = null;

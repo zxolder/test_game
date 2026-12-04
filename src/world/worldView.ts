@@ -1,6 +1,7 @@
 import { weather, type Weather } from './weather';
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
+import { lightBudget } from '../core/lightBudget';
 import { Battle } from '../battle/battle';
 import { Camp } from '../camp/camp';
 import { Explore } from './explore';
@@ -139,6 +140,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     embGeo.attributes.position.needsUpdate = embGeo.attributes.color.needsUpdate = true;
 
     stage.focusOn(tmp.copy(p).setY(p.y + 0.9));
+    lightBudget(stage.scene, p, rdt);
     stage.render();
     requestAnimationFrame(frame);
   }
