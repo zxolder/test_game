@@ -7,7 +7,8 @@ import { ELEMENT_INFO, SPECIES, type Element, type Species } from './creatures/s
 export interface ItemDef { name: string; icon: string; tint?: string; desc: string }
 
 const MAT: Record<string, string> = {
-  emberfox: 'fur', windweasel: 'fur', shadecat: 'fur', mossdeer: 'fur',
+  emberfox: 'fur', windweasel: 'fur', shadecat: 'fur', mossdeer: 'fur', kilnbadger: 'fur', cloudram: 'fur',
+  sproutwyrm: 'scale',
   mossshell: 'scale', voltrhino: 'scale', bubblefrog: 'scale',
   dawnwing: 'feather', glowmoth: 'feather', seraph: 'feather',
   mushkin: 'spore',

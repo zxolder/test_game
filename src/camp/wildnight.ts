@@ -3,7 +3,7 @@ import { heightAt } from '../world/height';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
-import { SPECIES } from '../creatures/species';
+import { SPECIES, WILD_SPECIES } from '../creatures/species';
 import type { Battle } from '../battle/battle';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
@@ -122,7 +122,7 @@ export class WildNight {
   private summon() {
     const p = this.player.p, a = Math.random() * Math.PI * 2, d = 9;
     const [, hi] = zoneAt(p.x, p.z).lv, lv = Math.min(6, hi + Math.floor(this.count / 2));
-    const pool = SPECIES.filter(s => (s.rarity ?? 0) < 2 || s.id === 'shadecat');
+    const pool = WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2 || s.id === 'shadecat');
     const r = Math.random(), sp = r < 0.3 ? SPECIES.find(s => s.id === 'shadecat')! : r < 0.5 ? SPECIES.find(s => s.id === 'mushkin')! : pool[Math.floor(Math.random() * pool.length)];
     const w = this.wild.spawn(sp, lv, p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, FOG_HUE[1]);
     w.shadow = true; (w.c as { name: string }).name = '影·' + w.c.name;

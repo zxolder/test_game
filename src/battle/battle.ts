@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
-import { ELEMENT_INFO, Element, RARITY, SPECIES, Species } from '../creatures/species';
+import { ELEMENT_INFO, Element, FORM_MULT, RARITY, SPECIES, Species } from '../creatures/species';
 import { blocked } from '../world/collision';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
@@ -27,11 +27,16 @@ export const BASE: Record<string, Base> = {
   mossdeer: { hp: 80, atk: 10, def: 5, rate: 0.9, move: 3.2, range: 3.0, skill: '森之歌' },
   stonehound: { hp: 120, atk: 11, def: 10, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
   seraph: { hp: 90, atk: 16, def: 6, rate: 1.0, move: 3.2, range: 1.3, skill: '焰翼斬' },
+  // partners (numbers line, 「初始契獸重新設計」)
+  kilnbadger: { hp: 70, atk: 13, def: 4, rate: 1.2, move: 3.0, range: 1.0, skill: '爆炎' },
+  sproutwyrm: { hp: 68, atk: 9, def: 4, rate: 1.0, move: 2.8, range: 3.5, skill: '藤縛' },
+  cloudram: { hp: 58, atk: 10, def: 3, rate: 1.5, move: 4.0, range: 1.0, skill: '連鎖雷' },
 };
 /** How each species' skill works. */
 export const KIND: Record<string, string> = {
   emberfox: 'burst', mossshell: 'heal', voltrhino: 'chain', mushkin: 'drain', dawnwing: 'teamheal',
   bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar', seraph: 'flamewing',
+  kilnbadger: 'kiln', sproutwyrm: 'vine', cloudram: 'cloudchain',
 };
 /** fire → plant → thunder → fire; light and dark hurt each other. */
 const BEATS: Partial<Record<Element, Element[]>> = {
@@ -47,9 +52,9 @@ import { aptitude, GRADES, gradeOf } from './aptitude';
 /** Saved aptitudes outside today's C–S range (old rules) are pulled back into it. */
 const clampApt = (a: number) => Math.min(GRADES[3].hi, Math.max(GRADES[0].lo, a));
 const oldAptitude = (seed: number) => 0.9 + 0.2 * ((Math.sin(seed * 12.9898) * 43758.5453) % 1 + 1) % 1;
-/** Ability = base × (1 + 0.12 × (Lv − 1)) × rarity × aptitude. */
-export const statsOf = (sp: Species, lv: number, apt = 1) => {
-  const b = BASE[sp.id], k = (1 + (lv - 1) * 0.12) * RARITY[sp.rarity ?? 0].mult * apt;
+/** Ability = base × (1 + 0.12 × (Lv − 1)) × rarity × aptitude. Partners use their form multiplier instead of rarity. */
+export const statsOf = (sp: Species, lv: number, apt = 1, form = 0) => {
+  const b = BASE[sp.id], k = (1 + (lv - 1) * 0.12) * (sp.partner ? FORM_MULT[Math.min(3, form)] : RARITY[sp.rarity ?? 0].mult) * apt;
   return { max: Math.round(b.hp * k), atk: b.atk * k, def: b.def * k, rate: b.rate, move: b.move, range: b.range, skill: b.skill };
 };
 /** A stone from the contractor: half the attack of an ordinary beast of that level. */
@@ -75,8 +80,8 @@ export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: 
   return lines;
 }
 /** A member's stats including forged charms (+10% health and attack each). */
-export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number; apt?: number; rare?: RareCharm }) => {
-  const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed)), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number; apt?: number; rare?: RareCharm; form?: number }) => {
+  const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed), m.form ?? 0), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
   return { ...s, max: Math.round(s.max * k * h * (m.rare === 'heart' ? 1.2 : 1)), atk: s.atk * k * h, def: s.def * h };
 };
 export type RareCharm = 'stone' | 'heart';
@@ -93,13 +98,16 @@ const store = {
 
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 −10% damage taken, 營火之心 +20% health */ rare?: RareCharm }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 −10% damage taken, 營火之心 +20% health */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
+// a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
-  { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
-  { sp: 'mossshell', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1 },
-  { sp: 'dawnwing', lv: 1, xp: 0, seed: 13, shiny: false, hp: -1 },
+  { sp: 'kilnbadger', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1, form: 0 },
+  { sp: 'sproutwyrm', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1, form: 0 },
+  { sp: 'cloudram', lv: 1, xp: 0, seed: 13, shiny: false, hp: -1, form: 0 },
 ];
+/** Partners can't be released (the prologue pick sends the other two off by itself). */
+export const isPartner = (m: { sp: string }) => !!spById(m.sp).partner;
 const SLOTS: [number, number][] = [[-1.2, 1.1], [1.2, 1.1], [0, 2.1], [-2.1, 2.4], [2.1, 2.4]];
 export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 
@@ -111,6 +119,8 @@ interface Unit {
   slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** skill wind-up left (foes 0.6 s, allies 0.3 s); a stone during a foe's wind-up cancels it */
   charge: number;
+  /** 爐芯獾's passive: normal hits so far this fight (+5% attack each, up to +30%) */
+  heat?: number;
   /** white trailing health (catches up 0.5 s after a hit) */
   lag: number; lagT: number;
 }
@@ -204,14 +214,14 @@ export class Battle {
   }
   private addMember(d: MemberData, at: THREE.Vector3, c?: Creature) {
     const sp = spById(d.sp); if (d.apt != null) d.apt = clampApt(d.apt);
-    c ??= new Creature(sp, { level: d.lv, seed: d.seed, shiny: d.shiny });
+    c ??= new Creature(sp, { level: d.lv, seed: d.seed, shiny: d.shiny, form: d.form });
     if (!c.root.parent) { c.root.position.set(at.x + Math.random() * 2 - 1, 0, at.z + 1.5); this.scene.add(c.root); }
     const m: Member = { ...d, c, speed: 0 };
     if (m.hp < 0) m.hp = memberStats(m).max;
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare, form }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare, form }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -227,13 +237,23 @@ export class Battle {
   /** Rebuild any beast whose level changed (its size and markings follow the level). */
   rebuildLevels() {
     // (a contracted nest lord also goes back to its young form: evolution comes later)
-    for (const m of this.party) if (m.c.level !== m.lv || m.c.evolvedForm) {
+    for (const m of this.party) if (m.c.level !== m.lv || m.c.evolvedForm !== (isPartner(m) && (m.form ?? 0) >= 1) || (isPartner(m) && m.c.name !== spById(m.sp).partner!.forms[m.form ?? 0])) {
       const pos = m.c.root.position.clone(), rot = m.c.root.rotation.y;
       m.c.dispose();
-      m.c = new Creature(spById(m.sp), { level: m.lv, seed: m.seed, shiny: m.shiny });
+      m.c = new Creature(spById(m.sp), { level: m.lv, seed: m.seed, shiny: m.shiny, form: m.form });
       m.c.root.position.copy(pos); m.c.root.rotation.y = rot; this.scene.add(m.c.root);
       m.hp = memberStats(m).max;
     }
+  }
+  /** Chapter 1 boss night won, the island heart lights: partners still young awaken into their 1st form (no items). */
+  awaken() {
+    const lines: string[] = [];
+    for (const m of this.party) if (isPartner(m) && (m.form ?? 0) < 1) {
+      const was = m.c.name; m.form = 1; this.rebuildLevels();
+      lines.push(`${m.nick ?? was}跟著島心的光覺醒，進化成${m.c.name}！`);
+    }
+    if (lines.length) { this.renderParty(); this.save(); }
+    return lines;
   }
   /** Test helper: every beast back to Lv1. */
   resetLevels() {
@@ -403,7 +423,7 @@ export class Battle {
   /** The contract took, but the den is full: pick one to set free, or give this one up. The fight waits. */
   private askRelease(u: Unit) {
     this.pendingU = u; this.paused = true;
-    const list = this.party.filter(m => !m.away);
+    const list = this.party.filter(m => !m.away && !isPartner(m));
     this.relEl.className = 'menu release';
     this.relEl.innerHTML = `<h3>契約成功，但小屋住滿了</h3><p>出營＋留守最多 ${this.outMax() + this.stayMax()} 隻。選一隻放生（留下 2 個牠的素材），或放棄 ${u.c.name}。</p>` +
       list.map((m, i) => `<div class="opt" data-rel="${i}"><kbd>${i + 1}</kbd>放生 ${m.c.name} Lv${m.lv}${m.stay ? '（留守）' : ''}</div>`).join('') +
@@ -666,7 +686,8 @@ export class Battle {
       return;
     }
     u.mana += 25;
-    const dmg = u.atk * (u.weak > 0 ? 0.65 : 1) * (0.9 + Math.random() * 0.2);
+    let dmg = u.atk * (u.weak > 0 ? 0.65 : 1) * (0.9 + Math.random() * 0.2);
+    if (KIND[u.c.species.id] === 'kiln' && !u.boss) { dmg *= 1 + Math.min(0.3, (u.heat ?? 0) * 0.05); u.heat = (u.heat ?? 0) + 1; } // 越打越熱
     if (u.range > 2) {
       const m = this.mfx.make(u.el, u.c.root.position.clone().setY(u.c.root.position.y + u.c.height * 0.5));
       this.shots.push({ m, from: u, to: t, t: 0, dmg, skill: false });
@@ -721,6 +742,23 @@ export class Battle {
       for (const o of foes) if (at(o).distanceTo(at(u)) < 2.8) this.damage(u, o, u.atk * 2, true);
       for (const a of allies) a.weak = 0;
       this.float(u, '全隊鼓舞', col);
+    } else if (kind === 'kiln') {
+      // 爆炎: 2 m round the target ×2.0 (the heat bonus counts)
+      this.ring(at(t), col, 2.2); const heat = 1 + Math.min(0.3, (u.heat ?? 0) * 0.05);
+      for (const o of foes) if (at(o).distanceTo(at(t)) < 2) this.damage(u, o, u.atk * 2 * heat, true);
+    } else if (kind === 'vine') {
+      // 藤縛: heal the most hurt ally (×3.0), hit the target ×1.0 and root it for 2 s
+      const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
+      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3);
+      this.ring(at(t), col, 1.2); this.damage(u, t, u.atk, true);
+      if (t.alive) { t.stun = Math.max(t.stun, 2); this.float(t, '定身', col); }
+    } else if (kind === 'cloudchain') {
+      // 連鎖雷: up to 3 foes ×1.3 each
+      let prev = u, hitN = 0;
+      for (const o of foes.sort((x, y) => at(x).distanceTo(at(t)) - at(y).distanceTo(at(t)))) {
+        if (hitN++ >= 3) break;
+        this.bolt(at(prev), at(o), col); this.damage(u, o, u.atk * 1.3, true); prev = o;
+      }
     } else if (kind === 'roar') {
       this.ring(at(u), col, 2.6); u.guard = 4;
       for (const o of foes) if (at(o).distanceTo(at(u)) < 2.6) { o.stun = 1; this.float(o, '暈眩', col); }
@@ -734,7 +772,7 @@ export class Battle {
   isNight?: () => boolean;
 
   private damage(u: Unit, t: Unit, raw: number, skill = false) {
-    const crit = Math.random() < 0.12;
+    const crit = Math.random() < (KIND[u.c.species.id] === 'cloudchain' && !u.boss ? 0.2 : 0.12); // 雲絮羊: 20% crits
     const m = mult(u.el, t.el);
     let dmg = Math.max(1, Math.round(raw * elMod(u.el) * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
     if (t.member?.rare === 'stone') dmg = Math.max(1, Math.round(dmg * 0.9)); // 石心

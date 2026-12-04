@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ELEMENT_INFO, RARITY, SPECIES, type Element } from '../creatures/species';
 import { PIXEL_IDS, beastSheet } from '../creatures/pixelBeast';
-import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, spById, statsOf, xpNeed, MAX_LV, type Battle, type Member } from '../battle/battle';
+import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, isPartner, spById, statsOf, xpNeed, MAX_LV, type Battle, type Member } from '../battle/battle';
 import type { Wild } from '../world/wildlife';
 
 // 契獸資料卡 (art mock-up v1, planning spec): the full card for your own beasts (click a card in the
@@ -13,6 +13,9 @@ const SKILL_TEXT: Record<string, string> = {
   multi: '快速連斬 3 下，各攻擊 ×0.7', shell: '張開攻擊 ×0.25 生命的護盾，吸引周圍敵人', dust: '範圍內敵人虛弱 5 秒（攻擊 ×0.65），各造成攻擊 ×1.5',
   blink: '瞬移到最虛弱的敵人背後，造成攻擊 ×2.5', song: '全隊立刻回復 15% 生命，之後 5 秒持續回血', roar: '周圍敵人暈眩 1 秒，自己防禦提高 4 秒',
   flamewing: '周圍 2.8 公尺的敵人受攻擊 ×2，並解除全隊虛弱',
+  kiln: '目標周圍 2 公尺的敵人受攻擊 ×2.0。被動：每次普攻攻擊 +5%（最多 +30%，戰鬥結束歸零）',
+  vine: '替最虛弱的隊友回復攻擊 ×3.0 的生命，並對目標造成攻擊 ×1.0、定身 2 秒',
+  cloudchain: '閃電跳躍最多 3 個敵人，各造成攻擊 ×1.3。被動：暴擊率 20%',
 };
 const ELS = Object.keys(ELEMENT_INFO) as Element[];
 const role = (id: string) => BASE[id].range > 2 ? ['遠', '遠程'] : BASE[id].def >= 7 ? ['坦', '坦'] : ['近', '近戰'];
@@ -86,7 +89,7 @@ export class BeastCard {
     if (t.closest('[data-deploy]')) { this.move?.(m, m.stay ? 'out' : 'stay'); return this.render(); }
     if (t.closest('[data-rel]')) { this.confirm = true; return this.render(); }
     if (t.closest('[data-cancel]')) { this.confirm = false; return this.render(); }
-    if (t.closest('[data-relok]')) {
+    if (t.closest('[data-relok]') && !isPartner(m)) {
       if (this.list.length <= 1) return;
       this.battle.release(m); this.changed?.(); this.confirm = false; this.cur = Math.min(this.cur, this.list.length - 1); return this.render();
     }
@@ -107,8 +110,8 @@ export class BeastCard {
   private render() {
     const m = this.m; if (!m) return this.close();
     const sp = spById(m.sp), el = sp.element, r = sp.rarity ?? 0, apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
-    const base = statsOf(sp, m.lv, apt), ck = (m.charm ?? 0) * 0.1, hk = hearts(m) * 0.02, food = this.battle.atkBuff - 1;
-    const next = m.lv < MAX_LV ? statsOf(sp, m.lv + 1, apt) : base, M = maxAt(m.lv);
+    const base = statsOf(sp, m.lv, apt, m.form ?? 0), ck = (m.charm ?? 0) * 0.1, hk = hearts(m) * 0.02, food = this.battle.atkBuff - 1;
+    const next = m.lv < MAX_LV ? statsOf(sp, m.lv + 1, apt, m.form ?? 0) : base, M = maxAt(m.lv);
     // stat bar segments: own value, then charm, bond and today's food, in that order
     const rows: [string, string, number[], number, string][] = [
       ['生命', 'hp', [base.max, base.max * ck, base.max * (1 + ck) * hk, 0], M.hp, `${Math.round(next.max - base.max)}`],
@@ -129,7 +132,10 @@ export class BeastCard {
       ? `<div class="slot full" title="護符：生命、攻擊 +10%"><em>◆</em>護符<br><small>生命攻擊 +10%</small></div>`
       : `<div class="slot empty">${i === 0 ? '鍛造爐打造' : i === 1 ? '第 2 枚要純晶' : '最多 3 枚'}</div>`).join('');
     const hh = hearts(m), core = this.lootCount?.(`core_${m.sp}`) ?? 0, cr = this.lootCount?.(`cr_${el}`) ?? 0;
-    const reqs: [string, string, number][] = [[`Lv12`, `現在 ${m.lv}`, Math.min(1, m.lv / 12)], ['物種之核', `${core}/1`, Math.min(1, core)], [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], ['羈絆 3 顆心', `${hh}/3`, Math.min(1, hh / 3)]];
+    const pf = m.form ?? 0, pe = sp.partner?.evo[pf - 1];
+    const reqs: [string, string, number][] = sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
+      : pe ? [[`Lv${pe.lv}`, `現在 ${m.lv}`, Math.min(1, m.lv / pe.lv)], pe.item === 'core' ? ['物種之核', `${core}/1`, Math.min(1, core)] : [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], [`羈絆 ${pe.hearts} 顆心`, `${hh}/${pe.hearts}`, Math.min(1, hh / pe.hearts)]] : [])
+      : [[`Lv12`, `現在 ${m.lv}`, Math.min(1, m.lv / 12)], ['物種之核', `${core}/1`, Math.min(1, core)], [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], ['羈絆 3 顆心', `${hh}/3`, Math.min(1, hh / 3)]];
     const lg = m.log;
     const logs: [string, string][] = [[lg?.day ? `第 ${lg.day} 天` : '最初', lg?.day ? `締約 · ${lg.place}` : '一起出發的夥伴'], [`${lg?.ko ?? 0}`, '擊倒數'], [`${lg?.out ?? 0}`, '一起出營天數'], [`${lg?.boss ?? 0}`, '參加首領夜']];
     const xpn = xpNeed(m.lv), name = m.nick ?? m.c.name;
@@ -155,11 +161,11 @@ export class BeastCard {
         <div><h3>護符 <small>護符加成以金色接在能力橫條後面</small></h3><div class="charms">${charms}</div></div>
       </section></div>
       <div class="btabs"><div class="tabbar"><button data-tab="grow" class="${this.tab === 'grow' ? 'on' : ''}">成長</button><button data-tab="log" class="${this.tab === 'log' ? 'on' : ''}">紀錄</button></div>
-        ${this.tab === 'grow' ? `<div class="evo"><div><h3>一階進化條件 <small>→ ${sp.evoName}（第 2 章開放）</small></h3><ul class="reqs">${reqs.map(([n, s, p]) => `<li class="${p >= 1 ? 'ok' : ''}"><span class="m">${p >= 1 ? '✓' : ''}</span><span>${n}</span><span class="p"><div style="width:${p * 100}%"></div></span><span class="small">${s}</span></li>`).join('')}</ul></div>
+        ${this.tab === 'grow' ? `<div class="evo"><div><h3>${sp.partner ? (pf >= 3 ? '已是最終型' : `夥伴進化 第 ${pf + 1} 段 <small>→ ${sp.partner.forms[pf + 1]}${pf >= 1 ? '（第 2 章開放）' : ''}</small>`) : `一階進化條件 <small>→ ${sp.evoName}（第 2 章開放）</small>`}</h3><ul class="reqs">${reqs.map(([n, s, p]) => `<li class="${p >= 1 ? 'ok' : ''}"><span class="m">${p >= 1 ? '✓' : ''}</span><span>${n}</span><span class="p"><div style="width:${p * 100}%"></div></span><span class="small">${s}</span></li>`).join('')}</ul></div>
           <div class="sil"><canvas width="64" height="64"></canvas><span>？？？</span></div></div>`
         : `<div class="blog">${logs.map(([v, n]) => `<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>`}</div>
       <div class="foot">${m.away ? '<button disabled>派駐中</button>' : `<button data-deploy class="${m.stay ? '' : 'on'}" title="在營地裡才能換">${m.stay ? '留守中' : '出營中'}</button>`}
-        <button data-rename>改名</button><button class="danger" data-rel>放生</button>
+        <button data-rename>改名</button>${isPartner(m) ? '<button disabled title="序章選的夥伴不能放生">夥伴</button>' : '<button class="danger" data-rel>放生</button>'}
         ${this.confirm ? `<span class="confirm">真的要放生 <b>${name}</b> 嗎？牠不會回來（留下 2 個素材）。<button class="danger" data-relok>確定放生</button><button data-cancel>算了</button></span>` : ''}
         <span class="sp"></span><button data-prev>← 上一隻</button><span class="small">${this.cur + 1} / ${this.list.length}</span><button data-next>下一隻 →</button></div>
     </article>`;

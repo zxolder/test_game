@@ -57,7 +57,17 @@ export interface Species {
   rarity?: number;
   /** Where it shows up (for the codex). */
   habitat?: string;
+  /**
+   * Partner beasts (序章三選一): never in the wild, can't be released, rarity fixed at 普通 and their stats use
+   * the form multiplier instead (FORM_MULT). forms: young + three evolutions. evo: what stage 2 and 3 need
+   * (stage 1 is the story awakening after the chapter 1 boss night).
+   */
+  partner?: { forms: [string, string, string, string]; evo: { lv: number; item: string; hearts: number }[] };
 }
+
+/** Partner beasts: stat multiplier by form (young, 1st, 2nd, final). Not combined with rarity. */
+export const FORM_MULT = [1.1, 1.2, 1.3, 1.4];
+const PARTNER_EVO = [{ lv: 14, item: 'crystal', hearts: 3 }, { lv: 24, item: 'core', hearts: 5 }];
 
 export const RARITY = [
   { name: '普通', color: '#c9c2b4', mult: 1, contract: 0, cost: 1 },
@@ -333,7 +343,71 @@ export const SPECIES: Species[] = [
       human: { skin: 0xffe2cc, armor: 0xf0b848, armorD: 0xa8681e, cloth: 0xfff6ec, hairLen: 0.26, sword: 0.32 } },
     evo: { wings: { span: 0.48, height: 0.32 }, human: { hairLen: 0.32, sword: 0.42 }, glowMarks: true },
   },
+  // ---------------------------------------------------------------- partners (序章三選一; placeholder voxel looks until the art line's sprites)
+  {
+    id: 'kilnbadger', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '爐芯獾', evoName: '爐甲獾', element: 'fire', gait: 'trot',
+    partner: { forms: ['爐芯獾', '爐甲獾', '熔爐獾', '天爐獾王'], evo: PARTNER_EVO },
+    blurb: '圓滾滾的小獾，胸口有一顆像提燈芯的火種，尾巴末端冒火星。頑固、護短，總走在隊伍最前面。越打越熱。',
+    palette: { base: 0x8a5a3a, belly: 0xf2dcb8, dark: 0x2e1e16, accent: 0xff9a3a, glow: 0xffa030, eye: 0x1a0e08, hard: 0xb0583a, soft: 0xf2dcb8 },
+    shiny: { base: 0x6a6a78, belly: 0xf0f0f6, dark: 0x22222c, accent: 0x6ab0ff, glow: 0x80c0ff, eye: 0x101020, hard: 0x5a6a9a, soft: 0xf0f0f6 },
+    form: {
+      ...QUAD,
+      body: { rx: 0.17, ry: 0.14, rz: 0.24, square: 2.8, hipY: 0.24, frontBias: 0.06 },
+      legs: { len: 0.18, thick: 0.075, splay: 0.03, front: 0.15, back: -0.15, feet: 'paw' },
+      head: { rx: 0.14, ry: 0.12, rz: 0.13, square: 2.6, neckY: 0.1, neckZ: 0.26, snout: 0.08, eye: 1 },
+      ears: { type: 'round', size: 0.08, tilt: 0 },
+      horn: { type: 'none', size: 0, glow: false },
+      tail: { type: 'bushy', len: 0.2, thick: 0.08, count: 1, flame: true },
+      back: { type: 'none', count: 0, size: 0, tree: false, flowers: 0, glow: false },
+      mane: { flame: false, fur: true },
+      pattern: 'stripes', glowMarks: false,
+    },
+    evo: { body: { rx: 0.19, ry: 0.16, rz: 0.27 }, back: { type: 'shell', size: 0.2 }, tail: { len: 0.26 }, glowMarks: true },
+  },
+  {
+    id: 'sproutwyrm', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '苗翼蜥', evoName: '藤翼蜥', element: 'plant', gait: 'trot',
+    partner: { forms: ['苗翼蜥', '藤翼蜥', '森翼龍', '浮森古龍'], evo: PARTNER_EVO },
+    blurb: '小蜥蜴，背上一對豆莢做的翅膀，頭頂冒一片嫩芽。安靜、愛曬太陽，會把種子埋在營地。用藤蔓治療隊友、綁住敵人。',
+    palette: { base: 0x6cb04a, belly: 0xe8f0b0, dark: 0x2a4a1e, accent: 0xffd0e0, glow: 0xc8ff80, eye: 0x18200e, hard: 0x4a8a2c, soft: 0x9ad86a },
+    shiny: { base: 0xd8b04a, belly: 0xfff0c8, dark: 0x5a3a12, accent: 0xff8aa0, glow: 0xffe080, eye: 0x2a1408, hard: 0xb07a2a, soft: 0xffd27a },
+    form: {
+      ...QUAD,
+      body: { rx: 0.12, ry: 0.09, rz: 0.26, square: 2.4, hipY: 0.17, frontBias: 0.04 },
+      legs: { len: 0.13, thick: 0.055, splay: 0.08, front: 0.15, back: -0.15, feet: 'paw' },
+      head: { rx: 0.11, ry: 0.09, rz: 0.13, square: 2.4, neckY: 0.08, neckZ: 0.28, snout: 0.09, eye: 1.1 },
+      ears: { type: 'none', size: 0, tilt: 0 },
+      horn: { type: 'none', size: 0, glow: false },
+      tail: { type: 'thin', len: 0.38, thick: 0.05, count: 1, flame: false },
+      back: { type: 'spikes', count: 3, size: 0.08, tree: false, flowers: 2, glow: false },
+      mane: { flame: false, fur: false },
+      pattern: 'spots', glowMarks: false,
+    },
+    evo: { body: { rz: 0.3, ry: 0.1 }, back: { count: 5, size: 0.11, flowers: 4 }, tail: { len: 0.44 }, glowMarks: true },
+  },
+  {
+    id: 'cloudram', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '雲絮羊', evoName: '雷絨羊', element: 'thunder', gait: 'hop',
+    partner: { forms: ['雲絮羊', '雷絨羊', '霆角羊', '天穹雷羊'], evo: PARTNER_EVO },
+    blurb: '小羊，身上的毛是一團雷雲，角是兩道小閃電。好動、怕寂寞，打雷時會興奮。速度快，常常打出暴擊，連鎖雷能打一群。',
+    palette: { base: 0xe6e8f2, belly: 0xfafaff, dark: 0x3a3e5a, accent: 0xffd23a, glow: 0xffe25a, eye: 0x101018, hard: 0xffd23a, soft: 0xb8bed8 },
+    shiny: { base: 0x4a4e6a, belly: 0x8a8ea8, dark: 0x16182a, accent: 0x7af0ff, glow: 0x9affff, eye: 0x0a1a20, hard: 0x7af0ff, soft: 0x30344c },
+    form: {
+      ...QUAD,
+      body: { rx: 0.16, ry: 0.15, rz: 0.21, square: 1.8, hipY: 0.28, frontBias: 0 },
+      legs: { len: 0.22, thick: 0.05, splay: 0, front: 0.13, back: -0.13, feet: 'hoof' },
+      head: { rx: 0.1, ry: 0.1, rz: 0.11, square: 2.2, neckY: 0.14, neckZ: 0.24, snout: 0.06, eye: 1.1 },
+      ears: { type: 'long', size: 0.09, tilt: 0.6 },
+      horn: { type: 'pair', size: 0.08, glow: true },
+      tail: { type: 'stub', len: 0.08, thick: 0.06, count: 1, flame: false },
+      back: { type: 'none', count: 0, size: 0, tree: false, flowers: 0, glow: false },
+      mane: { flame: false, fur: true },
+      pattern: 'bolts', glowMarks: false,
+    },
+    evo: { body: { rx: 0.19, ry: 0.18, rz: 0.24 }, horn: { size: 0.12 }, glowMarks: true },
+  },
 ];
+
+/** Species that can turn up wild, raid the camp or be rolled for anything random (no partners). */
+export const WILD_SPECIES = SPECIES.filter(s => !s.partner);
 
 export const LEVELS = [
   { lv: 1, scale: 0.78, evolved: false, aura: false },

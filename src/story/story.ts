@@ -1,3 +1,4 @@
+import { ELEMENT_INFO } from '../creatures/species';
 // Story: the dialogue box, the three chapter-1 NPCs (colour-block stand-ins until the art line's sprites land),
 // and the director that plays scenes from ch1Script.ts when their trigger holds.
 import * as THREE from 'three';
@@ -250,11 +251,11 @@ export class Story {
   private chooseStarter() {
     const party = this.battle.party.slice(0, 3);
     if (party.length < 3) return;
-    this.dialog.play([['旁白', '選一隻，和牠締結第一份契約吧。']], party.map(m => m.c.name), k => {
+    this.dialog.play([['旁白', '選一隻，和牠締結第一份契約吧。']], party.map(m => `${m.c.name}（${ELEMENT_INFO[m.c.species.element].name}）`), k => {
       const keep = party[k];
       for (const m of party) if (m !== keep) this.battle.release(m as Member);
       this.battle.save();
-      this.camp.toast(`和${keep.c.name}締結了契約！另外兩隻跑進了草叢`, '#ffe7a0');
+      this.camp.toast(`和${keep.c.name}締結了契約！另外兩隻目送你們離開，也許以後還會再見`, '#ffe7a0');
       this.effects(['goal:去找島上的人問問（往金色光柱的方向走）']);
     }, () => {});
   }

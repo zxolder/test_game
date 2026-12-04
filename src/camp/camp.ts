@@ -370,6 +370,8 @@ export class Camp {
     this.battle.save();
     this.chapterClear = true; try { localStorage.setItem('bf.ch1', '1'); } catch { /* ignore */ }
     this.banner('第 1 章 完', '森冠巨龜醒過來了，碎空之眼的光柱接上了天空。始源島恢復了平靜……（晶石 +12）', true);
+    // the island heart lights: the prologue partner awakens into its 1st form (story evolution, no items)
+    const woke = this.battle.awaken(); if (woke.length) setTimeout(() => woke.forEach((l, i) => setTimeout(() => this.toast(l, '#ffd27a'), i * 1500)), 2500);
     this.onClear?.();
   }
 

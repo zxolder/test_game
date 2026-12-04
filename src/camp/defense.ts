@@ -5,7 +5,7 @@ import type { Missile, MissileEl } from '../battle/missile';
 import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
-import { ELEMENT_INFO, SPECIES, type Element } from '../creatures/species';
+import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/species';
 import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
@@ -201,7 +201,7 @@ export class Defense {
       const a = pickDir(), b = pickDir(a), last = i === waves - 1;
       // numbers spec v2: from night 3 every wave +1, the last one +1 more (levels unchanged)
       const n = Math.max(1, 2 + Math.floor(day / 2) + (last ? 1 : 0) - (wallLv >= 2 ? 1 : 0)) + (day >= 3 ? 1 + (last ? 1 : 0) : 0) + (this.extra?.(day) ?? 0);
-      const pool = [...new Set(SPECIES.filter(s => (s.rarity ?? 0) < 2).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
+      const pool = [...new Set(WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
       this.plan.push({ dirs: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
     }
     if (bossNight) { const last = this.plan[this.plan.length - 1]; last.dirs = [0, 1, 2, 3].map(k => ({ name: COMPASS[k * 2], deg: k * 90, spread: 40 })); last.n += 2; (last as { chief?: boolean }).chief = true; }
@@ -233,7 +233,7 @@ export class Defense {
   }
 
   private spawn(dir: Dir, lv: number, boss = false, els?: Element[]) {
-    const all = SPECIES.filter(s => (s.rarity ?? 0) < 2), fit = all.filter(s => els?.includes(s.element)), pool = fit.length ? fit : all, sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
+    const all = WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2), fit = all.filter(s => els?.includes(s.element)), pool = fit.length ? fit : all, sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
     if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
     const q = at(dir.deg + (boss ? 0 : (Math.random() * 2 - 1) * dir.spread), START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
