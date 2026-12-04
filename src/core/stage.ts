@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { initSafeGfx } from './safeGfx';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -116,6 +117,7 @@ export function createStage(container: HTMLElement): Stage {
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0xbcd3e2, 0.011);
+  initSafeGfx(renderer, scene);
   const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 900);
 
   const hemi = new THREE.HemisphereLight(0xcfe2ff, 0x55683a, 1.1);

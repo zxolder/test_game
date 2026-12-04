@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { safeGfxScan } from './safeGfx';
 
 /**
  * Keeps the number of point lights the renderer sees fixed and small.
@@ -23,6 +24,7 @@ export function lightBudget(scene: THREE.Scene, focus: THREE.Vector3, dt: number
   if (scanT <= 0) {
     scanT = 0.3; all.length = 0;
     scene.traverse(o => { if ((o as THREE.PointLight).isPointLight) all.push(o as THREE.PointLight); });
+    safeGfxScan(scene);
   }
   const ranked = all.filter(l => l.parent && chainVisible(l.parent)).map(l => {
     l.getWorldPosition(wp);
