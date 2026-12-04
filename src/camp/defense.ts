@@ -33,7 +33,7 @@ const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CA
 const START_R = 40, POST_R = 12, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
 const DETECT = 11, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
-interface Slot { id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe }
+interface Slot { id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe; /** retarget timer */ rt?: number }
 interface Fence { name: string; deg: number; x: number; z: number; hp: number; g?: THREE.Group }
 interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
@@ -394,6 +394,11 @@ export class Defense {
       }
       if (s.tgt && (!s.tgt.alive || dist2(s.tgt, s.x, s.z) > CHASE)) s.tgt = undefined;
       if (!s.tgt) { let bd = 1e9; for (const f of alive) if (dist2(f, s.x, s.z) <= DETECT && fireD(f) < bd) { bd = fireD(f); s.tgt = f; } }
+      // every 0.5 s: switch to a raider in range that is 3 m+ closer to the fire (a thief being chased is kept)
+      else if ((s.rt = (s.rt ?? 0) - dt) <= 0) {
+        s.rt = 0.5;
+        if (!this.thieves.some(o => o.f === s.tgt)) { let bd = fireD(s.tgt) - 3; for (const f of alive) if (dist2(f, s.x, s.z) <= DETECT && fireD(f) < bd) { bd = fireD(f); s.tgt = f; } }
+      }
       if (s.tgt) {
         const reach = this.reachOf(m, false); m.roam = true;
         this.walk(m, s.tgt.c.root.position.x, s.tgt.c.root.position.z, dt, reach - 0.2);
