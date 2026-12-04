@@ -335,13 +335,13 @@ const SPECS={
     nose(P){return null}},
 
   cloudlamb:{zs:1.6,keys:['base','belly','dark','hard'],
-    pose(f){const T=trot(f,1.8,1.5),hy=13.4+T.br*.3;
-      return {...T,hy,legs:[[4,2.6,1.15,1],[-4,2.6,1.15,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,8,s*z],[fx,fy-.5,s*z],r+.1,r]}))}},
+    pose(f){const T=trot(f,1.6,1.3),hy=11+T.br*.3;
+      return {...T,hy,legs:[[3.6,3.4,1.25,1],[-3.6,3.4,1.25,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,5.6,s*z],[fx,fy-.5,s*z],r+.1,r]}))}},
     map(x,y,z,P){
       let best=1e9,m=1,d=1e9; const b=P.br*.25;
       // the fleece is a thunder cloud: lumpy balls blended together, darker on the underside
-      for(const [cx,cy,cz,r] of CLOUD){const v=noiseBump(sdEll(x-cx,y-cy-b,z-cz,r,r*.92,r),x,y,z,.55,1.3,4);d=d<1e8?smin(d,v,1.6):v}
-      best=d; m=y<9.6+b+(vnoise(x*.5,z*.5,3)-.5)*1.6?3:1;
+      for(const [cx,cy,cz,r] of CLOUD){const v=noiseBump(sdEll(x-cx,y-cy-b,z-cz,r,r*.9,r*1.12),x,y,z,.55,1.3,4);d=d<1e8?smin(d,v,1.6):v}
+      best=d; m=y<7.4+b+(vnoise(x*.5,z*.5,3)-.5)*1.6?3:1;
       const hy=P.hy, h=sdEll(x-8.2,y-hy,z,3.7,3.4,3.2); if(h<best){best=h;m=0} d=smin(d,h,1.2);
       const sn=sdEll(x-10.6,y-(hy-1.3),z,1.9,1.6,2.1); if(sn<best){best=sn;m=0} d=smin(d,sn,1);
       const tf=noiseBump(sdEll(x-7.2,y-(hy+3),z,2.7,1.8,2.7),x,y,z,.7,1,2); if(tf<best){best=tf;m=1} d=smin(d,tf,.8);
@@ -350,13 +350,13 @@ const SPECS={
         const H=[[7.6,hy+2.4,s*2],[8.8,hy+4.8,s*3],[7.4,hy+6,s*3.5],[9,hy+9,s*4.3]];
         for(let i=0;i<3;i++){const v=sdRC(x,y,z,H[i],H[i+1],1-i*.15,.8-i*.15);if(v<best){best=v;m=4}d=Math.min(d,v)}}
       for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=2}d=smin(d,v,.8)}
-      const tl=noiseBump(sdEll(x+8.6,y-12.5,z,2.2,2,2.2),x,y,z,.7,1,6); if(tl<best){best=tl;m=1} d=smin(d,tl,1);
+      const tl=noiseBump(sdEll(x+8,y-10,z,2.2,2,2.2),x,y,z,.7,1,6); if(tl<best){best=tl;m=1} d=smin(d,tl,1);
       MAT=m; return d;},
     eyes(P){return [-1,1].map(s=>{const n=[.7,.22,s*.68];return {p:[8.2+3.7*n[0],P.hy+3.4*n[1],3.2*n[2]],n,w:2,blush:true}})},
     nose(P){return [11.8,P.hy-1.4,0]},
-    fx(P){return [{p:[-2,18+P.br*.25,3],kind:'zap'},{p:[3,17,-4],kind:'zap'}]}},
+    fx(P){return [{p:[-2,16+P.br*.25,4],kind:'zap'},{p:[3,15,-5],kind:'zap'}]}},
 };
-const CLOUD=[[0,11,0,6],[4,12,0,4.6],[-4,12,0,5],[0,14.6,0,4.6],[2,11,3.6,4],[2,11,-3.6,4],[-3,10.6,3.6,4],[-3,10.6,-3.6,4],[-6.6,12.6,0,3.2]];
+const CLOUD=[[0,8.8,0,6.8],[3.4,9.6,0,5],[-3.4,9.6,0,5.4],[0,12.4,0,5.2],[1.6,8.8,4.8,4.6],[1.6,8.8,-4.8,4.6],[-2.6,8.4,4.8,4.6],[-2.6,8.4,-4.8,4.6],[-5.6,10,0,3.4]];
 function fly(f){const walk=f>=4,i=f%4;return {walk,flap:[1,.25,-.7,.25][i],b:(walk?[0,.6,1,.6]:[0,.4,.8,.4])[i]}}
 function sdRB(px,py,pz,bx,by,bz,r){const qx=Math.abs(px)-bx+r,qy=Math.abs(py)-by+r,qz=Math.abs(pz)-bz+r;return Math.hypot(Math.max(qx,0),Math.max(qy,0),Math.max(qz,0))+Math.min(Math.max(qx,qy,qz),0)-r}
 const SPOTS=[];{for(let i=0;i<9;i++){const a=i*2.39996,r=Math.sqrt((i+.5)/9)*.92;const dx=Math.cos(a)*r,dz=Math.sin(a)*r;const dy=Math.sqrt(Math.max(0,1-dx*dx-dz*dz));SPOTS.push([dx*10.5,18.5+dy*6.6,dz*10.5])}}
@@ -564,18 +564,18 @@ const EVO: Record<string, { keepEyes?: boolean; add?: (x: number, y: number, z: 
       return o; } },
   cloudlamb: { keepEyes: true, // 雷絨羊: a towering storm cloud on the back, curled lightning ram horns, a cloud collar, a bolt for a tail, glowing hooves
     add(x, y, z, P) { const b = P.br * .25, hy = P.hy, o: EvoShape[] = [];
-      const storm = (v: number) => y < 13.5 + (vnoise(x * .5, z * .5, 5) - .5) * 2 ? 3 : 1;
-      o.push([noiseBump(sdEll(x + 1.4, y - 12.4 - b, z, 8.4, 7, 8), x, y, z, .5, 1.6, 8), storm(0), 1.4]);
-      o.push([noiseBump(sdEll(x + 1.5, y - 19 - b, z, 7.4, 5, 6.4), x, y, z, .45, 1.8, 11), y < 17.5 + (vnoise(x * .6, z * .6, 7) - .5) * 2.4 ? 3 : 1, 2]);
-      o.push([noiseBump(sdEll(x + 2.5, y - 24 - b, z - 1, 4.4, 3.4, 4), x, y, z, .6, 1.4, 13), 1, 1.6]);
-      o.push([noiseBump(sdEll(x - 4.4, y - 12.4, z, 2.6, 3.6, 4.8), x, y, z, .7, 1, 15), 1, 1]);
+      const storm = (v: number) => y < 10.8 + (vnoise(x * .5, z * .5, 5) - .5) * 2 ? 3 : 1;
+      o.push([noiseBump(sdEll(x + 1, y - 10.2 - b, z, 7.6, 7.2, 9.8), x, y, z, .5, 1.6, 8), storm(0), 1.4]);
+      o.push([noiseBump(sdEll(x + 1.2, y - 15.6 - b, z, 6.4, 4.4, 7.6), x, y, z, .45, 1.8, 11), y < 14.4 + (vnoise(x * .6, z * .6, 7) - .5) * 2.4 ? 3 : 1, 2]);
+      o.push([noiseBump(sdEll(x + 1.8, y - 19.4 - b, z - 1, 4.2, 3, 4.8), x, y, z, .6, 1.4, 13), 1, 1.6]);
+      o.push([noiseBump(sdEll(x - 4.2, y - 10, z, 2.6, 3.6, 5.4), x, y, z, .7, 1, 15), 1, 1]);
       for (const s of [-1, 1]) { const H = [[7.2, hy + 2.6, s * 2.6], [6, hy + 5.6, s * 4.4], [3.4, hy + 4.8, s * 5.6], [2.8, hy + 1.6, s * 5.6], [4.6, hy - .6, s * 5.2]];
         for (let i = 0; i < 4; i++) o.push([sdRC(x, y, z, H[i], H[i + 1], 1.5 - i * .25, 1.25 - i * .25), 4, .3]); }
-      const T = [[-8, 12, 0], [-11, 14.5, 1.2], [-9.6, 16.4, 0], [-13.4, 20.4, -1]];
+      const T = [[-7.4, 9.6, 0], [-10.4, 12, 1.2], [-9, 13.8, 0], [-12.6, 17.4, -1]];
       for (let i = 0; i < 3; i++) o.push([sdRC(x, y, z, T[i], T[i + 1], 1 - i * .2, .8 - i * .2), 4, .2]);
       for (const l of P.legs) o.push([sdEll(x - l[1][0], y - 2.4, z - l[1][2], 1.6, .55, 1.6), 4, 0]);
       return o; },
-    fx(P) { return [{ p: [0, 28, 0], kind: 'zap', big: true }, { p: [-6, 22, 5], kind: 'zap', big: true }, { p: [5, 14, 7], kind: 'zap' }, { p: [-8, 10, -7], kind: 'zap' }]; } },
+    fx(P) { return [{ p: [0, 23.5, 0], kind: 'zap', big: true }, { p: [-6, 18, 6], kind: 'zap', big: true }, { p: [5, 12, 8], kind: 'zap' }, { p: [-8, 8, -8], kind: 'zap' }]; } },
 };
 /* adult proportions: [stretch x (length), y (height), z (width)] and the height above which accent markings run along the back */
 const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
@@ -583,7 +583,7 @@ const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
   voltrhino: { w: [1.12, 1.06, 1.05], mark: 13.5 }, stonehound: { w: [1.1, 1.1, 1], mark: 13 }, mossdeer: { w: [1.08, 1.12, .95], mark: 16 },
   mossshell: { w: [1.06, 1.12, 1.06] }, bubblefrog: { w: [1.08, 1.14, 1.04], mark: 8 }, mushkin: { w: [1.06, 1.04, 1.06] },
   dawnwing: { w: [1, 1.1, 1.05] }, glowmoth: { w: [1, 1.06, 1.08] }, shardcrab: { w: [1.06, 1.1, 1.04], mark: 8 },
-  hearthbadger: { w: [1.08, 1.1, 1.06] }, sproutwing: { w: [1.08, 1.08, 1.02] }, cloudlamb: { w: [1.1, 1.14, 1.1] },
+  hearthbadger: { w: [1.08, 1.1, 1.06] }, sproutwing: { w: [1.08, 1.08, 1.02] }, cloudlamb: { w: [1, 1.02, 1.2] },
 };
 /* evolved face: a glowing crest on the forehead [x, y(+P.hy if rel), z offset from the head], and longer pointed ears */
 const CREST: Record<string, (P: any) => number[]> = {
