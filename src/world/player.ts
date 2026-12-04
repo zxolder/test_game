@@ -105,6 +105,11 @@ export class Player {
   private shadow: THREE.Mesh;
   readonly swordLight = new THREE.PointLight(0xff6a2a, 2.5, 4, 1.5);
   readonly tip = new THREE.Vector3();
+  /** dodge roll (Q, emblem.ts): seconds left, its length, and the sprite's spin for worldView */
+  rollT = 0; private rollLen = 0.4; spin = 0;
+
+  /** Roll 3 m along the way you are heading. */
+  roll(len = 0.4) { if (this.rollT > 0) return false; this.rollT = this.rollLen = len; return true; }
 
   constructor(scene: THREE.Scene) {
     const mat = new THREE.MeshLambertMaterial({ map: this.sheet.map, emissiveMap: this.sheet.emi, emissive: 0xffffff, emissiveIntensity: 1.7, alphaTest: .5, side: THREE.DoubleSide });
@@ -134,7 +139,13 @@ export class Player {
     this.running = wantRun && !this.winded;
     this.stamina = Math.max(0, Math.min(1, this.stamina + (this.running ? -dt / 8 : dt / 5)));
     const p = this.p;
-    if (len) {
+    if (this.rollT > 0) {
+      // rolling: 3 m in a straight line, no steering (placeholder motion until the art line's roll frames)
+      const v = (3 / this.rollLen) * Math.min(dt, this.rollT); this.rollT -= dt;
+      const can = (x: number, z: number) => !blocked(x, z, p.y) && heightAt(x, z) <= p.y + 0.6;
+      if (can(p.x + this.hx * v, p.z)) p.x += this.hx * v;
+      if (can(p.x, p.z + this.hz * v)) p.z += this.hz * v;
+    } else if (len) {
       ix /= len; iz /= len;
       const sp = (this.running ? 5.6 : 3.2) * dt;
       const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
@@ -163,7 +174,15 @@ export class Player {
     const cx = Math.sin(camYaw), cz = Math.cos(camYaw);
     const a = Math.atan2(cx * this.hx + cz * this.hz, cx * -this.hz + cz * this.hx), dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
     for (const t of [this.sheet.map, this.sheet.emi]) t.offset.set(fr / HFR, 1 - (dir + 1) / HDIRS);
-    this.sprite.position.copy(p); this.sprite.rotation.y = camYaw; this.sprite.scale.x = 1;
+    this.sprite.position.copy(p); this.sprite.rotation.y = camYaw; this.sprite.scale.set(1, 1, 1); this.spin = 0;
+    if (this.rollT > 0) {
+      // crouch → tuck and turn 120°/240° → land crouched
+      const k = 1 - this.rollT / this.rollLen, f = Math.min(3, Math.floor(k * 4));
+      const s = [[1.08, 0.8], [0.8, 0.8], [0.8, 0.8], [1.08, 0.8]][f];
+      this.sprite.scale.set(s[0], s[1], 1);
+      this.spin = [0, 2.09, 4.19, 0][f] * (this.face >= 0 ? -1 : 1);
+      if (f === 1 || f === 2) this.sprite.position.y += HH * HPX * 0.3;
+    }
     this.shadow.position.set(p.x, p.y + .03, p.z);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
     const tp = this.sheet.tips[dir][fr], tx = (tp[0] - HOX) * HPX, ty = (HOY - tp[1]) * HPX;

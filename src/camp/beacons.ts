@@ -6,6 +6,7 @@ import { RES_INFO, type Explore, type Res } from '../world/explore';
 import { heightAt } from '../world/height';
 import type { Element } from '../creatures/species';
 import { itemDef } from '../items';
+import { perk } from '../world/heroPerks';
 
 // 派駐信標 (v2): at a rich spot press V and pick a beast that is staying at camp. It walks out from the camp
 // (20–40 s), plants a beacon and gathers one share every 45 s, holding up to 6. Every 3 shares it also turns
@@ -110,7 +111,7 @@ export class Beacons {
 
   /** Hand over what the beacon holds right now. */
   private haul(b: Beacon) {
-    const n = Math.round(b.stock * b.amount * this.bonus(b)), r = b.rich;
+    const n = Math.round(b.stock * b.amount * this.bonus(b) * (perk('home') ? 1.2 : 1)), r = b.rich; // 興家 +20%
     if (n) this.explore.give(b.type, n);
     const kept = r ? this.ui.addLoot(RICH_ITEM[b.type], r) : 0;
     b.stock = 0; b.rich = 0;

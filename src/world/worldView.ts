@@ -16,6 +16,7 @@ import { Terrain } from './terrain';
 import { Wildlife } from './wildlife';
 import { Chapter } from '../story/chapter';
 import { Story } from '../story/story';
+import { Emblem } from './emblem';
 
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
@@ -27,7 +28,7 @@ const dotTex = (() => {
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
   // only the keys you always need; everything else shows up as a prompt where it applies
-  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · 拖曳滑鼠轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · K 紋章盤 · Q 翻滾 · 拖曳滑鼠轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
 
   const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
@@ -49,6 +50,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   camp.defense.bossMul = () => 1 + (camp.day >= 8 ? 0.15 * (ruins.sites.length - ruins.count) : 0);
   const story = new Story(scene, terrain, battle, camp, explore, ruins, player, fresh);
   const chapter = new Chapter(scene, battle, camp, explore, ruins, player, story.host()); story.chapter = chapter;
+  const emblem = new Emblem(battle, wild, player, () => story.dialog.open);
   explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
   camp.defense.onChief = () => story.fire('chief'); camp.onClear = () => story.fire('boss_down');
@@ -93,7 +95,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   let time = 0, chunkT = 0;
   function frame() {
     const rdt = Math.min(0.05, clock.getDelta()), dt = story.dialog.open ? 0 : rdt; time += dt; U.uTime.value = time;
-    if (keys.KeyQ) cam.yawT += dt * 1.6; if (keys.KeyE) cam.yawT -= dt * 1.6;
     player.update(dt, time, keys, cam.yaw);
     const p = player.p;
     U.uPlayer.value.copy(p);
@@ -101,12 +102,12 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     wild.update(dt, time, p);
     house.update(dt, p);
     // knocked out at night: lie on the ground by the fire until the countdown ends
-    player.sprite.rotation.z = battle.hero.down > 0 ? Math.PI / 2 : 0; if (battle.hero.down > 0) player.sprite.position.y += 0.12;
+    player.sprite.rotation.z = battle.hero.down > 0 ? Math.PI / 2 : player.spin; if (battle.hero.down > 0) player.sprite.position.y += 0.12;
     explore.update(dt, time, p, cam.yaw, camera);
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);
     ruins.update(p, camera, time);
-    story.update(rdt, camera); chapter.update(rdt, camera);
+    story.update(rdt, camera); chapter.update(rdt, camera); emblem.update(dt, camera);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);
@@ -144,6 +145,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
+  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter, emblem }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
   frame();
 }

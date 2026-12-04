@@ -6,6 +6,7 @@ import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/species';
+import { HERO, perk } from '../world/heroPerks';
 import { BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
@@ -290,7 +291,7 @@ export class Defense {
     for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
     if (!best) return this.ui.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
     this.sling = 1.2; const t = best; sfx('throw');
-    this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); });
+    this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); });
   }
 
   update(dt: number, time: number, cam: THREE.Camera, prep: boolean) {
@@ -395,7 +396,7 @@ export class Defense {
         this.waveT = 10;
       }
     }
-    const eff = this.playerHome && this.battle.hero.down <= 0 ? 1 : 0.7; // nobody giving orders (away, or knocked down: the fire burns low)
+    const eff = (this.playerHome && this.battle.hero.down <= 0) || perk('command') ? 1 : 0.7; // 統御: full strength anyway // nobody giving orders (away, or knocked down: the fire burns low)
     const alive = this.foes.filter(f => f.alive), fireD = (f: Foe) => Math.hypot(f.c.root.position.x - CAMP.x, f.c.root.position.z - CAMP.z);
     const dist2 = (f: Foe, x: number, z: number) => Math.hypot(f.c.root.position.x - x, f.c.root.position.z - z);
     const defs = this.defenders();
@@ -456,8 +457,10 @@ export class Defense {
       }
       // you get hit when you come within 2 m of a raider
       const hero = this.battle.hero;
-      if (hero.hp > 0 && hero.down <= 0 && !this.battle.active && Math.hypot(pos.x - pp.x, pos.z - pp.z) < 2) {
-        if (f.cd <= 0) { f.cd = 1 / f.rate; this.battle.hurtHero(f.atk * (0.9 + Math.random() * 0.2), pos); }
+      // only when nothing of yours is closer to it
+      const hd = Math.hypot(pos.x - pp.x, pos.z - pp.z);
+      if (hero.hp > 0 && hero.down <= 0 && !this.battle.active && hd < 2 && !allies.some(a => (!a.m || a.m.hp > 0) && Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z) < hd)) {
+        if (f.cd <= 0) { f.cd = 1 / f.rate; this.battle.hurtHero(f.atk * (0.9 + Math.random() * 0.2), pos, () => this.hurtFoe(f, stoneAtk(f.c.level) * 3 * HERO.atk, 'none', '主角', undefined, true)); }
         f.c.root.rotation.y = Math.atan2(pp.x - pos.x, pp.z - pos.z);
         continue;
       }

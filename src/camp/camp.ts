@@ -26,6 +26,7 @@ import { JOBS } from './jobs';
 import { addBond, spById } from '../battle/battle';
 import { Defense } from './defense';
 import { lordTitle } from '../world/lordTitle';
+import { perk } from '../world/heroPerks';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
 // fixed plots around the campfire, and every night wild creatures raid the camp. After night five the
@@ -407,8 +408,9 @@ export class Camp {
     if (berries) this.explore.give('berry', berries);
     // what the beasts at home did overnight
     const made: string[] = [], wk = (id: string) => { const w = this.worker(id); return w && messy && Math.random() < 0.5 ? undefined : w; };
-    if (wk('farm')) { this.explore.give('berry', 1); made.push(`${wk('farm')!.c.name} 漿果 +1`); }
-    if (wk('storage')) { this.explore.give('stone', 1); made.push(`${wk('storage')!.c.name} 石材 +1`); }
+    const more = () => perk('home') && Math.random() < 0.2 ? 1 : 0; // 興家: +20% on average
+    if (wk('farm')) { const n = 1 + more(); this.explore.give('berry', n); made.push(`${wk('farm')!.c.name} 漿果 +${n}`); }
+    if (wk('storage')) { const n = 1 + more(); this.explore.give('stone', n); made.push(`${wk('storage')!.c.name} 石材 +${n}`); }
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
     const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0)) - (messy ? 0.25 : 0));
