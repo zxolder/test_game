@@ -290,7 +290,73 @@ const SPECS={
       MAT=m; return d;},
     eyes(P){return [-1,1].map(s=>({p:[14.4,P.hy+.8,s*2],n:[.86,.1,s*.5],w:2}))},
     nose(P){return [16.4,P.hy-1,0]}},
+  /* ===== starters (chapter 1): 爐芯獾 fire, 苗翼蜥 plant, 雲絮羊 thunder ===== */
+  hearthbadger:{zs:1.8,keys:['base','belly','dark','hard'],
+    pose(f){const T=trot(f,1.8,1.1),hy=9.6+T.br*.3;
+      return {...T,hy,legs:[[5,3.8,2.2,1],[-5,4,2.4,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,5,s*z],[fx,fy,s*z],r+.2,r]})),
+        tail:[[-8,8.5,0],[-11,10.5,T.sw*.3]]}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdEll(x,y-(8.4+P.br*.2),z,8.6,6.8,7.4); best=d; m=0;
+      const hy=P.hy, h=sdEll(x-9,y-hy,z,5.4,4.6,5.6); if(h<best){best=h;m=0} d=smin(d,h,2.5);
+      const sn=sdEll(x-13.4,y-(hy-1.4),z,2.8,2.1,2.6); if(sn<best){best=sn;m=1} d=smin(d,sn,1.5);
+      for(const s of [-1,1]){const e=sdEll(x-7.6,y-(hy+4),z-s*4,1.7,1.7,1.1);if(e<best){best=e;m=2}d=smin(d,e,.6)}
+      if(m===0&&x>5){const az=Math.abs(z);if(az<1.3&&y>hy-1.5)m=1;else if(az>2&&az<3.7&&y>hy-1.2&&x>8)m=2}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=2}d=smin(d,v,1.4)}
+      const tp=P.tail,tl=sdRC(x,y,z,tp[0],tp[1],2.1,1.4); if(tl<best){best=tl;m=0} d=smin(d,tl,1.2);
+      // the lantern-wick ember on the chest, held in a little brass ring
+      const ring=sdEll(x-9.6,y-4.6,z,.9,2.6,2.6); if(ring<best){best=ring;m=10} d=smin(d,ring,.4);
+      const core=sdEll(x-10.6,y-4.6,z,1.7,1.9,1.7); if(core<best){best=core;m=4} d=Math.min(d,core);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.62,.22,s*.74];return {p:[9+5.4*n[0],P.hy+4.6*n[1],5.6*n[2]],n,w:2,blush:true}})},
+    nose(P){return [16.2,P.hy-1,0]},
+    fx(P){const t=P.tail[1];return [{p:[t[0]-1,t[1]+2,t[2]],kind:'ember'}]}},
+
+  sproutwing:{zs:1.8,keys:['base','belly','soft','hard'],
+    pose(f){const T=trot(f,2,1),hy=8.6+T.br*.3,w=T.walk?Math.sin(T.ph)*.8:0;
+      return {...T,hy,w,legs:[[4,4,1.4,1],[-3.5,4,1.5,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,4.4,s*z],[fx,fy-.4,s*(z+1.6)],r+.2,r]})),
+        tail:[[-6,5,0],[-10,4.2,T.sw*.6+w],[-14,3.6,T.sw*1.2+w*2],[-17,5.2,T.sw*1.6+w*2.5]],flap:T.walk?Math.sin(T.ph*2)*.8:T.br*.3}},
+    map(x,y,z,P){
+      let best,m;
+      let d=sdEll(x,y-(6+P.br*.2),z-P.w*.3,7,4,4.4); best=d; m=y<4.6?1:0;
+      const hy=P.hy, h=sdEll(x-8.5,y-hy,z,4.8,4.2,4.6); if(h<best){best=h;m=y<hy-1.6&&x>9?1:0} d=smin(d,h,2);
+      const sn=sdEll(x-12,y-(hy-1),z,2.6,2,3); if(sn<best){best=sn;m=0} d=smin(d,sn,1.4);
+      const tp=P.tail,tr=[2.4,1.8,1.2,.6]; for(let i=0;i<3;i++){const v=sdRC(x,y,z,tp[i],tp[i+1],tr[i],tr[i+1]);if(v<best){best=v;m=0}d=smin(d,v,1.5)}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=0}d=smin(d,v,1)}
+      // sprout on the head: a stem and two leaves
+      const st=sdRC(x,y,z,[8,hy+3.6,0],[7.6,hy+6.4,0],.55,.4); if(st<best){best=st;m=2} d=smin(d,st,.4);
+      for(const s of [-1,1]){const v=sdEll(x-7.6+s*.4,y-(hy+6.8+(s>0?.4:0)),z-s*1.9,1.3,.55,2.1);if(v<best){best=v;m=2}d=Math.min(d,v)}
+      // pea-pod wings on the back, with the peas showing as bumps
+      for(const s of [-1,1]){const a=[1,9.2+P.flap*.3,s*2.4],b=[-5,13.4+P.flap,s*5.2];
+        const v=sdRC(x,y,z,a,b,1.9,1.1); if(v<best){best=v;m=3} d=smin(d,v,.8);
+        for(const t of [.25,.5,.75]){const c=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t+.6,a[2]+(b[2]-a[2])*t+s*.5];const p=sdEll(x-c[0],y-c[1],z-c[2],1.2,1.1,1.2);if(p<best){best=p;m=10}d=Math.min(d,p)}}
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.55,.32,s*.78];return {p:[8.5+4.8*n[0],P.hy+4.2*n[1],4.6*n[2]],n,w:3,blush:true}})},
+    nose(P){return null}},
+
+  cloudlamb:{zs:1.6,keys:['base','belly','dark','hard'],
+    pose(f){const T=trot(f,1.8,1.5),hy=13.4+T.br*.3;
+      return {...T,hy,legs:[[4,2.6,1.15,1],[-4,2.6,1.15,0]].flatMap(([x,z,r,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,8,s*z],[fx,fy-.5,s*z],r+.1,r]}))}},
+    map(x,y,z,P){
+      let best=1e9,m=1,d=1e9; const b=P.br*.25;
+      // the fleece is a thunder cloud: lumpy balls blended together, darker on the underside
+      for(const [cx,cy,cz,r] of CLOUD){const v=noiseBump(sdEll(x-cx,y-cy-b,z-cz,r,r*.92,r),x,y,z,.55,1.3,4);d=d<1e8?smin(d,v,1.6):v}
+      best=d; m=y<9.6+b+(vnoise(x*.5,z*.5,3)-.5)*1.6?3:1;
+      const hy=P.hy, h=sdEll(x-8.2,y-hy,z,3.7,3.4,3.2); if(h<best){best=h;m=0} d=smin(d,h,1.2);
+      const sn=sdEll(x-10.6,y-(hy-1.3),z,1.9,1.6,2.1); if(sn<best){best=sn;m=0} d=smin(d,sn,1);
+      const tf=noiseBump(sdEll(x-7.2,y-(hy+3),z,2.7,1.8,2.7),x,y,z,.7,1,2); if(tf<best){best=tf;m=1} d=smin(d,tf,.8);
+      for(const s of [-1,1]){const e=sdRC(x,y,z,[7,hy+1,s*2.6],[6.4,hy-.6,s*5],1,.5);if(e<best){best=e;m=0}d=smin(d,e,.5);
+        // lightning-bolt horns
+        const H=[[7.6,hy+2.4,s*2],[8.8,hy+4.8,s*3],[7.4,hy+6,s*3.5],[9,hy+9,s*4.3]];
+        for(let i=0;i<3;i++){const v=sdRC(x,y,z,H[i],H[i+1],1-i*.15,.8-i*.15);if(v<best){best=v;m=4}d=Math.min(d,v)}}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],l[2],l[3]);if(v<best){best=v;m=2}d=smin(d,v,.8)}
+      const tl=noiseBump(sdEll(x+8.6,y-12.5,z,2.2,2,2.2),x,y,z,.7,1,6); if(tl<best){best=tl;m=1} d=smin(d,tl,1);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.7,.22,s*.68];return {p:[8.2+3.7*n[0],P.hy+3.4*n[1],3.2*n[2]],n,w:2,blush:true}})},
+    nose(P){return [11.8,P.hy-1.4,0]},
+    fx(P){return [{p:[-2,18+P.br*.25,3],kind:'zap'},{p:[3,17,-4],kind:'zap'}]}},
 };
+const CLOUD=[[0,11,0,6],[4,12,0,4.6],[-4,12,0,5],[0,14.6,0,4.6],[2,11,3.6,4],[2,11,-3.6,4],[-3,10.6,3.6,4],[-3,10.6,-3.6,4],[-6.6,12.6,0,3.2]];
 function fly(f){const walk=f>=4,i=f%4;return {walk,flap:[1,.25,-.7,.25][i],b:(walk?[0,.6,1,.6]:[0,.4,.8,.4])[i]}}
 function sdRB(px,py,pz,bx,by,bz,r){const qx=Math.abs(px)-bx+r,qy=Math.abs(py)-by+r,qz=Math.abs(pz)-bz+r;return Math.hypot(Math.max(qx,0),Math.max(qy,0),Math.max(qz,0))+Math.min(Math.max(qx,qy,qz),0)-r}
 const SPOTS=[];{for(let i=0;i<9;i++){const a=i*2.39996,r=Math.sqrt((i+.5)/9)*.92;const dx=Math.cos(a)*r,dz=Math.sin(a)*r;const dy=Math.sqrt(Math.max(0,1-dx*dx-dz*dz));SPOTS.push([dx*10.5,18.5+dy*6.6,dz*10.5])}}
@@ -391,6 +457,10 @@ function sparkle(ctx,gctx,x,y,t,n,h,w,cols,seed){
 function bubble(ctx,gctx,x,y,t,seed,cols){const r=2+((seed+Math.floor(t*4))%2),yy=Math.round(y-(t%1)*3);
   for(let a=0;a<12;a++){const px=Math.round(x+Math.cos(a/12*6.283)*r),py=Math.round(yy+Math.sin(a/12*6.283)*r);ctx.fillStyle=a===8?cols[0]:cols[2];ctx.fillRect(px,py,1,1)}
   ctx.fillStyle=cols[0];ctx.fillRect(Math.round(x)-1,yy-1,1,1);gctx.fillStyle=cols[3];gctx.fillRect(Math.round(x)-1,yy-1,1,1);}
+/* a small lightning crackle that flickers on and off between frames */
+function zap(ctx,gctx,x,y,t,seed,big){const k=Math.floor(t*4+.01);if(h3(k,seed,4)<.3)return;
+  let px=Math.round(x+(h3(seed,k,1)-.5)*(big?16:10)),py=Math.round(y-2);const n=big?7:5;
+  for(let i=0;i<n;i++){ctx.fillStyle=i%2?'#fff6c8':'#ffe25a';ctx.fillRect(px,py,1,2);gctx.fillStyle='#ffd23a';gctx.fillRect(px-1,py,3,2);px+=(i+k)%2?1:-1;py+=2}}
 function drawFx(ctx,gctx,F,t,seed){
   if(F.kind==='fire')flame(ctx,gctx,F.x,F.y,t,16,9,5,FIRE,seed);
   else if(F.kind==='ember')flame(ctx,gctx,F.x,F.y,t,8,5,3,FIRE,seed);
@@ -398,6 +468,7 @@ function drawFx(ctx,gctx,F,t,seed){
   else if(F.kind==='spore')sparkle(ctx,gctx,F.x,F.y,t,7,12,16,SPORE,seed);
   else if(F.kind==='dust')sparkle(ctx,gctx,F.x,F.y+8,t,8,-10,14,DUST,seed);
   else if(F.kind==='bubble')bubble(ctx,gctx,F.x,F.y,t,seed,BLUE);
+  else if(F.kind==='zap')zap(ctx,gctx,F.x,F.y,t,seed,F.big);
 }
 
 const DIRS = 8, FR = 8;
@@ -442,7 +513,7 @@ function touch(a: Atlas) { a.map.needsUpdate = a.emi.needsUpdate = true; for (co
 /* ===== evolved forms: each species keeps its body and gains the features its codex blurb promises.
    add(): extra shapes [d, material, blend]; glow: a material that turns into glowing material 4; zs grows 15%. ===== */
 type EvoShape = [number, number, number];
-const EVO: Record<string, { add?: (x: number, y: number, z: number, P: any) => EvoShape[]; glow?: number; fx?: (P: any) => any[] }> = {
+const EVO: Record<string, { keepEyes?: boolean; add?: (x: number, y: number, z: number, P: any) => EvoShape[]; glow?: number; fx?: (P: any) => any[] }> = {
   emberfox: { // three tails and a flame mane
     add(x, y, z, P) { const o: EvoShape[] = [], tp = P.tail;
       for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const a = tp[i], b = tp[i + 1], ka = i * 2.6, kb = (i + 1) * 2.6;
@@ -476,6 +547,25 @@ const EVO: Record<string, { add?: (x: number, y: number, z: number, P: any) => E
     add(x, y, z, P) { const hy = P.hy, o: EvoShape[] = []; for (const s of [-1, 1]) o.push([sdRC(x, y, z, [8.2, hy + 9, s * 3.8], [10, hy + 13.5, s * 6.5], .6, .4), 2, .3], [sdRC(x, y, z, [9.6, hy + 11.5, s * 5.4], [12.5, hy + 12.5, s * 5.6], .5, .35), 2, .3]); return o; } },
   stonehound: { // a crystal ridge down the spine
     add(x, y, z) { return ([5, 1.5, -2, -5.5] as number[]).map((cx, i) => [sdRC(x, y, z, [cx, 14, 0], [cx - 1.2, 18.5 - i * .6, 0], 1.4, .2), 4, .2] as EvoShape); } },
+  /* starters, stage 1 (story awakening after the chapter 1 boss) */
+  hearthbadger: { // 爐甲獾: brick armour on the back with fire glowing in the seams, a bigger chest flame
+    add(x, y, z, P) { const o: EvoShape[] = [[Math.max(sdEll(x, y - 8.6, z, 8.9, 7.1, 7.6), 11.2 - y), 4, 0]];
+      for (const cx of [-4.6, -1.4, 1.8, 4.8]) for (const cz of [-3.3, 0, 3.3]) { const q = 1 - (cx / 9.2) ** 2 - (cz / 7.4) ** 2; if (q <= .15) continue;
+        const cy = 8.6 + 7.2 * Math.sqrt(q); o.push([sdRB(x - cx, y - cy, z - cz, 1.45, .9, 1.45, .35), 3, 0]); }
+      return o; },
+    fx() { return [{ p: [9.4, 7.6, 0], kind: 'ember' }]; } },
+  sproutwing: { keepEyes: true, // 藤翼蜥: the pods open into big vine leaves; a vine wraps the tail; a bud on the sprout
+    add(x, y, z, P) { const o: EvoShape[] = [];
+      for (const s of [-1, 1]) { const lx = x + 2.5, ly = y - (13.6 + P.flap), lz = z - s * 5, c = Math.cos(1.15), sn = Math.sin(1.15) * s;
+        const ry = ly * c + lz * sn, rz = -ly * sn + lz * c, v = sdEll(lx, ry, rz, 5.6, .7, 3.6); o.push([v, Math.abs(rz) < .45 && lx > -4.5 ? 3 : 2, .3]); }
+      const tp = P.tail; for (let i = 0; i < 3; i++) { const a = tp[i], b = tp[i + 1], r = [2.4, 1.8, 1.2][i];
+        o.push([sdRC(x, y, z, [a[0], a[1] + r * .9, a[2] + r * .5], [b[0], b[1] + r * .6, b[2] - r * .6], .5, .45), 2, .2]); }
+      o.push([sdEll(x - 7.4, y - (P.hy + 8.2), z, 1, 1, 1), 4, 0]);
+      return o; } },
+  cloudlamb: { keepEyes: true, // 雷絨羊: a thicker storm fleece that crackles
+    add(x, y, z, P) { const b = P.br * .25; return [[noiseBump(sdEll(x + .5, y - 12.2 - b, z, 9.8, 7.4, 8.2), x, y, z, .5, 1.6, 8), y < 12 + (vnoise(x * .5, z * .5, 5) - .5) * 2 ? 3 : Math.abs(Math.sin(x * .9 + y * .5)) < .12 && y > 13 ? 4 : 1, 1.4],
+      [noiseBump(sdEll(x + 1, y - 18 - b, z, 4.2, 2.8, 4), x, y, z, .6, 1.2, 2), 1, 1]]; },
+    fx(P) { return [{ p: [-4, 20, 0], kind: 'zap', big: true }, { p: [5, 12, 6], kind: 'zap' }, { p: [-6, 11, -6], kind: 'zap' }]; } },
 };
 /* adult proportions: [stretch x (length), y (height), z (width)] and the height above which accent markings run along the back */
 const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
@@ -483,6 +573,7 @@ const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
   voltrhino: { w: [1.12, 1.06, 1.05], mark: 13.5 }, stonehound: { w: [1.1, 1.1, 1], mark: 13 }, mossdeer: { w: [1.08, 1.12, .95], mark: 16 },
   mossshell: { w: [1.06, 1.12, 1.06] }, bubblefrog: { w: [1.08, 1.14, 1.04], mark: 8 }, mushkin: { w: [1.06, 1.04, 1.06] },
   dawnwing: { w: [1, 1.1, 1.05] }, glowmoth: { w: [1, 1.06, 1.08] }, shardcrab: { w: [1.06, 1.1, 1.04], mark: 8 },
+  hearthbadger: { w: [1.08, 1.1, 1.06] }, sproutwing: { w: [1.08, 1.08, 1.02] }, cloudlamb: { w: [1.04, 1.08, 1.06] },
 };
 /* evolved face: a glowing crest on the forehead [x, y(+P.hy if rel), z offset from the head], and longer pointed ears */
 const CREST: Record<string, (P: any) => number[]> = {
@@ -492,7 +583,7 @@ const CREST: Record<string, (P: any) => number[]> = {
 function evolve(spec: any, id: string) {
   const E = EVO[id] || {}, ES = EVO_SHAPE[id] || { w: [1, 1, 1] }, [WX, WY, WZ] = ES.w, k = Math.min(WX, WY, WZ);
   const W = (p: number[] | null) => p && [p[0] * WX, p[1] * WY, p[2] * WZ];
-  return { ...spec, fierce: true, zs: (spec.zs || 1.3) * (id === 'mossshell' ? .8 : id === 'shardcrab' ? .86 : id === 'mossdeer' ? .92 : .95), // size grows on the billboard (PixelBeast px), not in the sprite cell
+  return { ...spec, fierce: !E.keepEyes, zs: (spec.zs || 1.3) * (id === 'mossshell' ? .8 : id === 'shardcrab' ? .86 : id === 'mossdeer' ? .92 : .95), // size grows on the billboard (PixelBeast px), not in the sprite cell
     map(x, y, z, P) {
       const xw = x / WX, yw = y / WY, zw = z / WZ;
       let d = spec.map(xw, yw, zw, P) * k, m = MAT;
