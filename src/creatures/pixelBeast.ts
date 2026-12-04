@@ -6,6 +6,8 @@
  * Only 焰尾狐 for now; ported from the standalone test page (project files art-direction/).
  */
 import * as THREE from 'three';
+import seraphAtlasUrl from './art/seraphAtlas.png';
+import seraphGlowUrl from './art/seraphGlow.png';
 const S = 64, OX = 32, OY = 54; let ZS = 1.3;
 /* ---------- utils ---------- */
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -615,7 +617,19 @@ function evoPal(pal: any) {
   if (o.accent != null) o.accent = adj(o.accent, .15, .04); return o;
 }
 export const PIXEL_IDS = Object.keys(SPECS);
+/** Hand-drawn sheets (the user's own art, keyed and downscaled offline) that replace the generator for a species. */
+const DRAWN: Record<string, [string, string]> = { seraph: [seraphAtlasUrl, seraphGlowUrl] };
+function drawnAtlas(id: string): Atlas {
+  const key = 'drawn:' + id; if (cache[key]) return cache[key];
+  const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
+  const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
+  const a: Atlas = cache[key] = { map: tex(base), emi: tex(glow), base, glow, subs: [], done: false, drawn: new Uint8Array(DIRS * FR) };
+  let left = 2;
+  DRAWN[id].forEach((url, i) => { const img = new Image(); img.onload = () => { (i ? glow : base).getContext('2d').drawImage(img, 0, 0); if (--left === 0) { a.done = true; a.drawn.fill(1); touch(a); a.subs = []; } }; img.src = url; });
+  return a;
+}
 function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atlas {
+  if (DRAWN[id] && !fog) return drawnAtlas(id);
   const key = id + (shiny ? ':s' : '') + (fog ? ':f' + fog : '') + (evo ? ':e' : '');
   if (cache[key]) return cache[key];
   const spec = evo ? evolve(SPECS[id], id) : SPECS[id]; if (evo) pal = evoPal(pal);

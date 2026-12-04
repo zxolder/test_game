@@ -3,7 +3,7 @@ import { Rng, hash2 } from '../core/rng';
 import { VoxelBuilder, boxGeo } from '../core/voxel';
 import { PixelBeast } from './pixelBeast';
 /** Art-direction test: species drawn as pixel-art billboards instead of voxels. */
-export const PIXEL_SPECIES = new Set(['emberfox', 'shadecat', 'mossshell', 'bubblefrog', 'mushkin', 'voltrhino', 'dawnwing', 'windweasel', 'shardcrab', 'glowmoth', 'mossdeer', 'stonehound', 'hearthbadger', 'sproutwing', 'cloudlamb']);
+export const PIXEL_SPECIES = new Set(['emberfox', 'shadecat', 'mossshell', 'bubblefrog', 'mushkin', 'voltrhino', 'dawnwing', 'windweasel', 'shardcrab', 'glowmoth', 'mossdeer', 'stonehound', 'hearthbadger', 'sproutwing', 'cloudlamb', 'seraph']);
 import { LEVELS, Palette, Species, resolveForm, Form } from './species';
 
 /** Voxel edge length before the level scale is applied. */
