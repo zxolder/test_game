@@ -189,7 +189,7 @@ export class BeastCard {
       const mine = this.battle.party.filter(m => !m.stay && !m.away);
       const up = mine.filter(m => mult(spById(m.sp).element, el) > 1), dn = mine.filter(m => mult(el, spById(m.sp).element) > 1);
       this.mini.innerHTML = `<div class="top"><b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span class="lv">Lv ${w.c.level}</span></div>
-        <div class="sub"><span class="stars">${stars(r)}</span>${chip(el)}<span class="ico role"><i>${role(sp.id)[0]}</i>${role(sp.id)[1]}</span></div>
+        <div class="sub"><span class="stars" title="稀有度：${RARITY[r].name}">${stars(r)} <small style="color:${RARITY[r].color}">${RARITY[r].name}</small></span>${chip(el)}<span class="ico role"><i>${role(sp.id)[0]}</i>${role(sp.id)[1]}</span></div>
         <div class="mhp"><div style="width:${hp * 100}%"></div></div>
         <div class="tips">${up.map(m => `<span class="up">▲ 你的${m.nick ?? m.c.name}剋牠（打牠 ×1.5）</span>`).join('')}${dn.map(m => `<span class="dn">▼ 牠剋你的${m.nick ?? m.c.name}（受到 ×1.5）</span>`).join('')}</div>
         ${w.tame ? '<span class="can">可締約（不用打）</span>' : w.battle && hp <= 0.4 ? '<span class="can">可締約</span>' : ''}
