@@ -42,7 +42,7 @@ import { lordTitle } from '../world/lordTitle';
 import { MissileFx, type Missile } from './missile';
 import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
-import { aptitude, GRADES } from './aptitude';
+import { aptitude, GRADES, gradeOf } from './aptitude';
 /** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
 /** Saved aptitudes outside today's C–S range (old rules) are pulled back into it. */
 const clampApt = (a: number) => Math.min(GRADES[3].hi, Math.max(GRADES[0].lo, a));
@@ -75,10 +75,12 @@ export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: 
   return lines;
 }
 /** A member's stats including forged charms (+10% health and attack each). */
-export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number; apt?: number }) => {
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number; apt?: number; rare?: RareCharm }) => {
   const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed)), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
-  return { ...s, max: Math.round(s.max * k * h), atk: s.atk * k * h, def: s.def * h };
+  return { ...s, max: Math.round(s.max * k * h * (m.rare === 'heart' ? 1.2 : 1)), atk: s.atk * k * h, def: s.def * h };
 };
+export type RareCharm = 'stone' | 'heart';
+export const RARE_NAME: Record<RareCharm, string> = { stone: '石心', heart: '營火之心' };
 /** Bond: 0–5 hearts, 10 points each (15 for rare and up). Each heart is +2% to every stat. */
 export const heartCost = (sp: string) => (spById(sp).rarity ?? 0) >= 2 ? 15 : 10;
 export const hearts = (m: { sp: string; bond?: number }) => Math.min(5, Math.floor((m.bond ?? 0) / heartCost(m.sp)));
@@ -91,7 +93,7 @@ const store = {
 
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 −10% damage taken, 營火之心 +20% health */ rare?: RareCharm }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
@@ -104,7 +106,7 @@ export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 interface Unit {
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
   mana: number; cd: number; target?: Unit; alive: boolean; speed: number; lunge: number; hit: number; base: number;
-  member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** last unit that hit it (KO credit) */ by?: Unit;
+  member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** last unit that hit it (KO credit) */ by?: Unit;
   /** status timers (seconds) and shield points */
   slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** skill wind-up left (foes 0.6 s, allies 0.3 s); a stone during a foe's wind-up cancels it */
@@ -194,6 +196,12 @@ export class Battle {
   /** HP fraction of a wild beast in the current fight (for the hover card); 1 outside fights. */
   unitHp(w: Wild) { const u = this.units.find(o => o.wild === w); return u ? Math.max(0, u.hp / u.max) : 1; }
   private freeSeed(seed: number) { return this.party.some(o => o.seed === seed) ? Math.floor(Math.random() * 1e6) : seed; }
+  /** A beast that joins without a fight (the egg from 小栗之二). */
+  gift(sp: string, lv: number, apt: number, stay: boolean, at: THREE.Vector3) {
+    const seed = this.freeSeed(Math.floor(Math.random() * 1e6));
+    const m = this.addMember({ sp, lv, xp: 0, seed, apt, shiny: false, hp: -1, stay, log: this.newLog(at) }, at);
+    this.renderParty(); this.save(); this.onFresh?.(m); return m;
+  }
   private addMember(d: MemberData, at: THREE.Vector3, c?: Creature) {
     const sp = spById(d.sp); if (d.apt != null) d.apt = clampApt(d.apt);
     c ??= new Creature(sp, { level: d.lv, seed: d.seed, shiny: d.shiny });
@@ -203,7 +211,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -622,6 +630,18 @@ export class Battle {
     (u.bar.querySelector('.hp s') as HTMLElement).style.width = `${Math.max(0, u.lag / u.max) * 100}%`;
     (u.bar.querySelector('.mp i') as HTMLElement).style.width = `${Math.min(100, u.mana)}%`;
     u.bar.classList.toggle('full', u.mana >= 100 || u.charge > 0);
+    // 可締約: a wild beast at ≤40% with a berry in the bag and room in the den gets a breathing gold ring
+    const can = u.side === 1 && u.alive && !!u.wild && u.hp / u.max <= 0.4 && (this.explore.inv.berry >= 1 || (this.useHoney?.(true) ?? false)) && this.party.length < this.outMax() + this.stayMax();
+    u.bar.classList.toggle('can', can); if (can) u.bar.dataset.can = gradeOf(u.wild!.apt ?? aptitude(u.c.seed));
+    if (can && !u.cring) {
+      u.cring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd25a').multiplyScalar(2.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.scene.add(u.cring);
+    }
+    if (u.cring) {
+      u.cring.visible = can;
+      // art spec: flat ellipse ×1.4 the beast's width, opacity 0.35↔0.9 and size 1.0↔1.08 over 1.6 s
+      if (can) { const p = u.c.root.position, w = (performance.now() / 1600 * Math.PI * 2), k = 0.5 - Math.cos(w) * 0.5, r = Math.max(0.5, u.c.height * 0.75) * 1.4 / 1.44; u.cring.position.set(p.x, p.y + 0.06, p.z); u.cring.scale.set(r * (1 + k * 0.08), 1, r * 0.8 * (1 + k * 0.08)); (u.cring.material as THREE.MeshBasicMaterial).opacity = 0.35 + k * 0.55; }
+    }
   }
   cam?: THREE.Camera;
   /** Where the camera should look during a fight (the middle of the ring). */
@@ -717,6 +737,7 @@ export class Battle {
     const crit = Math.random() < 0.12;
     const m = mult(u.el, t.el);
     let dmg = Math.max(1, Math.round(raw * elMod(u.el) * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
+    if (t.member?.rare === 'stone') dmg = Math.max(1, Math.round(dmg * 0.9)); // 石心
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + 8); sfx(crit ? 'crit' : 'hit');
     t.c.flash(crit ? 1.4 : 1);
@@ -796,6 +817,7 @@ export class Battle {
       this.player.p.set(CAMP.x - 3, 0, CAMP.z);
       for (const m of this.party) { m.hp = Math.round(memberStats(m).max * 0.3); m.c.root.position.set(CAMP.x - 3 + Math.random() * 2, 0, CAMP.z + 1.5); }
     } else for (const m of this.party) if (m.hp <= 0) m.hp = 1;
+    for (const u of this.units) if (u.cring) { u.cring.removeFromParent(); u.cring.geometry.dispose(); (u.cring.material as THREE.Material).dispose(); u.cring = undefined; }
     this.units = []; this.active = false; this.arena.visible = false; this.cool = 6;
     const f = this.fresh.filter(m => this.party.includes(m)); this.fresh = [];
     if (f.length) setTimeout(() => this.onFresh?.(f[f.length - 1]), 300);

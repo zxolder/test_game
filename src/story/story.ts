@@ -24,6 +24,7 @@ import porBell from './art/por_bell.png';
 import markStory from './art/mark_story.png';
 import markQuest from './art/mark_quest.png';
 import type { MapMark } from '../world/mapIcons';
+import type { Chapter, ChapterHost } from './chapter';
 import { HINTS, QUESTS, SCENES, SPEAKERS, type Line, type NpcId, type Scene } from './ch1Script';
 
 const KEY = 'bf.story';
@@ -190,7 +191,8 @@ export class Story {
     if (this.ruins && this.ruins.count >= this.ruins.sites.length && (this.s.goal.includes('{lit}') || this.s.goal.startsWith('首領：始源守護者'))) {
       this.s.goal = GOAL_BOSS; this.save(); this.camp.toast(`新目標：${GOAL_BOSS}`, '#ffe7a0');
     }
-    const html = `<small>目標</small> ${this.s.goal.replace('{lit}', `${this.ruins?.count ?? 0}`)}`;
+    const goal = this.s.goal === GOAL_BOSS && this.camp.day < 4 ? '5 座遺跡都亮了：第 4 天起的夜晚，森冠巨龜會來' : this.s.goal;
+    const html = `<small>目標</small> ${goal.replace('{lit}', `${this.ruins?.count ?? 0}`)}`;
     this.goalEl.style.display = this.s.goal ? '' : 'none'; if (this.goalEl.innerHTML !== html) this.goalEl.innerHTML = html;
   }
 
@@ -218,7 +220,16 @@ export class Story {
       this.play(next);
     }, () => this.effects(sc.then ?? []));
   }
-  private say(npc: NpcId, text: string, then: () => void = () => {}) {
+  /** Set by the world: commissions beyond 小栗之一, the board, the rating. */
+  chapter?: Chapter;
+  host(): ChapterHost {
+    return { say: (n, t, then) => this.say(n, t, then), seen: id => this.seen(id), questDone: id => this.s.quests[id] === 'done', questOn: id => this.s.quests[id] === 'on', moveKuri: (x, z) => this.moveKuri(x, z) };
+  }
+  private moveKuri(x: number, z: number) {
+    const n = this.npcs.find(o => o.id === 'kuri')!; n.home!.position.set(x, 0, z); n.x = x + 1.6; n.z = z + 2.2; n.g.position.set(n.x, 0, n.z);
+    this.setFlag('kuri_store');
+  }
+  say(npc: NpcId, text: string, then: () => void = () => {}) {
     const who = Object.keys(SPEAKERS).find(k => SPEAKERS[k].npc === npc)!;
     this.dialog.play([[who, text]], [], () => {}, then);
   }
@@ -233,6 +244,7 @@ export class Story {
       else if (k === 'quest') { this.s.quests[v] = 'on'; this.save(); const q = QUESTS[v]; this.camp.toast(`委託：${q.name}`, '#ffd27a'); this.say(q.npc, q.take); }
       else if (k === 'later') { const [id, sec] = v.split(':'); setTimeout(() => this.queue.push(id), +sec * 1000); }
       else if (k === 'starter') this.chooseStarter();
+      else if (k === 'rating') setTimeout(() => this.chapter?.rating(), 600);
     }
   }
   private chooseStarter() {
@@ -261,6 +273,7 @@ export class Story {
       this.s.quests[qid] = 'done'; this.addAff(n.id, 1); this.save();
       return this.say(n.id, q.done, () => this.effects(q.then ?? []));
     }
+    if (this.chapter?.talk(n.id)) return;
     const hs = HINTS[n.id], h = hs[Math.floor(Math.random() * hs.length)].replace('{left}', `${this.ruins.sites.length - this.ruins.count}`);
     this.say(n.id, h);
   }
@@ -272,8 +285,8 @@ export class Story {
     for (const n of this.npcs) {
       if (!n.shown) continue;
       const h = n.home!.position, icon = n.id === 'ola' ? 'lighthouse' : n.id === 'kuri' ? 'tent' : 'stall';
-      const story = SCENES.some(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`));
-      const ready = Object.keys(QUESTS).some(id => QUESTS[id].npc === n.id && this.questReady(id));
+      const story = SCENES.some(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`)) || !!this.chapter?.offer(n.id);
+      const ready = Object.keys(QUESTS).some(id => QUESTS[id].npc === n.id && this.questReady(id)) || !!this.chapter?.ready(n.id);
       out.push({ x: h.x, z: h.z, cat: 'npc', icon, name: `${{ ola: '燈塔小屋', kuri: '拾荒帳篷', bell: '行商攤' }[n.id]}・${n.name}`, badge: story ? 'hub_story' : ready ? 'hub_quest' : undefined });
     }
     return out;
@@ -292,8 +305,8 @@ export class Story {
     }
     // head marks: ! new story (gold), ? commission ready (green)
     for (const n of this.npcs) {
-      const story = n.shown && SCENES.some(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`));
-      const ready = n.shown && Object.keys(QUESTS).some(id => QUESTS[id].npc === n.id && this.questReady(id));
+      const story = n.shown && (SCENES.some(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`)) || !!this.chapter?.offer(n.id));
+      const ready = n.shown && (Object.keys(QUESTS).some(id => QUESTS[id].npc === n.id && this.questReady(id)) || !!this.chapter?.ready(n.id));
       const v = new THREE.Vector3(n.x, 1.62, n.z).project(cam), on = (story || ready) && v.z < 1 && Math.hypot(n.x - this.player.p.x, n.z - this.player.p.z) < 40;
       n.mark.style.display = on ? '' : 'none';
       if (on) { const im = n.mark.firstChild as HTMLImageElement, src = story ? markStory : markQuest; if (im.getAttribute('src') !== src) im.src = src; n.mark.className = `npcmark ${story ? 'st' : 'qu'}`; n.mark.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`; }

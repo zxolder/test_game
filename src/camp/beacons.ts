@@ -49,11 +49,13 @@ export class Beacons {
         else if (/^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); this.place(+e.code.slice(5) - 1); }
         return;
       }
-      if (e.code === 'KeyV' && !this.battle.active) this.openPicker();
+      if (e.code === 'KeyV' && !this.battle.active) { if ((this.openDay?.() ?? 9) < 3) return this.ui.toast('派駐信標第 3 天開放', '#ffd27a'); this.openPicker(); }
       if (e.code === 'KeyF' && this.near && !this.battle.active) this.takeEarly(this.near);
     }, true);
   }
 
+  /** Set by the camp: the current day (beacons open on day 3). */
+  openDay?: () => number;
   /** Beacons the den can support: Lv1 one, Lv2 two, then one more every two levels. */
   max() { const d = this.ui.denLv(); return d ? 1 + Math.floor(d / 2) : 0; }
   private candidates() { return this.battle.party.filter(m => m.stay && !m.away && m.hp > 0); }

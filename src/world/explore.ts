@@ -1,3 +1,4 @@
+import { sunk, sunkEast, sunkWest, SINK_R } from './sink';
 import { heightAt } from './height';
 import * as THREE from 'three';
 import { Rng, seedOf } from '../core/rng';
@@ -113,6 +114,23 @@ function gemMat(t: Res) {
   return gemMats.get(t)!;
 }
 
+/** 島心衰退: the sunk halves of the outer ring, darkened with a jagged red crack along the edge. */
+function drawSunk(c: CanvasRenderingContext2D, cx: number, cz: number, pxPerM: number) {
+  const halves: [number, number][] = [];
+  if (sunkEast()) halves.push([-Math.PI / 2, Math.PI / 2]);
+  if (sunkWest()) halves.push([Math.PI / 2, Math.PI * 1.5]);
+  for (const [a0, a1] of halves) {
+    const r0 = SINK_R * pxPerM, r1 = 140 * pxPerM;
+    c.fillStyle = 'rgba(70,68,66,0.6)'; c.beginPath(); c.arc(cx, cz, r1, a0, a1); c.arc(cx, cz, r0, a1, a0, true); c.closePath(); c.fill();
+    // jagged crack along the edge: dark 2 px with a 1 px violet seam (art spec)
+    const crack = () => { c.beginPath(); for (let k = 0; k <= 40; k++) { const a = a0 + (a1 - a0) * k / 40, r = r0 + ((k * 7919) % 5 - 2) * pxPerM * 1.2; const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; if (k) c.lineTo(x, z); else c.moveTo(x, z); } c.stroke(); };
+    c.strokeStyle = '#1a1612'; c.lineWidth = 2.5; crack(); c.strokeStyle = '#6a4aa0'; c.lineWidth = 1; crack();
+    c.strokeStyle = '#1a1612'; c.lineWidth = 1.5;
+    // a few cracks running outward
+    for (let k = 1; k < 6; k++) { const a = a0 + (a1 - a0) * k / 6; c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cz + Math.sin(a) * r0); c.lineTo(cx + Math.cos(a + 0.03) * (r0 + 8 * pxPerM), cz + Math.sin(a + 0.03) * (r0 + 8 * pxPerM)); c.lineTo(cx + Math.cos(a - 0.02) * (r0 + 16 * pxPerM), cz + Math.sin(a - 0.02) * (r0 + 16 * pxPerM)); c.stroke(); }
+  }
+}
+
 export class Explore {
   private nodes = new Map<string, Node>();
   private chunksDone = new Set<string>();
@@ -222,7 +240,7 @@ export class Explore {
       if (d > 48) { if (mk) { disposeGroup(mk.g); this.marks.delete(r.id); } continue; }
       if (!mk) { mk = richMark(RES_INFO[r.type].color); this.marks.set(r.id, mk); this.scene.add(mk.g); }
       const y = heightAt(q.x, q.z); mk.g.position.set(q.x, y, q.z);
-      const state = this.busy(r.id) ? 'post' : (this.richDay[r.id] ?? -1) >= this.day() ? 'empty' : 'ready';
+      const state = this.busy(r.id) ? 'post' : (this.richDay[r.id] ?? -1) >= this.day() || sunk(r.x, r.z) ? 'empty' : 'ready';
       if (state !== mk.state) {
         mk.state = state;
         const [base, body, tip] = mk.shard, gold = new THREE.Color(0xe8b048), grey = new THREE.Color(0x8a8680);
@@ -255,6 +273,7 @@ export class Explore {
 
   private gather() {
     const nd = this.near; if (!nd || nd.pop) return;
+    if (sunk(nd.x, nd.z)) { this.toast('這裡已經沉下去了，什麼都採不到', '#ff8a7a'); return; }
     nd.pop = 0.001;
     const got = (nd.rich ? nd.amount * 2 : nd.amount) + this.gatherBonus;
     if (nd.rich) { this.richDay[nd.id] = this.day(); store.set('bf.rich', this.richDay); } this.inv[nd.type] = Math.min(Math.max(this.cap(), this.inv[nd.type]), this.inv[nd.type] + got);
@@ -346,6 +365,7 @@ export class Explore {
     c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = false;
     c.fillStyle = '#0d1116'; c.fillRect(0, 0, W, W);
     c.drawImage(this.mapC, 256 - M, 256 - M, M * 2, M * 2, 0, 0, W, W);
+    drawSunk(c, W / 2, W / 2, S / 2);
     c.setLineDash([5, 5]); c.lineWidth = 1;
     RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a44', '#ff9a4a44', '#ff4a4a44'][i]; c.beginPath(); c.arc(x, z, r / 2 * S, 0, 7); c.stroke(); });
     c.setLineDash([]);
@@ -416,6 +436,7 @@ export class Explore {
     const mx = (p.x - CAMP.x) / 2 + 256, mz = (p.z - CAMP.z) / 2 + 256;
     c.drawImage(this.mapC, -mx * S, -mz * S, 512 * S, 512 * S);
     const at = (x: number, z: number): [number, number] => [(x - p.x) / 2 * S, (z - p.z) / 2 * S];
+    { const [cx, cz] = at(CAMP.x, CAMP.z); drawSunk(c, cx, cz, S / 2); }
     // danger rings
     c.lineWidth = 1.5; c.setLineDash([4, 4]);
     RINGS.forEach((r, i) => { const [x, z] = at(CAMP.x, CAMP.z); c.strokeStyle = ['#e8d48a55', '#ff9a4a55', '#ff4a4a55'][i]; c.lineWidth = 1; c.beginPath(); c.arc(x, z, r, 0, 7); c.stroke(); });

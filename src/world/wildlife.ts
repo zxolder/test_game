@@ -1,3 +1,4 @@
+import { sunk } from './sink';
 import * as THREE from 'three';
 import { Rng, seedOf } from '../core/rng';
 import { Creature } from '../creatures/creature';
@@ -64,7 +65,7 @@ export class Wildlife {
       const n = rng.int(0, 2);
       for (let i = 0; i < n; i++) {
         const x = cx * CHUNK + rng.range(1, CHUNK - 1), z = cz * CHUNK + rng.range(1, CHUNK - 1);
-        if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6) continue;
+        if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6 || sunk(x, z)) continue;
         const sp = speciesFor(x, z, rng, this.hour());
         // day 1 near camp: no +1 (a gentler first day)
         const zn = zoneAt(x, z), [lo, hi] = zn.lv, up = rng.next() < 0.35 && (zn.tier >= 1 || this.day() >= 2);
@@ -77,6 +78,8 @@ export class Wildlife {
     }
     // despawn far chunks
     // nest lords and their kin stay put (the nest spawns them once, not every time their chunk loads)
+    // sunk ground (島心衰退): everything that lived there is gone
+    this.list = this.list.filter(w => { if (!w.battle && !w.raid && !w.tame && sunk(w.c.root.position.x, w.c.root.position.z)) { w.c.dispose(); return false; } return true; });
     this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid || w.lord || w.kin) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
     for (const key of [...this.seen]) if (!near(key)) this.seen.delete(key);
 

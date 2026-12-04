@@ -13,6 +13,7 @@ import { buildHouse } from './house';
 import { Player } from './player';
 import { Terrain } from './terrain';
 import { Wildlife } from './wildlife';
+import { Chapter } from '../story/chapter';
 import { Story } from '../story/story';
 
 const dotTex = (() => {
@@ -42,9 +43,12 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   explore.ruinSpots = () => ruins.sites;
   explore.day = () => camp.day;
   explore.busy = id => camp.beacons.list.some(b => b.node === id);
-  camp.bossReady = () => ruins.count >= ruins.sites.length;
+  // boss night: all five ruins lit from day 4 on, or day 8 whatever is lit (+15% boss health per dark ruin)
+  camp.bossReady = () => (ruins.count >= ruins.sites.length && camp.day >= 4) || camp.day >= 8;
+  camp.defense.bossMul = () => 1 + (camp.day >= 8 ? 0.15 * (ruins.sites.length - ruins.count) : 0);
   const story = new Story(scene, terrain, battle, camp, explore, ruins, player, fresh);
-  explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(),
+  const chapter = new Chapter(scene, battle, camp, explore, ruins, player, story.host()); story.chapter = chapter;
+  explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
   camp.defense.onChief = () => story.fire('chief'); camp.onClear = () => story.fire('boss_down');
   battle.isNight = () => camp.hour >= 19 || camp.hour < 6;
@@ -101,7 +105,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);
     ruins.update(p, camera, time);
-    story.update(rdt, camera);
+    story.update(rdt, camera); chapter.update(rdt, camera);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);
@@ -138,6 +142,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
+  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
   frame();
 }

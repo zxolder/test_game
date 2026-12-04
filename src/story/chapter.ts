@@ -1,0 +1,398 @@
+// Chapter 1 commissions and wrap-up (planning spec 「第1章 委託與收尾規格」 2026-12-04, art 「第1章委託與收尾美術」).
+// J opens the commission list (track up to 2 on the HUD); Kuri's second and third commissions and Ola's charm;
+// the commission board from day 3 (one of five posted each morning, 2-day deadline, at most 2 up); campfire stars
+// (a night held, +1 more for 「無人受傷」) that buy the 營火之心 at the forge; and the chapter rating that replaces
+// the old 「五天過去了」 score screen.
+import * as THREE from 'three';
+import { VoxelBuilder } from '../core/voxel';
+import { Rng } from '../core/rng';
+import { heightAt } from '../world/height';
+import { CAMP } from '../world/zones';
+import { spById, gradeOf, RARE_NAME, type Battle, type Member, type RareCharm } from '../battle/battle';
+import type { Camp } from '../camp/camp';
+import type { Explore } from '../world/explore';
+import type { Ruins } from '../world/ruins';
+import type { MapMark } from '../world/mapIcons';
+import type { LordEvent } from '../world/nests';
+import { QUESTS, type NpcId } from './ch1Script';
+import iconsUrl from './art/ch1-icons.png';
+import shardUrl from './art/shard.png';
+import shardGlowUrl from './art/shard_glow.png';
+import eggUrl from './art/egg.png';
+import eggGlowUrl from './art/egg_glow.png';
+
+type BoardId = 'b_wood' | 'b_rare' | 'b_lord' | 'b_shard' | 'b_safe';
+type QId = 'kuri2' | 'kuri3' | 'ola1' | BoardId;
+interface QS { s: 'on' | 'ready' | 'done'; /** the day it was taken (board: the day it was posted) */ day: number; lord?: string }
+interface Save {
+  q: Partial<Record<QId, QS>>; track: string[]; posted: { id: BoardId; day: number }[]; stars: number; heartMade: boolean;
+  charms: Record<RareCharm, number>; egg: { at: 'none' | 'world' | 'carry' | 'fire' | 'hatched'; day: number }; shard?: { x: number; z: number };
+  lords: number; species: string[]; theft: number; downs: number; rated?: boolean;
+}
+const KEY = 'bf.ch1q';
+/** The board's five commissions. */
+const BOARD: Record<BoardId, { name: string; desc: string; reward: string }> = {
+  b_wood: { name: '採集：過冬木材', desc: '交 12 木材（到委託板按 F）', reward: '晶石 2' },
+  b_rare: { name: '締約：稀有個體', desc: '締約一隻 A 級以上資質的契獸', reward: '蜜漿果 2' },
+  b_lord: { name: '討伐：巢主', desc: '打倒或締約任一位巢主', reward: '晶石 2、該巢主的物種之核' },
+  b_shard: { name: '調查：壁畫碎片', desc: '到已點亮的遺跡附近找發光的碎片（F 撿起）', reward: '歐拉的壁畫故事、紋石 1' },
+  b_safe: { name: '防衛：無人受傷', desc: '接下當晚，沒有任何契獸倒下', reward: '營火之星 1' },
+};
+const NPC_Q: Partial<Record<QId, NpcId>> = { kuri2: 'kuri', kuri3: 'kuri', ola1: 'ola' };
+const BOARD_POS = { x: CAMP.x + 4, z: CAMP.z };
+const EGG_POS = { x: CAMP.x + 108, z: CAMP.z + 10 };
+const ICON_I: Record<string, number> = { star: 0, stone: 1, heart: 2, board: 3, shard: 4 };
+const GRADE_COL: Record<string, string> = { S: '#ffcf4a', A: '#7ac8ff', B: '#d08a4a', C: '#e8dcc0' };
+export const icon = (k: string, px = 16) => `<i class="c1i" style="width:${px}px;height:${px}px;background-image:url(${iconsUrl});background-size:${px * 5}px ${px}px;background-position:-${ICON_I[k] * px}px 0"></i>`;
+
+const loader = new THREE.TextureLoader();
+const tex = (u: string) => { const t = loader.load(u); t.magFilter = t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t; };
+/** A camera-facing pixel sprite with an additive glow layer on top. */
+function glowSprite(url: string, glow: string, w: number, h: number) {
+  const g = new THREE.Group(), geo = new THREE.PlaneGeometry(w, h);
+  g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex(url), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide })));
+  const gm = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex(glow), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  gm.position.z = 0.01; g.add(gm); g.userData.glow = gm.material;
+  return g;
+}
+
+export interface ChapterHost {
+  say(npc: NpcId, text: string, then?: () => void): void;
+  seen(id: string): boolean;
+  questDone(id: string): boolean;
+  questOn(id: string): boolean;
+  moveKuri(x: number, z: number): void;
+}
+
+export class Chapter {
+  private s: Save;
+  private panel = document.createElement('div');
+  private hud = document.createElement('div');
+  private menu = document.createElement('div');
+  private prompt = document.createElement('div');
+  private board: THREE.Group;
+  private papers: THREE.Mesh[] = [];
+  private lamp = new THREE.PointLight(0xffd060, 0, 5, 1.5);
+  private boardMark = document.createElement('div');
+  private egg = glowSprite(eggUrl, eggGlowUrl, 16 * 0.03, 20 * 0.03);
+  private shard = glowSprite(shardUrl, shardGlowUrl, 24 * 0.025, 24 * 0.025);
+  private shardLight = new THREE.PointLight(0xa080ff, 0, 3, 1.5);
+  private known = new Set<Member>();
+  private near: 'board' | 'egg' | 'shard' | null = null;
+  private paintT = 0;
+  private t = 0;
+
+  constructor(private scene: THREE.Scene, private battle: Battle, private camp: Camp, private explore: Explore, private ruins: Ruins, private player: { p: THREE.Vector3 }, private host: ChapterHost) {
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Save>; } catch { return {}; } })();
+    this.s = { q: {}, track: [], posted: [], stars: 0, heartMade: false, charms: { stone: 0, heart: 0 }, egg: { at: 'none', day: 0 }, lords: 0, species: [], theft: 0, downs: 0, ...saved };
+    for (const m of battle.party) { this.known.add(m); if (!this.s.species.includes(m.sp)) this.s.species.push(m.sp); }
+    this.save();
+    // the board: two posts, a plank face looking west at the fire, a little slanted roof, a lantern
+    const vb = new VoxelBuilder(new Rng(91));
+    for (const z of [-1.1, 1.1]) vb.add(0, 1.1, z, 0.16, 0x6a4a2c, { sy: 2.2 });
+    for (let y = 0.7; y < 2.0; y += 0.26) vb.add(0, y + 0.13, 0, 0.1, y % 0.52 < 0.26 ? 0x9a7048 : 0x8a6240, { sz: 2.4, sy: 0.25 });
+    vb.add(-0.12, 2.22, 0, 0.5, 0x5a3a24, { sz: 2.7, sy: 0.1 }); vb.add(0.1, 2.32, 0, 0.4, 0x6a4a2c, { sz: 2.7, sy: 0.1 });
+    vb.add(-0.25, 2.0, 1.25, 0.18, 0xffd060, { glow: 2.2 });
+    this.board = vb.build(new THREE.Group());
+    for (let i = 0; i < 6; i++) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.5), new THREE.MeshLambertMaterial({ color: 0xf1e6cf }));
+      p.position.set(-0.07, 1.62 - Math.floor(i / 3) * 0.55, -0.7 + (i % 3) * 0.7); p.rotation.x = (i * 0.37 % 0.2) - 0.1; this.board.add(p); this.papers.push(p);
+    }
+    this.board.position.set(BOARD_POS.x, heightAt(BOARD_POS.x, BOARD_POS.z), BOARD_POS.z);
+    this.lamp.position.set(BOARD_POS.x - 0.3, 2.2, BOARD_POS.z + 1.25);
+    scene.add(this.board, this.lamp, this.egg, this.shard, this.shardLight);
+    this.boardMark.className = 'npcmark qu'; this.boardMark.innerHTML = '<b class="bq">？</b>'; document.body.appendChild(this.boardMark);
+    this.panel.className = 'qpanel'; this.hud.className = 'qtrack'; this.menu.className = 'menu'; this.prompt.className = 'prompt';
+    document.body.append(this.hud, this.prompt);
+    addEventListener('keydown', e => {
+      if (e.code === 'KeyJ' && !e.repeat) { if (this.panel.isConnected) this.panel.remove(); else { this.renderPanel(); document.body.appendChild(this.panel); } return; }
+      if (this.panel.isConnected && /^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); this.toggleTrack(+e.code.slice(5) - 1); return; }
+      if (this.menu.isConnected) {
+        if (e.code === 'KeyF' || e.code === 'Escape') { this.menu.remove(); e.stopImmediatePropagation(); }
+        else if (/^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); this.boardPick(+e.code.slice(5) - 1); }
+        return;
+      }
+      if (e.code === 'KeyF' && this.near && !this.battle.active) {
+        e.stopImmediatePropagation();
+        if (this.near === 'board') this.openBoard();
+        else if (this.near === 'egg') { this.s.egg.at = 'carry'; this.save(); this.camp.toast('撿起了發光的蛋，帶回去給小栗', '#ffe7a0'); }
+        else if (this.near === 'shard') { this.s.shard = undefined; this.setQ('b_shard', 'ready'); this.camp.toast('撿起了壁畫碎片，回委託板回報', '#d8c8ff'); }
+      }
+    }, { capture: true });
+    this.panel.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) this.toggleTrack(+r.dataset.i!); });
+    this.menu.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) this.boardPick(+r.dataset.i!); });
+    addEventListener('bf:lord', e => {
+      this.s.lords++;
+      const d = (e as CustomEvent<LordEvent>).detail, q = this.s.q.b_lord;
+      if (q?.s === 'on') { q.lord = d.species; this.setQ('b_lord', 'ready'); }
+      this.save();
+    });
+    // camp hooks
+    camp.onTheft = k => { this.s.theft = Math.max(0, this.s.theft + k); this.save(); };
+    camp.onNightStart = () => { this.s.theft = 0; this.s.downs = 0; this.save(); };
+    camp.defense.onBeastDown = () => { this.s.downs++; this.save(); };
+    camp.onMorning = (night, held) => this.morning(night, held);
+    camp.forgeExtra = () => this.forge();
+  }
+
+  private save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* ignore */ } }
+  private setQ(id: QId, st: QS['s']) {
+    const q = this.s.q[id]; if (!q) return;
+    q.s = st; this.save();
+    if (st === 'ready') this.camp.toast(`委託可以回報：${this.name(id)}`, '#9ff0a0');
+  }
+  private name(id: string) { return (QUESTS[id]?.name ?? BOARD[id as BoardId]?.name ?? id); }
+  private take(id: QId, day = this.camp.day) {
+    this.s.q[id] = { s: 'on', day };
+    if (this.s.track.length < 2) this.s.track.push(id);
+    this.save(); this.camp.toast(`接下委託：${this.name(id)}`, '#ffd27a');
+  }
+  private finish(id: QId) {
+    const q = this.s.q[id]; if (!q) return; q.s = 'done';
+    this.s.track = this.s.track.filter(o => o !== id); this.save();
+  }
+  /** completed commissions, the NPC ones and the board (小栗之一 included) */
+  get doneCount() { return Object.values(this.s.q).filter(q => q?.s === 'done').length + (this.host.questDone('kuri1') ? 1 : 0); }
+
+  // ---------------------------------------------------------------- NPCs
+  private offerable(id: QId) {
+    if (this.s.q[id]) return false;
+    const d = this.camp.day;
+    if (id === 'kuri2') return this.host.questDone('kuri1') && d >= 3;
+    if (id === 'kuri3') return this.s.q.kuri2?.s === 'done' && d >= 4;
+    if (id === 'ola1') return d >= 4 && this.host.seen('c1_bell_meet');
+    return false;
+  }
+  /** gold ! over the NPC: a commission to give */
+  offer(n: NpcId) { return (Object.keys(NPC_Q) as QId[]).some(id => NPC_Q[id] === n && this.offerable(id)); }
+  /** green ? over the NPC: a commission to turn in */
+  ready(n: NpcId) { return (Object.keys(NPC_Q) as QId[]).some(id => NPC_Q[id] === n && this.readyNow(id)); }
+  private readyNow(id: QId) {
+    const q = this.s.q[id]; if (!q || q.s === 'done') return false;
+    if (id === 'kuri2') return this.s.egg.at === 'carry';
+    if (id === 'ola1') return this.battle.party.some(m => !m.stay && !m.away && spById(m.sp).element === 'rock');
+    if (id === 'b_wood') return this.explore.inv.wood >= 12;
+    return q.s === 'ready';
+  }
+  /** Talking to an NPC: give or take a commission. Returns true when it handled the talk. */
+  talk(n: NpcId) {
+    for (const id of Object.keys(NPC_Q) as QId[]) {
+      if (NPC_Q[id] !== n) continue;
+      if (this.readyNow(id)) { this.turnIn(id); return true; }
+      if (this.offerable(id)) {
+        this.take(id);
+        if (id === 'kuri2') { this.s.egg = { at: 'world', day: 0 }; this.save(); }
+        this.host.say(n, QUESTS[id].take); return true;
+      }
+    }
+    return false;
+  }
+  private turnIn(id: QId) {
+    const d = this.camp.day, bag = this.camp.bag;
+    if (id === 'kuri2') { this.s.egg = { at: 'fire', day: d }; this.finish(id); this.host.say('kuri', QUESTS.kuri2.done); return; }
+    if (id === 'kuri3') {
+      this.finish(id); this.host.say('kuri', QUESTS.kuri3.done);
+      this.host.moveKuri(CAMP.x + 9, CAMP.z - 5.5); // the tent moves beside the storehouse
+      return;
+    }
+    if (id === 'ola1') { this.s.charms.stone++; this.finish(id); this.host.say('ola', QUESTS.ola1.done); this.camp.toast('得到稀有護符「石心」（在鍛造爐裝備）', '#ffe7a0'); return; }
+    // the board
+    if (id === 'b_wood') { this.explore.spend('wood', 12); this.explore.give('crystal', 2); }
+    if (id === 'b_rare') bag.addLoot('honeyberry', 2);
+    if (id === 'b_lord') { this.explore.give('crystal', 2); const sp = this.s.q.b_lord?.lord; if (sp) bag.addLoot(`core_${sp}`, 1); }
+    if (id === 'b_shard') { bag.addLoot('fine_stone', 1); this.host.say('ola', '……這塊碎片上，契約師和巨龜背對背站著。那時候牠還會笑呢。'); }
+    if (id === 'b_safe') this.s.stars++;
+    this.finish(id); this.camp.toast(`委託完成：${this.name(id)}（${BOARD[id as BoardId].reward}）`, '#9ff0a0');
+    if (this.menu.isConnected) this.renderBoard();
+  }
+
+  // ---------------------------------------------------------------- board
+  private boardList() {
+    const out: { id: BoardId; kind: 'take' | 'turn' | 'wait'; day: number }[] = [];
+    for (const p of this.s.posted) out.push({ id: p.id, kind: 'take', day: p.day });
+    for (const id of Object.keys(BOARD) as BoardId[]) { const q = this.s.q[id]; if (q && q.s !== 'done') out.push({ id, kind: this.readyNow(id) ? 'turn' : 'wait', day: q.day }); }
+    return out;
+  }
+  private openBoard() { this.renderBoard(); document.body.appendChild(this.menu); }
+  private renderBoard() {
+    const list = this.boardList(), d = this.camp.day;
+    this.menu.innerHTML = `<h3>${icon('board', 20)} 委託板</h3><p>每天早上貼一張，貼出後 2 天內要交，同時最多 2 張。</p>` + (list.length ? list.map((o, i) =>
+      `<div class="opt ${o.kind === 'wait' ? 'off' : ''}" data-i="${i}"><kbd>${i + 1}</kbd>${o.kind === 'take' ? '接下' : o.kind === 'turn' ? '回報' : '進行中'}：${BOARD[o.id].name}<small>${BOARD[o.id].desc} · 獎勵 ${BOARD[o.id].reward} · ${o.day + 2 - d <= 1 ? '明天早上撕掉' : `剩 ${o.day + 2 - d} 天`}</small></div>`).join('') : '<p>現在沒有委託，明天早上再來看看。</p>') + '<p><kbd>F</kbd> 關閉</p>';
+  }
+  private boardPick(i: number) {
+    const o = this.boardList()[i]; if (!o) return;
+    if (o.kind === 'take') { this.s.posted = this.s.posted.filter(p => p.id !== o.id); this.take(o.id, o.day); }
+    else if (o.kind === 'turn') this.turnIn(o.id);
+    this.renderBoard();
+  }
+
+  // ---------------------------------------------------------------- morning, forge
+  private morning(night: boolean, held: boolean): string[] {
+    const d = this.camp.day, lines: string[] = [], nightDay = d - 1;
+    if (night && held) { this.s.stars++; lines.push('守住了營地：營火之星 +1'); }
+    // commissions that judge the night
+    const k3 = this.s.q.kuri3;
+    if (night && k3?.s === 'on' && k3.day <= nightDay) {
+      if (this.s.theft <= 0) this.setQ('kuri3', 'ready'); else lines.push('小栗之三：昨晚物資被偷走了，今晚再守一次');
+    }
+    const sf = this.s.q.b_safe;
+    if (night && sf?.s === 'on' && sf.day <= nightDay + 0 && this.s.downs === 0) { this.setQ('b_safe', 'ready'); }
+    this.s.theft = 0; this.s.downs = 0;
+    if (this.s.q.kuri3?.s === 'done') { this.explore.give('wood', 2); lines.push('小栗管倉庫：木材 +2'); }
+    // the egg by the fire hatches on the second morning (waits for a free den slot)
+    if (this.s.egg.at === 'fire' && d >= this.s.egg.day + 2) {
+      const stay = this.battle.party.filter(m => m.stay).length;
+      if (stay < this.camp.stayMax()) {
+        const lvs = this.battle.party.map(m => m.lv), avg = lvs.reduce((a, b) => a + b, 0) / Math.max(1, lvs.length);
+        const m = this.battle.gift('dawnwing', Math.max(3, Math.round(avg) - 2), 1.03 + Math.random() * 0.049, true, new THREE.Vector3(CAMP.x - 1.2, 0, CAMP.z + 1));
+        this.known.add(m); if (!this.s.species.includes('dawnwing')) this.s.species.push('dawnwing');
+        this.s.egg.at = 'hatched'; lines.push(`營火邊的蛋孵出了曦羽雛（Lv${m.lv}、A 級資質，先在小屋留守）`);
+      } else lines.push('營火邊的蛋在等小屋空出位置');
+    }
+    // the board: tear off what is two days old, then post one new commission
+    if (d >= 3) {
+      const old = (o: { day: number }) => d >= o.day + 2;
+      const gone = new Set<BoardId>();
+      for (const p of this.s.posted.filter(old)) { gone.add(p.id); lines.push(`委託板：「${BOARD[p.id].name}」過期撕掉了`); }
+      this.s.posted = this.s.posted.filter(p => !old(p));
+      for (const id of Object.keys(BOARD) as BoardId[]) { const q = this.s.q[id]; if (q && q.s !== 'done' && old(q)) { gone.add(id); delete this.s.q[id]; this.s.track = this.s.track.filter(o => o !== id); lines.push(`委託「${BOARD[id].name}」過期了`); } }
+      const up = this.s.posted.length + (Object.keys(BOARD) as BoardId[]).filter(id => this.s.q[id] && this.s.q[id]!.s !== 'done').length;
+      const pool = (Object.keys(BOARD) as BoardId[]).filter(id => !this.s.q[id] && !gone.has(id) && !this.s.posted.some(p => p.id === id));
+      if (up < 2 && pool.length) { const id = pool[Math.floor(Math.random() * pool.length)]; this.s.posted.push({ id, day: d }); lines.push(`委託板貼出新委託：${BOARD[id].name}`); }
+      if (d === 3) lines.push('營火東側多了一塊委託板');
+    }
+    if (d === 8 && !this.camp.chapterClear) lines.push('歐拉：「等不了了，牠自己來了。」今晚是首領夜');
+    this.save();
+    return lines;
+  }
+  private forge() {
+    const out: { label: string; ok?: boolean; run: () => string | void }[] = [];
+    out.push({ label: `${icon('star')} 用 3 顆營火之星換「營火之心」（持有 ${this.s.stars} 顆${this.s.heartMade ? '，第 1 章已經換過' : ''}）`, ok: this.s.stars >= 3 && !this.s.heartMade,
+      run: () => { this.s.stars -= 3; this.s.heartMade = true; this.s.charms.heart++; this.save(); return '換到稀有護符「營火之心」：裝備的契獸生命 +20%'; } });
+    const owned = (Object.keys(this.s.charms) as RareCharm[]).filter(k => this.s.charms[k] > 0);
+    if (owned.length) for (const m of this.battle.party.filter(o => !o.stay)) {
+      const next = owned.find(k => k !== m.rare); if (!next) continue;
+      out.push({ label: `${icon(next === 'stone' ? 'stone' : 'heart')} ${m.c.name} 稀有護符：${m.rare ? RARE_NAME[m.rare] : '空'} → 換上${RARE_NAME[next]}`, run: () => {
+        if (m.rare) this.s.charms[m.rare]++; this.s.charms[next]--; m.rare = next; this.save(); this.battle.save(); this.battle.renderParty();
+        return `${m.c.name} 戴上了${RARE_NAME[next]}`;
+      } });
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- list, HUD
+  private active() {
+    const out: { id: string; name: string; prog: string; ready: boolean; left?: number }[] = [];
+    if (this.host.questOn('kuri1')) out.push({ id: 'kuri1', name: QUESTS.kuri1.name, prog: `漿果 ${Math.min(5, this.explore.inv.berry)}/5（交給小栗）`, ready: this.explore.inv.berry >= 5 });
+    for (const id of Object.keys(this.s.q) as QId[]) {
+      const q = this.s.q[id]!; if (q.s === 'done') continue;
+      const ready = this.readyNow(id), board = id.startsWith('b_');
+      const prog = id === 'kuri2' ? (this.s.egg.at === 'carry' ? '帶著蛋，回去找小栗' : '外圈東側斷崖邊的發光蛋（地圖上有標記）')
+        : id === 'kuri3' ? '接下當晚，物資一點都不能被偷走（被偷 8 秒內追回也算）'
+        : id === 'ola1' ? '帶一隻岩屬性契獸在隊伍裡去找歐拉'
+        : id === 'b_wood' ? `木材 ${Math.min(12, this.explore.inv.wood)}/12` : BOARD[id as BoardId].desc;
+      out.push({ id, name: this.name(id), prog: ready ? `${board ? '回委託板' : '回去找委託人'}回報` : prog, ready, left: board ? q.day + 2 - this.camp.day : undefined });
+    }
+    return out;
+  }
+  private toggleTrack(i: number) {
+    const a = this.active()[i]; if (!a) return;
+    if (this.s.track.includes(a.id)) this.s.track = this.s.track.filter(o => o !== a.id);
+    else { this.s.track.push(a.id); if (this.s.track.length > 2) this.s.track.shift(); }
+    this.save(); this.renderPanel(); this.paintHud();
+  }
+  private renderPanel() {
+    const list = this.active();
+    this.panel.innerHTML = `<h3>委託清單 <small>J 關閉 · 數字鍵或點一下：追蹤（最多 2 個）</small></h3>` + (list.length ? list.map((a, i) =>
+      `<div class="q ${a.ready ? 'ready' : ''} ${this.s.track.includes(a.id) ? 'on' : ''}" data-i="${i}"><kbd>${i + 1}</kbd><b>${a.name}</b>${a.left != null ? `<em>剩 ${Math.max(0, a.left)} 天</em>` : ''}<small>${a.prog}</small></div>`).join('') : '<p>沒有進行中的委託。找頭上有「！」的人，或看看營火東側的委託板。</p>')
+      + `<p class="foot">已完成 ${this.doneCount} 個 · ${icon('star')} 營火之星 ${this.s.stars} · ${icon('stone')} 石心 ${this.s.charms.stone} · ${icon('heart')} 營火之心 ${this.s.charms.heart}</p>`;
+  }
+  private paintHud() {
+    const list = this.active(); this.s.track = this.s.track.filter(id => list.some(a => a.id === id));
+    const html = this.s.track.map(id => list.find(a => a.id === id)!).map(a => `<div class="${a.ready ? 'ready' : ''}"><b>${a.name}</b><small>${a.prog}</small></div>`).join('');
+    if (this.hud.innerHTML !== html) this.hud.innerHTML = html;
+    this.hud.style.display = html ? '' : 'none';
+  }
+
+  /** egg on the map while it waits on the cliff */
+  mapMarks(): MapMark[] {
+    return this.s.egg.at === 'world' ? [{ x: EGG_POS.x, z: EGG_POS.z, cat: 'npc', icon: 'egg', name: '發光的蛋（小栗之二）', always: true }] : [];
+  }
+
+  // ---------------------------------------------------------------- per frame
+  update(dt: number, cam: THREE.Camera) {
+    this.t += dt;
+    const p = this.player.p, d = this.camp.day, night = this.camp.hour >= 18 || this.camp.hour < 6;
+    // newly contracted beasts: species count, the 「稀有個體」 commission
+    for (const m of this.battle.party) if (!this.known.has(m)) {
+      this.known.add(m); if (!this.s.species.includes(m.sp)) this.s.species.push(m.sp);
+      if (this.s.q.b_rare?.s === 'on' && 'AS'.includes(gradeOf(m.apt ?? 1))) this.setQ('b_rare', 'ready');
+      this.save();
+    }
+    // board (day 3 on)
+    const showBoard = d >= 3; this.board.visible = showBoard; this.lamp.intensity = showBoard && night ? 4 : 0;
+    const papers = this.s.posted.length + (Object.keys(BOARD) as BoardId[]).filter(id => this.s.q[id] && this.s.q[id]!.s !== 'done').length;
+    this.papers.forEach((m, i) => { m.visible = i < papers; });
+    const bv = new THREE.Vector3(BOARD_POS.x, 2.9, BOARD_POS.z).project(cam), newOnes = showBoard && (this.s.posted.length > 0 || this.boardList().some(o => o.kind === 'turn'));
+    this.boardMark.style.display = newOnes && bv.z < 1 && Math.hypot(p.x - BOARD_POS.x, p.z - BOARD_POS.z) < 40 ? '' : 'none';
+    this.boardMark.style.transform = `translate(${(bv.x * 0.5 + 0.5) * innerWidth}px, ${(-bv.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+    // egg on the cliff / by the fire
+    const eggAt = this.s.egg.at === 'world' ? EGG_POS : this.s.egg.at === 'fire' ? { x: CAMP.x - 1.2, z: CAMP.z + 1 } : null;
+    this.egg.visible = !!eggAt;
+    if (eggAt) { this.egg.position.set(eggAt.x, heightAt(eggAt.x, eggAt.z) + 0.3 + Math.sin(this.t * 2) * 0.03, eggAt.z); this.egg.lookAt(cam.position.x, this.egg.position.y, cam.position.z); (this.egg.userData.glow as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(this.t * 3.9) * 0.4; }
+    // mural shard near a lit ruin
+    if (this.s.q.b_shard?.s === 'on' && !this.s.shard) {
+      const lit = this.ruins.sites.filter(r => r.lit);
+      if (lit.length) { const r = lit[Math.floor(Math.random() * lit.length)], a = Math.random() * Math.PI * 2, k = 6 + Math.random() * 8; this.s.shard = { x: r.x + Math.cos(a) * k, z: r.z + Math.sin(a) * k }; this.save(); this.camp.toast(`壁畫碎片出現在${r.name}附近`, '#d8c8ff'); }
+    }
+    const sh = this.s.q.b_shard?.s === 'on' ? this.s.shard : undefined;
+    this.shard.visible = !!sh; this.shardLight.intensity = sh ? 2 : 0;
+    if (sh) {
+      const y = heightAt(sh.x, sh.z) + 0.5 + Math.sin(this.t * Math.PI) * 0.1;
+      this.shard.position.set(sh.x, y, sh.z); this.shard.lookAt(cam.position.x, y, cam.position.z); this.shard.scale.x = Math.cos(this.t * 1.6); // flip, a fake spin
+      (this.shard.userData.glow as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(this.t * 3.9) * 0.45; this.shardLight.position.set(sh.x, y + 0.4, sh.z);
+    }
+    // what F does here
+    this.near = null;
+    const db = Math.hypot(p.x - BOARD_POS.x, p.z - BOARD_POS.z);
+    if (showBoard && db < 3 && db < Math.hypot(p.x - CAMP.x, p.z - CAMP.z)) this.near = 'board'; // nearer the board than the fire
+    else if (this.s.egg.at === 'world' && Math.hypot(p.x - EGG_POS.x, p.z - EGG_POS.z) < 2.2) this.near = 'egg';
+    else if (sh && Math.hypot(p.x - sh.x, p.z - sh.z) < 2.2) this.near = 'shard';
+    this.camp.quiet = this.near === 'board';
+    if (this.menu.isConnected && this.near !== 'board') this.menu.remove();
+    if (this.near && !this.menu.isConnected && !this.battle.active) {
+      const at = this.near === 'board' ? { x: BOARD_POS.x, y: 2.6, z: BOARD_POS.z } : this.near === 'egg' ? { ...EGG_POS, y: 1 } : { x: sh!.x, y: 1.4, z: sh!.z };
+      const v = new THREE.Vector3(at.x, heightAt(at.x, at.z) + at.y, at.z).project(cam);
+      this.prompt.style.display = ''; this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+      this.prompt.innerHTML = this.near === 'board' ? `<b>委託板</b><br><kbd>F</kbd> 查看委託` : this.near === 'egg' ? '<b>發光的蛋</b><br><kbd>F</kbd> 撿起來' : '<b>壁畫碎片</b><br><kbd>F</kbd> 撿起來';
+    } else this.prompt.style.display = 'none';
+    if ((this.paintT -= dt) <= 0) { this.paintT = 0.25; this.paintHud(); if (this.panel.isConnected) this.renderPanel(); }
+  }
+
+  // ---------------------------------------------------------------- rating
+  /** After the epilogue: five stars, a grade stamp, stardust saved for chapter 2, then free mode. */
+  rating() {
+    if (this.s.rated) return;
+    const st = this.camp.stats as { brokenNights?: number }, clearDay = this.camp.day;
+    const rows: [string, string, boolean][] = [
+      ['準時', `第 ${clearDay} 天打完首領（第 5 天以內）`, clearDay <= 5],
+      ['守夜', `闖營的夜晚 ${st.brokenNights ?? 0} 晚（不超過 1 晚）`, (st.brokenNights ?? 0) <= 1],
+      ['委託', `完成 ${this.doneCount} 個（5 個以上）`, this.doneCount >= 5],
+      ['契獸', `締約過 ${this.s.species.length} 種（6 種以上）`, this.s.species.length >= 6],
+      ['巢主', `打倒或締約 ${this.s.lords} 位（3 位以上）`, this.s.lords >= 3],
+    ];
+    const n = rows.filter(r => r[2]).length, grade = n >= 5 ? 'S' : n === 4 ? 'A' : n === 3 ? 'B' : 'C', dust = n * 10 + (n === 5 ? 10 : 0);
+    try { localStorage.setItem('bf.stardust', String(dust)); localStorage.setItem('bf.ch1rating', JSON.stringify({ stars: n, grade, dust })); } catch { /* ignore */ }
+    this.s.rated = true; this.save();
+    const el = document.createElement('div'); el.className = 'rating';
+    el.innerHTML = `<div class="rate"><div class="t">第 1 章 · 始源島</div><div class="sub">森冠巨龜醒過來了</div>
+      <div class="stars">${rows.map((r, i) => `<span class="${r[2] ? 'on' : ''}" style="animation-delay:${0.2 + i * 0.25}s">★</span>`).join('')}</div>
+      <div class="grade" style="color:${GRADE_COL[grade]}">${grade}</div>
+      <table>${rows.map(r => `<tr><td>${r[2] ? '★' : '☆'} ${r[0]}</td><td>${r[1]}</td></tr>`).join('')}
+      <tr><td>星屑</td><td>${dust}（第 2 章可用）</td></tr></table>
+      <div class="charms">${icon('star', 32)}${this.s.charms.stone || this.battle.party.some(m => m.rare === 'stone') ? icon('stone', 32) : ''}${this.s.heartMade ? icon('heart', 32) : ''}</div>
+      <button>繼續（自由模式）</button></div>`;
+    document.body.appendChild(el);
+    el.querySelector('button')!.addEventListener('click', () => { el.remove(); this.camp.freeMode = true; this.camp.toast('自由模式：可以繼續探索、補委託和圖鑑（不再加星屑）', '#ffe7a0'); });
+  }
+}

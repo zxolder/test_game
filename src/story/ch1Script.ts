@@ -64,7 +64,7 @@ export const SCENES: Scene[] = [
     ['鈴姐', '……你那把劍，跟傳說裡第一位契約師的很像呢。'],
   ], then: ['flag:trade'] },
 
-  { id: 'c1_ola_truth', npc: 'ola', trigger: "ruins>=5 && hour>=16.5 && hour<19.5 && seen('c1_ola_meet')", lines: [
+  { id: 'c1_ola_truth', npc: 'ola', trigger: "(ruins>=5 && day>=4 || day>=8) && hour>=16.5 && hour<19.5 && seen('c1_ola_meet')", lines: [
     ['歐拉', '牠叫森冠。……是我年輕時的契獸。'],
     ['歐拉', '碎空那天，契約斷了。我放手了，牠就一個人守著島心，一直到被晶石吞掉。'],
     ['歐拉', '今晚牠會來。不是因為恨，是因為痛。'],
@@ -90,7 +90,7 @@ export const SCENES: Scene[] = [
     ['旁白', '一位契約師舉起劍，斬斷了一條連著整片天空的光索。'],
     ['旁白', '天空裂開了。'],
     ['鈴姐', '那就是碎空喔。去風鈴集吧，那裡的人知道更多。'],
-  ], then: ['goal:第 1 章完 · 第 2 章「雷鳴高原」敬請期待'] },
+  ], then: ['goal:第 1 章完 · 第 2 章「雷鳴高原」敬請期待', 'rating'] },
 ];
 
 /** Commissions: lines when taken and when done (only 小栗之一 is wired in this batch). */

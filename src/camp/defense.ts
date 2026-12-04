@@ -138,6 +138,7 @@ export class Defense {
   }
   private cycle() {
     const s = this.near; if (!s || !('kind' in s) || this.battle.active) return;
+    if ((this.openDay?.() ?? 9) < 3) return this.ui.toast('防守點第 3 天開放（第 1–2 夜靠你和出營隊伍）', '#ffd27a');
     // next beast staying at camp that is not already guarding another post (wraps to "empty")
     const party = this.battle.party, i = s.member ? party.indexOf(s.member) : -1;
     const ok = (m: Member) => m.stay && !m.away && !this.slots.some(o => o !== s && o.member === m);
@@ -150,10 +151,19 @@ export class Defense {
     } else if (!party.some(m => m.stay)) this.ui.toast('防守點只能放留守的契獸（到契獸小屋把契獸設成留守）', '#ffd27a');
     else this.ui.toast(`${s.name}空出來了`, '#c8c8c8');
   }
+  /** Set by the camp: the current day (posts and fences open on day 3). */
+  openDay?: () => number;
+  /** Set by the chapter: the boss's health multiplier (day 8: +15% per unlit ruin). */
+  bossMul?: () => number;
+  /** Set by the chapter: a beast went down at night (defence post or the hero's party). */
+  onBeastDown?: (m: Member) => void;
+  /** Set by the camp: extra raiders per wave (days 6–7, 島心衰退). */
+  extra?: (day: number) => number;
   /** Set by the camp: spend one 紋石 if there is one. */
   useFineStone?: () => boolean;
   private buildFence() {
     const f = this.near; if (!f || 'kind' in f || f.hp > 0) return;
+    if ((this.openDay?.() ?? 9) < 3) return this.ui.toast('柵欄第 3 天開放', '#ffd27a');
     if (this.explore.inv.wood < 4) return this.ui.toast('柵欄要 4 木材', '#ff8a7a');
     this.explore.spend('wood', 4);
     const strong = this.useFineStone?.() ?? false;
@@ -190,7 +200,7 @@ export class Defense {
       const two = i > 0 && (day >= 2 || i === waves - 1) && rng.next() < 0.6;
       const a = pickDir(), b = pickDir(a), last = i === waves - 1;
       // numbers spec v2: from night 3 every wave +1, the last one +1 more (levels unchanged)
-      const n = Math.max(1, 2 + Math.floor(day / 2) + (last ? 1 : 0) - (wallLv >= 2 ? 1 : 0)) + (day >= 3 ? 1 + (last ? 1 : 0) : 0);
+      const n = Math.max(1, 2 + Math.floor(day / 2) + (last ? 1 : 0) - (wallLv >= 2 ? 1 : 0)) + (day >= 3 ? 1 + (last ? 1 : 0) : 0) + (this.extra?.(day) ?? 0);
       const pool = [...new Set(SPECIES.filter(s => (s.rarity ?? 0) < 2).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
       this.plan.push({ dirs: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
     }
@@ -227,7 +237,7 @@ export class Defense {
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
     if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
     const q = at(dir.deg + (boss ? 0 : (Math.random() * 2 - 1) * dir.spread), START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
-    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4, atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
+    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4 * (this.bossMul?.() ?? 1), atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
     bar.className = 'ubar foe' + (boss ? ' boss' : ''); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
     this.layer.appendChild(bar);
     // walk straight at the nearest building (the fire when nothing is built)
@@ -288,7 +298,7 @@ export class Defense {
     this.battle.posting = prep || this.active;
     this.sling -= dt;
     for (const s of this.slots) {
-      s.mark.visible = this.battle.posting;
+      s.mark.visible = this.battle.posting && (this.openDay?.() ?? 9) >= 3;
       (s.mark.material as THREE.MeshBasicMaterial).opacity = s.member ? 0.35 : 0.6 + Math.sin(time * 4) * 0.25;
       // the detection ring shows only while placing (dusk)
       if (s.zone) s.zone.visible = prep && !this.active;
@@ -458,11 +468,11 @@ export class Defense {
       if (target?.m) {
         if (f.cd <= 0) {
           f.cd = 1 / f.rate;
-          const m = target.m, def = memberStats(m), dmg = Math.max(1, Math.round(f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
+          const m = target.m, def = memberStats(m), dmg = Math.max(1, Math.round((m.rare === 'stone' ? 0.9 : 1) * f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => {
             if (m.hp <= 0) return;
             m.hp = Math.max(0, m.hp - dmg); this.float(m.c.root.position, m.c.height, `-${dmg}`, '#ff8a7a'); this.battle.renderParty();
-            if (m.hp <= 0 && !m.stay) { m.roam = false; this.ui.toast(`${m.c.name} 倒下了，今晚不能再戰`, '#ff8a7a'); }
+            if (m.hp <= 0) { this.onBeastDown?.(m); if (!m.stay) { m.roam = false; this.ui.toast(`${m.c.name} 倒下了，今晚不能再戰`, '#ff8a7a'); } }
           };
           if (f.range > 2) this.fire(pos, 0.5, () => m.c.root.position.clone().setY(m.c.root.position.y + m.c.height * 0.6), f.c.species.element, apply); else apply();
         }

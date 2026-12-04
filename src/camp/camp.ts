@@ -1,3 +1,4 @@
+import { sink } from '../world/sink';
 import { Beacons } from './beacons';
 import { Roster } from './roster';
 import { BeastCard } from './beastCard';
@@ -60,6 +61,15 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const MENUS = ['campfire', 'forge'];
+/** Chapter 1 opens one system a day (planning spec 「第1章 委託與收尾」): the day each building can first be built. */
+const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 2, tower: 2, farm: 2, wall: 2, forge: 4 };
+/** Morning report: what opens today, and who brings it up. */
+const OPEN_TODAY: Record<number, string> = {
+  2: '今天開放：建造、契獸小屋、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
+  3: '今天開放：防守點、柵欄、派駐信標、委託板（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
+  4: '今天開放：鍛造爐、護符（鈴姐：「爐子生火啦，要不要打個護符？」）',
+  5: '今天開放：全部（歐拉：「今晚吃頓好的，大家都準備好了。」）',
+};
 /** Buildings a raider that breaks in can damage (not the fire, den or storage: no kicking beasts out or overflowing the bag). */
 const DAMAGEABLE = ['forge', 'tower', 'farm', 'wall'];
 type Loot = Partial<Record<Res, number>>;
@@ -91,7 +101,7 @@ export class Camp {
   private prompt = document.createElement('div');
   private fade = document.createElement('div');
   private near: Plot | null = null;
-  private stats = { raidsBeaten: 0, stolen: 0 };
+  stats = { raidsBeaten: 0, stolen: 0 };
   private watch = false; // the player pressed N: let the sun go down
   night: WildNight;
   defense: Defense;
@@ -170,6 +180,8 @@ export class Camp {
     this.defense.useFineStone = () => spendLoot('fine_stone');
     this.roster = new Roster(battle, this.beacons, this);
     battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();
+    this.defense.openDay = this.beacons.openDay = () => this.day; sink.day = this.day;
+    this.defense.extra = d => d >= 6 ? Math.min(3, d - 5) : 0;
     this.card = new BeastCard(battle); this.roster.card = this.card; this.card.bindMouse();
     this.card.move = (m, to) => this.roster.move(m, to);
     this.card.lootCount = id => this.bag.loot[id] ?? 0;
@@ -198,7 +210,7 @@ export class Camp {
   breakIn(name: string): Loot {
     const loot: Loot = {};
     for (const r of ['wood', 'stone', 'berry'] as Res[]) { const have = this.explore.inv[r], n = Math.min(have, Math.max(2, Math.ceil(have * 0.15))); if (n > 0) { this.explore.spend(r, n); loot[r] = n; } }
-    this.stats.stolen++; this.breaks++;
+    this.stats.stolen++; this.breaks++; if (Object.keys(loot).length) this.onTheft?.(1);
     const pool = DAMAGEABLE.filter(id => (this.lv[id] ?? 0) > 0 && !this.damaged.includes(id));
     let hit = '';
     if (pool.length) {
@@ -211,6 +223,7 @@ export class Camp {
     return loot;
   }
   recover(loot: Loot) {
+    if (Object.keys(loot).length) this.onTheft?.(-1);
     for (const r of Object.keys(loot) as Res[]) this.explore.give(r, loot[r]!);
     if (Object.keys(loot).length) this.toast(`搶回了 ${this.lootText(loot)}！`, '#9ff0a0');
   }
@@ -290,6 +303,7 @@ export class Camp {
     const p = this.near; if (!p || this.over) return;
     if (this.damaged.includes(p.id)) return this.repair(p);
     const lv = this.lv[p.id] ?? 0; if (lv >= (MAX_LV[p.id] ?? 3)) return;
+    if (lv === 0 && this.day < (UNLOCK_DAY[p.id] ?? 1)) return this.toast(`${BUILDINGS.find(b => b.id === p.id)!.name}第 ${UNLOCK_DAY[p.id]} 天開放`, '#ffd27a');
     const locked = lv === 0 ? this.lock(p.id) : null; if (locked) return this.toast(locked, '#ffd27a');
     if (lv >= (CH1_LV[p.id] ?? 99)) return this.toast('需要第 2 章的素材才能再升級', '#ffd27a');
     const cost = COSTS[p.id][lv];
@@ -319,7 +333,7 @@ export class Camp {
   }
 
   private startNight() {
-    this.nightStarted = true; this.cheered = false;
+    this.nightStarted = true; this.cheered = false; this.onNightStart?.();
     if (this.planDay !== this.day) this.makePlan();
     this.defense.start();
     this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
@@ -329,6 +343,17 @@ export class Camp {
     const w = this.worker('tower'), r = this.defense.bossRoute();
     if (w && r) this.planText += `，${w.c.name}看到頭目會從${r}來`;
   }
+  /** Set by the chapter: the morning after (was there a night, was it held); returns extra report lines. */
+  onMorning?: (night: boolean, held: boolean) => string[];
+  /** Set by the chapter: night falls. */
+  onNightStart?: () => void;
+  /** Set by the chapter: supplies were stolen (+1) or won back (−1). */
+  onTheft?: (k: number) => void;
+  freeMode = false;
+  /** Set by the chapter: the commission board has the player's attention (no camp prompt). */
+  quiet = false;
+  /** Set by the chapter: rare-charm and campfire-star options at the forge. */
+  forgeExtra?: () => { label: string; cost?: Cost; ok?: boolean; run: () => string | void }[];
   /** Set by the story: a reason a building can't be built yet (null = free). */
   lock: (id: string) => string | null = () => null;
   /** Set by the story: the chapter boss fell. */
@@ -358,14 +383,17 @@ export class Camp {
   private morning() {
     for (const w of this.raiders()) { this.wild.release(w); w.c.dispose(); }
     // held only if nobody broke in; 3+ break-ins turn the camp over (worse sleep, half the overnight work)
-    if (this.nightStarted && !this.breaks) this.stats.raidsBeaten++;
+    const held = this.nightStarted && !this.breaks;
+    if (held) this.stats.raidsBeaten++;
+    if (this.nightStarted && this.breaks) (this.stats as { brokenNights?: number }).brokenNights = ((this.stats as { brokenNights?: number }).brokenNights ?? 0) + 1;
+    const nightWas = this.nightStarted;
     const messy = this.breaks >= 3; this.breaks = 0;
     for (const o of this.thieves) { o.tag.remove(); if (this.wild.list.includes(o.w)) { this.wild.release(o.w); o.w.c.dispose(); } } this.thieves = [];
     this.nightStarted = false; this.watch = false;
     this.night.morning(); this.defense.morning();
-    if (this.day >= DAYS) { this.day++; this.hour = 7; this.save(); this.summary(); return; }
     for (const m of this.battle.party) if (m.log && (!m.stay || m.posted || m.away)) m.log.out++;
-    this.day++;
+    this.day++; sink.day = this.day;
+    const extra = this.onMorning?.(nightWas, held) ?? [];
     // today's weather: day 1 and the boss night's day are always clear
     weather.now = this.day <= 1 || (this.bossReady() && !this.chapterClear) ? 'sun' : rollWeather();
     this.puddles.set(this.day);
@@ -383,29 +411,9 @@ export class Camp {
     // bond: a day out together
     for (const m of this.battle.party) { if (!m.stay || m.posted) addBond(m, 1); m.posted = false; }
     this.battle.save();
-    this.banner(`第 ${this.day} 天`, [`${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, this.day === DAYS ? '最後一天了' : `還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天`, [`${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();
   }
-
-  private summary() {
-    this.over = true;
-    const total = Object.values(this.lv).reduce((a, b) => a + b, 0);
-    const party = this.battle.party, best = Math.max(...party.map(m => m.lv));
-    const score = total * 100 + party.length * 150 + party.reduce((a, m) => a + m.lv * 50, 0) + this.stats.raidsBeaten * 120 - this.stats.stolen * 40;
-    const el = document.createElement('div'); el.className = 'summary';
-    el.innerHTML = `<h2>五天過去了</h2>
-      <div class="sgrid"><div><b>${party.length}</b>隻契獸</div><div><b>Lv${best}</b>最高等級</div><div><b>${total}</b>建築等級合計</div><div><b>${this.stats.raidsBeaten}</b>次守夜</div></div>
-      <p>${party.map(m => `${m.c.name} Lv${m.lv}`).join('、')}</p>
-      <div class="score">評分 ${score}</div>
-      <div class="btns"><button data-a="again">再玩一輪</button><button data-a="free">繼續自由探索</button></div>`;
-    document.body.appendChild(el);
-    el.querySelector('[data-a=again]')!.addEventListener('click', () => {
-      try { Object.keys(localStorage).filter(k => k.startsWith('bf.')).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
-      location.reload();
-    });
-    el.querySelector('[data-a=free]')!.addEventListener('click', () => { el.remove(); this.over = false; this.freeMode = true; });
-  }
-  private freeMode = false;
 
   // ------------------------------------------------------------------ building menus (F)
   private menuEl = document.createElement('div');
@@ -442,6 +450,7 @@ export class Camp {
         run: () => { m.stay = !m.stay; if (!m.stay) { m.job = undefined; this.defense.forget(m); } this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
       }));
     }
+    if (id === 'forge') this.opts.push(...(this.forgeExtra?.() ?? []));
     const head = id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻 · 留守 ${party.filter(m => m.stay).length} / ${this.stayMax()} 隻（Tab 總覽可以安排工作）` : '';
     const inv = this.explore.inv, have = (['wood', 'stone', 'berry', 'crystal'] as Res[]).map(r => `${RES_INFO[r].name} ${inv[r]}`).join('　');
     this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}` + this.opts.map((o, i) =>
@@ -468,7 +477,7 @@ export class Camp {
       const rate = dawn ? 2 / DAWN_SEC : this.isNight ? 9 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12 / DAY_SEC;
       this.hour += dt * rate;
       if (this.hour >= 24) this.hour -= 24;
-      if (!this.nightStarted && was < NIGHT_H && this.hour >= NIGHT_H && (this.day <= DAYS || this.freeMode)) this.startNight();
+      if (!this.nightStarted && was < NIGHT_H && this.hour >= NIGHT_H) this.startNight();
       if (was < 6 && this.hour >= 6) this.morning();
       if (was < PREP_H && this.hour >= PREP_H) this.beacons.dusk();
       if (was < 16 && this.hour >= 16 && !this.inCamp) this.toast('噹——16:00，太陽快下山了，該回營地了', '#ffd27a');
@@ -519,12 +528,13 @@ export class Camp {
     for (const p of this.plots) { const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
     this.near = best;
     if (this.menuEl.isConnected && best?.id !== this.menuId) this.menuEl.remove();
-    if (best && !this.battle.active && !this.over) {
+    if (best && !this.battle.active && !this.over && !this.quiet) {
       const lv = this.lv[best.id] ?? 0, b = BUILDINGS.find(x => x.id === best!.id)!;
       const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
       if (lv > 0 && MENUS.includes(best.id) && !this.damaged.includes(best.id)) lines.push(`<kbd>F</kbd> ${MENU_NAME[best.id]}`);
       if (lv > 0 && best.id === 'den') lines.push('<kbd>F</kbd> 契獸總覽（出營／留守／工作）');
       if (this.damaged.includes(best.id)) lines.push(`<span style="color:#ff9a8a">⚠ 受損：效果失效</span><br><kbd>B</kbd> 修理：${this.costText(this.repairCost(best.id))}${this.isNight || this.hour >= PREP_H ? '<br><small>白天才能修</small>' : ''}`);
+      else if (lv === 0 && this.day < (UNLOCK_DAY[best.id] ?? 1)) lines.push(`<small>🔒 第 ${UNLOCK_DAY[best.id]} 天開放</small>`);
       else if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
       else if (lv < (MAX_LV[best.id] ?? 3)) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
       else lines.push('<small>已經是最高等級</small>');
@@ -544,7 +554,7 @@ export class Camp {
       : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），好了按 N`
       : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），19:30 入夜（N 立刻開始）`
       : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
-    this.clock.innerHTML = `<b>第 ${Math.min(this.day, DAYS)} / ${DAYS} 天</b> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>`;
+    this.clock.innerHTML = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>`;
   }
 
   private banner(title: string, sub: string, long = false) {
