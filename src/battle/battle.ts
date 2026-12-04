@@ -28,15 +28,15 @@ export const BASE: Record<string, Base> = {
   stonehound: { hp: 120, atk: 11, def: 10, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
   seraph: { hp: 90, atk: 16, def: 6, rate: 1.0, move: 3.2, range: 1.3, skill: '焰翼斬' },
   // partners (numbers line, 「初始契獸重新設計」)
-  kilnbadger: { hp: 70, atk: 13, def: 4, rate: 1.2, move: 3.0, range: 1.0, skill: '爆炎' },
-  sproutwyrm: { hp: 68, atk: 9, def: 4, rate: 1.0, move: 2.8, range: 3.5, skill: '藤縛' },
-  cloudram: { hp: 58, atk: 10, def: 3, rate: 1.5, move: 4.0, range: 1.0, skill: '連鎖雷' },
+  hearthbadger: { hp: 70, atk: 13, def: 4, rate: 1.2, move: 3.0, range: 1.0, skill: '爆炎' },
+  sproutwing: { hp: 68, atk: 9, def: 4, rate: 1.0, move: 2.8, range: 3.5, skill: '藤縛' },
+  cloudlamb: { hp: 58, atk: 10, def: 3, rate: 1.5, move: 4.0, range: 1.0, skill: '連鎖雷' },
 };
 /** How each species' skill works. */
 export const KIND: Record<string, string> = {
   emberfox: 'burst', mossshell: 'heal', voltrhino: 'chain', mushkin: 'drain', dawnwing: 'teamheal',
   bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar', seraph: 'flamewing',
-  kilnbadger: 'kiln', sproutwyrm: 'vine', cloudram: 'cloudchain',
+  hearthbadger: 'kiln', sproutwing: 'vine', cloudlamb: 'cloudchain',
 };
 /** fire → plant → thunder → fire; light and dark hurt each other. */
 const BEATS: Partial<Record<Element, Element[]>> = {
@@ -102,9 +102,9 @@ interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: 
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
 // a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
-  { sp: 'kilnbadger', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1, form: 0 },
-  { sp: 'sproutwyrm', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1, form: 0 },
-  { sp: 'cloudram', lv: 1, xp: 0, seed: 13, shiny: false, hp: -1, form: 0 },
+  { sp: 'hearthbadger', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1, form: 0 },
+  { sp: 'sproutwing', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1, form: 0 },
+  { sp: 'cloudlamb', lv: 1, xp: 0, seed: 13, shiny: false, hp: -1, form: 0 },
 ];
 /** Partners can't be released (the prologue pick sends the other two off by itself). */
 export const isPartner = (m: { sp: string }) => !!spById(m.sp).partner;
@@ -250,6 +250,9 @@ export class Battle {
     const lines: string[] = [];
     for (const m of this.party) if (isPartner(m) && (m.form ?? 0) < 1) {
       const was = m.c.name; m.form = 1; this.rebuildLevels();
+      // glow and particles only (no circle under its feet), in the partner's own colour
+      const col = ({ hearthbadger: '#ffb03a', sproutwing: '#c8ff80', cloudlamb: '#ffe25a' } as Record<string, string>)[m.sp] ?? '#ffe7a0';
+      for (let i = 0; i < 6; i++) setTimeout(() => { if (m.c.root.parent) { this.sparks(m.c.root.position, col, m.c.height * (0.3 + i * 0.15)); this.sparks(m.c.root.position, '#ffffff', m.c.height * 0.6); } m.c.flash(1.2 - i * 0.15); }, i * 220);
       lines.push(`${m.nick ?? was}跟著島心的光覺醒，進化成${m.c.name}！`);
     }
     if (lines.length) { this.renderParty(); this.save(); }

@@ -345,10 +345,10 @@ export const SPECIES: Species[] = [
   },
   // ---------------------------------------------------------------- partners (序章三選一; placeholder voxel looks until the art line's sprites)
   {
-    id: 'kilnbadger', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '爐芯獾', evoName: '爐甲獾', element: 'fire', gait: 'trot',
+    id: 'hearthbadger', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '爐芯獾', evoName: '爐甲獾', element: 'fire', gait: 'trot',
     partner: { forms: ['爐芯獾', '爐甲獾', '熔爐獾', '天爐獾王'], evo: PARTNER_EVO },
     blurb: '圓滾滾的小獾，胸口有一顆像提燈芯的火種，尾巴末端冒火星。頑固、護短，總走在隊伍最前面。越打越熱。',
-    palette: { base: 0x8a5a3a, belly: 0xf2dcb8, dark: 0x2e1e16, accent: 0xff9a3a, glow: 0xffa030, eye: 0x1a0e08, hard: 0xb0583a, soft: 0xf2dcb8 },
+    palette: { base: 0x8c6e5a, belly: 0xf2e4cc, dark: 0x2e2422, accent: 0xd8a040, glow: 0xffa030, eye: 0x2a1408, hard: 0xb4553a, soft: 0xf2e4cc },
     shiny: { base: 0x6a6a78, belly: 0xf0f0f6, dark: 0x22222c, accent: 0x6ab0ff, glow: 0x80c0ff, eye: 0x101020, hard: 0x5a6a9a, soft: 0xf0f0f6 },
     form: {
       ...QUAD,
@@ -365,10 +365,10 @@ export const SPECIES: Species[] = [
     evo: { body: { rx: 0.19, ry: 0.16, rz: 0.27 }, back: { type: 'shell', size: 0.2 }, tail: { len: 0.26 }, glowMarks: true },
   },
   {
-    id: 'sproutwyrm', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '苗翼蜥', evoName: '藤翼蜥', element: 'plant', gait: 'trot',
+    id: 'sproutwing', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '苗翼蜥', evoName: '藤翼蜥', element: 'plant', gait: 'trot',
     partner: { forms: ['苗翼蜥', '藤翼蜥', '森翼龍', '浮森古龍'], evo: PARTNER_EVO },
     blurb: '小蜥蜴，背上一對豆莢做的翅膀，頭頂冒一片嫩芽。安靜、愛曬太陽，會把種子埋在營地。用藤蔓治療隊友、綁住敵人。',
-    palette: { base: 0x6cb04a, belly: 0xe8f0b0, dark: 0x2a4a1e, accent: 0xffd0e0, glow: 0xc8ff80, eye: 0x18200e, hard: 0x4a8a2c, soft: 0x9ad86a },
+    palette: { base: 0x74b648, belly: 0xf0ecb0, dark: 0x2e5a2a, accent: 0xc8ec7a, glow: 0xfff07a, eye: 0x10200a, hard: 0x9ad04e, soft: 0x3f9a3a },
     shiny: { base: 0xd8b04a, belly: 0xfff0c8, dark: 0x5a3a12, accent: 0xff8aa0, glow: 0xffe080, eye: 0x2a1408, hard: 0xb07a2a, soft: 0xffd27a },
     form: {
       ...QUAD,
@@ -385,10 +385,10 @@ export const SPECIES: Species[] = [
     evo: { body: { rz: 0.3, ry: 0.1 }, back: { count: 5, size: 0.11, flowers: 4 }, tail: { len: 0.44 }, glowMarks: true },
   },
   {
-    id: 'cloudram', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '雲絮羊', evoName: '雷絨羊', element: 'thunder', gait: 'hop',
+    id: 'cloudlamb', rarity: 0, habitat: '序章夥伴（野外不出現）', name: '雲絮羊', evoName: '雷絨羊', element: 'thunder', gait: 'trot',
     partner: { forms: ['雲絮羊', '雷絨羊', '霆角羊', '天穹雷羊'], evo: PARTNER_EVO },
     blurb: '小羊，身上的毛是一團雷雲，角是兩道小閃電。好動、怕寂寞，打雷時會興奮。速度快，常常打出暴擊，連鎖雷能打一群。',
-    palette: { base: 0xe6e8f2, belly: 0xfafaff, dark: 0x3a3e5a, accent: 0xffd23a, glow: 0xffe25a, eye: 0x101018, hard: 0xffd23a, soft: 0xb8bed8 },
+    palette: { base: 0x8a94b8, belly: 0xc4cce2, dark: 0x343850, accent: 0xffe25a, glow: 0xffe25a, eye: 0x1a1a2a, hard: 0x5c6690, soft: 0xeef0f8 },
     shiny: { base: 0x4a4e6a, belly: 0x8a8ea8, dark: 0x16182a, accent: 0x7af0ff, glow: 0x9affff, eye: 0x0a1a20, hard: 0x7af0ff, soft: 0x30344c },
     form: {
       ...QUAD,
