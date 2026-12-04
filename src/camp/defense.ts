@@ -30,8 +30,8 @@ const vec = (deg: number): [number, number] => [Math.sin(deg * Math.PI / 180), -
 const angOf = (x: number, z: number) => ((Math.atan2(x - CAMP.x, -(z - CAMP.z)) * 180 / Math.PI) + 360) % 360;
 const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CAMP.x + x * r, z: CAMP.z + z * r }; };
-const START_R = 40, POST_R = 11, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
-const DETECT = 10, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
+const START_R = 40, POST_R = 12, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
+const DETECT = 11, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
 interface Slot { id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe }
 interface Fence { name: string; deg: number; x: number; z: number; hp: number; g?: THREE.Group }
