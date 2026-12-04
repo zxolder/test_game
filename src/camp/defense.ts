@@ -6,7 +6,7 @@ import { Rng } from '../core/rng';
 import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/species';
-import { BASE, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
+import { BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
 import { elMod, weather } from '../world/weather';
@@ -366,7 +366,10 @@ export class Defense {
     mm.cd = (mm.cd ?? 0.5) - dt;
     if (mm.cd > 0 || Math.hypot(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z) > reach) return;
     mm.cd = 1 / st.rate;
-    const el = spById(m.sp).element, raw = st.atk * (0.9 + Math.random() * 0.2) * mul, ranged = BASE[m.sp].range > 2;
+    // 爐芯獾 越打越熱 at night too: +5% per hit up to +30%, back to 0 after 5 s without attacking
+    const hm = m as Member & { heat?: number; heatT?: number }; let hk = 1;
+    if (KIND[m.sp] === 'kiln') { if (this.time - (hm.heatT ?? -99) > 5) hm.heat = 0; hk = 1 + Math.min(0.3, (hm.heat ?? 0) * 0.05); hm.heat = (hm.heat ?? 0) + 1; hm.heatT = this.time; }
+    const el = spById(m.sp).element, raw = st.atk * hk * (0.9 + Math.random() * 0.2) * mul, ranged = BASE[m.sp].range > 2;
     if (!high) turnTo(m.c.root, Math.atan2(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z), 1);
     if (ranged) this.fire(pos, 0.6, this.foeAim(t), el, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m, team); });
     else this.hurtFoe(t, raw, el, m.c.name, m, team);
