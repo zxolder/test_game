@@ -405,6 +405,8 @@ export class Explore {
 
   /** Map markers supplied by the world (ruins, nests, NPC homes). */
   markers: () => MapMark[] = () => [];
+  /** Night defence: where tonight's raiders come from (world x/z directions), drawn as red arrows on the minimap rim. */
+  threats: [number, number][] = [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -443,6 +445,18 @@ export class Explore {
       this.goldRing(c, x, z, 10);
       up(x, z, () => drawIcon(c, t.icon, 0, 0, 1, out || !this.seen(t.x, t.z) ? 0.8 : 1));
       if (out) { c.save(); c.translate(x, z); c.rotate(Math.atan2(z, x)); c.fillStyle = '#ffd25a'; c.beginPath(); c.moveTo(13, 0); c.lineTo(8, -4); c.lineTo(8, 4); c.closePath(); c.fill(); c.restore(); }
+    }
+    // tonight's raid directions (night defence): red arrows on the rim, pulsing
+    if (this.threats.length) {
+      const a = 0.65 + Math.sin(performance.now() / 180) * 0.35;
+      for (const [dx, dz] of this.threats) {
+        const l = Math.hypot(dx, dz), x = dx / l * (R + 2), z = dz / l * (R + 2);
+        c.save(); c.translate(x, z); c.rotate(Math.atan2(z, x)); c.globalAlpha = a;
+        c.fillStyle = '#1a0806'; c.beginPath(); c.moveTo(9, 0); c.lineTo(-5, -8); c.lineTo(-2, 0); c.lineTo(-5, 8); c.closePath(); c.fill();
+        c.fillStyle = '#ff4a3a'; c.beginPath(); c.moveTo(7, 0); c.lineTo(-3.5, -6); c.lineTo(-1, 0); c.lineTo(-3.5, 6); c.closePath(); c.fill();
+        c.restore();
+      }
+      c.globalAlpha = 1;
     }
     c.restore();
     // player, always centred and pointing up (the map turns with the camera)

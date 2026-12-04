@@ -92,7 +92,7 @@ const store = {
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
 interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog }
-export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number } }
+export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
 const START: MemberData[] = [
   { sp: 'emberfox', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1 },
   { sp: 'mossshell', lv: 1, xp: 0, seed: 12, shiny: false, hp: -1 },
@@ -485,6 +485,7 @@ export class Battle {
     let slot = 0;
     this.party.forEach(m => {
       const g = m.c.root.position, post = this.posting ? m.post : undefined;
+      if (m.roam && this.posting) { if (!m.post) slot++; return; } // the night defence moves it
       if (post) {
         // guarding: hop onto the post, face outward
         if (Math.hypot(post.x - g.x, post.z - g.z) > 0.3) g.set(post.x, post.y, post.z);
@@ -872,7 +873,7 @@ export class Battle {
   }
 }
 
-function turnTo(g: THREE.Object3D, want: number, k: number) {
+export function turnTo(g: THREE.Object3D, want: number, k: number) {
   let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
   g.rotation.y += dr * Math.min(1, k);
 }

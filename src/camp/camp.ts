@@ -32,7 +32,7 @@ import { lordTitle } from '../world/lordTitle';
 
 type Cost = Partial<Record<Res, number>>;
 // beast den: how many come along / stay at camp, by den level (0 = not built yet)
-const DEN_OUT = [3, 3, 3, 4, 4, 5, 5], DEN_STAY = [0, 3, 5, 7, 10, 13, 16];
+const DEN_OUT = [3, 3, 3, 4, 4, 5, 5], DEN_STAY = [0, 4, 8, 12, 16, 20, 24];
 /** Highest level per building, and the highest one chapter 1 lets you build. */
 const MAX_LV: Record<string, number> = { den: 6 };
 const CH1_LV: Record<string, number> = { den: 2 };
@@ -134,6 +134,7 @@ export class Camp {
     });
     this.defense = new Defense(stage.scene, terrain, battle, explore, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), breakIn: n => this.breakIn(n), recover: l => this.recover(l), lootTag: l => this.lootTag(l),
+      buildings: () => this.plots.filter(o => o.id !== 'campfire' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
     });
     this.defense.onBoss = () => this.clearChapter();
     // knocked down during the night raid: the fire burns low (posts fight at 70%) and you wake beside it 10 s later
@@ -415,7 +416,7 @@ export class Camp {
     this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
   }
   outMax() { return DEN_OUT[this.lv.den ?? 0] ?? 5; }
-  stayMax() { return DEN_STAY[this.lv.den ?? 0] ?? 16; }
+  stayMax() { return DEN_STAY[this.lv.den ?? 0] ?? 24; }
   /** The beast working at a building, if its element fits the job. */
   worker(id: string) {
     const j = JOBS.find(o => o.id === id); if (!j || !(this.lv[id] ?? 0) || this.damaged.includes(id)) return undefined;
@@ -438,7 +439,7 @@ export class Camp {
       const out = party.filter(m => !m.stay).length;
       this.opts = party.map(m => ({
         label: `${m.c.name} Lv${m.lv}：${m.away ? '派駐中' : m.stay ? '留守營地（回復快、可派駐）' : '出營跟隨'}`, ok: m.away ? false : m.stay ? out < this.outMax() : out > 1 && party.filter(o => o.stay).length < this.stayMax(),
-        run: () => { m.stay = !m.stay; if (!m.stay) m.job = undefined; this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
+        run: () => { m.stay = !m.stay; if (!m.stay) { m.job = undefined; this.defense.forget(m); } this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
       }));
     }
     const head = id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻 · 留守 ${party.filter(m => m.stay).length} / ${this.stayMax()} 隻（Tab 總覽可以安排工作）` : '';
