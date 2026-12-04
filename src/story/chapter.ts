@@ -28,6 +28,7 @@ interface Save {
   q: Partial<Record<QId, QS>>; track: string[]; posted: { id: BoardId; day: number }[]; stars: number; heartMade: boolean;
   charms: Record<RareCharm, number>; egg: { at: 'none' | 'world' | 'carry' | 'fire' | 'hatched'; day: number }; shard?: { x: number; z: number };
   lords: number; species: string[]; theft: number; downs: number; rated?: boolean;
+  /** Bell's trades today: day and count per trade */ trade?: { day: number; n: Record<string, number> };
 }
 const KEY = 'bf.ch1q';
 /** The board's five commissions. */
@@ -38,6 +39,15 @@ const BOARD: Record<BoardId, { name: string; desc: string; reward: string }> = {
   b_shard: { name: '調查：壁畫碎片', desc: '到已點亮的遺跡附近找發光的碎片（F 撿起）', reward: '歐拉的壁畫故事、紋石 1' },
   b_safe: { name: '防衛：無人受傷', desc: '接下當晚，沒有任何契獸倒下', reward: '營火之星 1' },
 };
+/** 鈴姐交易 (barter, F at her stall; each line twice a day, 純晶 once). */
+const TRADES: { id: string; give: string; take: string; get: string; getName: string; max: number; note?: string }[] = [
+  { id: 'feather', give: 'crystal:1', take: '晶石 1', get: 'homefeather', getName: '歸巢羽 1', max: 2 },
+  { id: 'honey', give: 'berry:4', take: '漿果 4', get: 'honeyberry', getName: '蜜漿果 1', max: 2 },
+  { id: 'fstone', give: 'stone:6', take: '石材 6', get: 'fine_stone', getName: '紋石 1', max: 2 },
+  { id: 'fwood', give: 'wood:6', take: '木材 6', get: 'fine_wood', getName: '香木 1', max: 2 },
+  { id: 'pure', give: 'crystal:5', take: '晶石 5', get: 'purecrystal', getName: '純晶 1', max: 1 },
+  { id: 'core', give: 'core', take: '任一物種之核 1', get: 'crystal:4', getName: '晶石 4', max: 2, note: '物種之核第 2 章進化會用到' },
+];
 const NPC_Q: Partial<Record<QId, NpcId>> = { kuri2: 'kuri', kuri3: 'kuri', ola1: 'ola' };
 const BOARD_POS = { x: CAMP.x + 4, z: CAMP.z };
 const EGG_POS = { x: CAMP.x + 108, z: CAMP.z + 10 };
@@ -62,6 +72,8 @@ export interface ChapterHost {
   questDone(id: string): boolean;
   questOn(id: string): boolean;
   moveKuri(x: number, z: number): void;
+  flag(f: string): boolean;
+  nearBell(): boolean;
 }
 
 export class Chapter {
@@ -109,7 +121,7 @@ export class Chapter {
       if (this.panel.isConnected && /^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); this.toggleTrack(+e.code.slice(5) - 1); return; }
       if (this.menu.isConnected) {
         if (e.code === 'KeyF' || e.code === 'Escape') { this.menu.remove(); e.stopImmediatePropagation(); }
-        else if (/^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); this.boardPick(+e.code.slice(5) - 1); }
+        else if (/^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); if (this.trading) this.tradePick(+e.code.slice(5) - 1); else this.boardPick(+e.code.slice(5) - 1); }
         return;
       }
       if (e.code === 'KeyF' && this.near && !this.battle.active) {
@@ -120,7 +132,7 @@ export class Chapter {
       }
     }, { capture: true });
     this.panel.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) this.toggleTrack(+r.dataset.i!); });
-    this.menu.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) this.boardPick(+r.dataset.i!); });
+    this.menu.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) { if (this.trading) this.tradePick(+r.dataset.i!); else this.boardPick(+r.dataset.i!); } });
     addEventListener('bf:lord', e => {
       this.s.lords++;
       const d = (e as CustomEvent<LordEvent>).detail, q = this.s.q.b_lord;
@@ -176,6 +188,7 @@ export class Chapter {
   }
   /** Talking to an NPC: give or take a commission. Returns true when it handled the talk. */
   talk(n: NpcId) {
+    if (n === 'bell' && this.host.flag('trade')) { this.openTrade(); return true; }
     for (const id of Object.keys(NPC_Q) as QId[]) {
       if (NPC_Q[id] !== n) continue;
       if (this.readyNow(id)) { this.turnIn(id); return true; }
@@ -206,6 +219,35 @@ export class Chapter {
     if (this.menu.isConnected) this.renderBoard();
   }
 
+  // ---------------------------------------------------------------- Bell's barter
+  private trading = false;
+  get menuOpen() { return this.menu.isConnected; }
+  private openTrade() { this.trading = true; this.renderTrade(); document.body.appendChild(this.menu); }
+  private renderTrade() {
+    const d = this.camp.day; if (this.s.trade?.day !== d) this.s.trade = { day: d, n: {} };
+    const inv = this.explore.inv, core = Object.keys(this.camp.bag.loot).find(k => k.startsWith('core_') && (this.camp.bag.loot[k] ?? 0) > 0);
+    this.menu.innerHTML = `<h3>鈴姐的行商攤</h3><p>「這座島上沒有錢喔，拿東西來換～」每樣每天限換 ${2} 次（純晶 1 次）。</p>` + TRADES.map((t, i) => {
+      const used = this.s.trade!.n[t.id] ?? 0, [r, k] = t.give.split(':'), have = t.give === 'core' ? !!core : inv[r as 'wood'] >= +k;
+      return `<div class="opt ${used >= t.max || !have ? 'off' : ''}" data-i="${i}"><kbd>${i + 1}</kbd>${t.take} → ${t.getName}<small>今天還能換 ${t.max - used} 次${t.note ? ` · ${t.note}` : ''}</small></div>`;
+    }).join('') + `<p class="have">持有：木材 ${inv.wood}　石材 ${inv.stone}　漿果 ${inv.berry}　晶石 ${inv.crystal}</p><p><kbd>F</kbd> 關閉</p>`;
+  }
+  private tradePick(i: number) {
+    const t = TRADES[i]; if (!t) return;
+    const used = this.s.trade!.n[t.id] ?? 0; if (used >= t.max) return this.camp.toast('今天這個換完了，明天再來', '#ffd27a');
+    if (t.give === 'core') {
+      const core = Object.keys(this.camp.bag.loot).find(k => k.startsWith('core_') && (this.camp.bag.loot[k] ?? 0) > 0);
+      if (!core) return this.camp.toast('沒有物種之核', '#ff8a7a');
+      this.camp.bag.takeLoot(core);
+    } else {
+      const [r, k] = t.give.split(':') as ['wood', string];
+      if (this.explore.inv[r] < +k) return this.camp.toast(`${t.take.split(' ')[0]}不夠`, '#ff8a7a');
+      this.explore.spend(r, +k);
+    }
+    if (t.get.includes(':')) { const [r, k] = t.get.split(':') as ['crystal', string]; this.explore.give(r, +k); } else this.camp.bag.addLoot(t.get, 1);
+    this.s.trade!.n[t.id] = used + 1; this.save();
+    this.camp.toast(`換到了 ${t.getName}`, '#ffe7a0'); this.renderTrade();
+  }
+
   // ---------------------------------------------------------------- board
   private boardList() {
     const out: { id: BoardId; kind: 'take' | 'turn' | 'wait'; day: number }[] = [];
@@ -213,7 +255,7 @@ export class Chapter {
     for (const id of Object.keys(BOARD) as BoardId[]) { const q = this.s.q[id]; if (q && q.s !== 'done') out.push({ id, kind: this.readyNow(id) ? 'turn' : 'wait', day: q.day }); }
     return out;
   }
-  private openBoard() { this.renderBoard(); document.body.appendChild(this.menu); }
+  private openBoard() { this.trading = false; this.renderBoard(); document.body.appendChild(this.menu); }
   private renderBoard() {
     const list = this.boardList(), d = this.camp.day;
     this.menu.innerHTML = `<h3>${icon('board', 20)} 委託板</h3><p>每天早上貼一張，貼出後 2 天內要交，同時最多 2 張。</p>` + (list.length ? list.map((o, i) =>
@@ -255,7 +297,7 @@ export class Chapter {
       const gone = new Set<BoardId>();
       for (const p of this.s.posted.filter(old)) { gone.add(p.id); lines.push(`委託板：「${BOARD[p.id].name}」過期撕掉了`); }
       this.s.posted = this.s.posted.filter(p => !old(p));
-      for (const id of Object.keys(BOARD) as BoardId[]) { const q = this.s.q[id]; if (q && q.s !== 'done' && old(q)) { gone.add(id); delete this.s.q[id]; this.s.track = this.s.track.filter(o => o !== id); lines.push(`委託「${BOARD[id].name}」過期了`); } }
+      for (const id of Object.keys(BOARD) as BoardId[]) { const q = this.s.q[id]; if (q && q.s !== 'done' && !this.readyNow(id) && old(q)) { gone.add(id); delete this.s.q[id]; this.s.track = this.s.track.filter(o => o !== id); lines.push(`委託「${BOARD[id].name}」過期了`); } }
       const up = this.s.posted.length + (Object.keys(BOARD) as BoardId[]).filter(id => this.s.q[id] && this.s.q[id]!.s !== 'done').length;
       const pool = (Object.keys(BOARD) as BoardId[]).filter(id => !this.s.q[id] && !gone.has(id) && !this.s.posted.some(p => p.id === id));
       if (up < 2 && pool.length) { const id = pool[Math.floor(Math.random() * pool.length)]; this.s.posted.push({ id, day: d }); lines.push(`委託板貼出新委託：${BOARD[id].name}`); }
@@ -359,7 +401,7 @@ export class Chapter {
     else if (this.s.egg.at === 'world' && Math.hypot(p.x - EGG_POS.x, p.z - EGG_POS.z) < 2.2) this.near = 'egg';
     else if (sh && Math.hypot(p.x - sh.x, p.z - sh.z) < 2.2) this.near = 'shard';
     this.camp.quiet = this.near === 'board';
-    if (this.menu.isConnected && this.near !== 'board') this.menu.remove();
+    if (this.menu.isConnected && (this.trading ? !this.host.nearBell() : this.near !== 'board')) this.menu.remove();
     if (this.near && !this.menu.isConnected && !this.battle.active) {
       const at = this.near === 'board' ? { x: BOARD_POS.x, y: 2.6, z: BOARD_POS.z } : this.near === 'egg' ? { ...EGG_POS, y: 1 } : { x: sh!.x, y: 1.4, z: sh!.z };
       const v = new THREE.Vector3(at.x, heightAt(at.x, at.z) + at.y, at.z).project(cam);

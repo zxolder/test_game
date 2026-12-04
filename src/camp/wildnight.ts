@@ -61,13 +61,16 @@ export class WildNight {
   }
   private drop(t: Torch) { t.l.intensity = 0; disposeGroup(t.g); }
 
+  /** Set by the camp: use a 歸巢羽 from the bag if there is one. */
+  useFeather?: () => boolean;
   private feather() {
     if (this.battle.active) return;
     if (Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < CAMP_R) return;
-    if (this.explore.inv.crystal < 1) return this.ui.toast('歸巢羽要 1 晶石', '#ff8a7a');
-    this.explore.spend('crystal', 1);
+    const own = this.useFeather?.() ?? false;
+    if (!own && this.explore.inv.crystal < 1) return this.ui.toast('歸巢羽要 1 晶石', '#ff8a7a');
+    if (!own) this.explore.spend('crystal', 1);
     this.ui.fadeTo(() => { this.player.p.set(CAMP.x + 0.5, 0, CAMP.z + 2.8); });
-    this.ui.toast('歸巢羽帶你回到營火旁（晶石 -1）', '#bfe6ff');
+    this.ui.toast(`歸巢羽帶你回到營火旁（${own ? '歸巢羽' : '晶石'} -1）`, '#bfe6ff');
   }
 
   private safe(x: number, z: number) {

@@ -178,6 +178,7 @@ export class Camp {
     const spendLoot = (id: string, peek = false) => { if (!(this.bag.loot[id] ?? 0)) return false; if (!peek) this.bag.takeLoot(id); return true; };
     battle.useHoney = peek => spendLoot('honeyberry', peek);
     this.defense.useFineStone = () => spendLoot('fine_stone');
+    this.spendLoot = spendLoot;
     this.roster = new Roster(battle, this.beacons, this);
     battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();
     this.defense.openDay = this.beacons.openDay = () => this.day; sink.day = this.day;
@@ -198,6 +199,7 @@ export class Camp {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s),
       fadeTo: fn => { this.fade.classList.add('on'); setTimeout(() => { fn(); this.fade.classList.remove('on'); }, 600); },
     });
+    this.night.useFeather = () => spendLoot('homefeather');
     this.apply();
   }
 
@@ -350,6 +352,8 @@ export class Camp {
   /** Set by the chapter: supplies were stolen (+1) or won back (−1). */
   onTheft?: (k: number) => void;
   freeMode = false;
+  private holdT = 0;
+  private spendLoot!: (id: string, peek?: boolean) => boolean;
   /** Set by the chapter: the commission board has the player's attention (no camp prompt). */
   quiet = false;
   /** Set by the chapter: rare-charm and campfire-star options at the forge. */
@@ -451,6 +455,12 @@ export class Camp {
       }));
     }
     if (id === 'forge') this.opts.push(...(this.forgeExtra?.() ?? []));
+    // 島心大餐 (day 5 on): berries 4 + 蜜漿果 + 香木, eaten on the spot: heal, attack +20%, contract +10% until morning
+    if (id === 'campfire' && this.day >= 5) {
+      const has = (this.bag.loot.honeyberry ?? 0) > 0 && (this.bag.loot.fine_wood ?? 0) > 0;
+      this.opts.push({ label: `島心大餐：全隊回復全滿、攻擊 +20%、締約 +10%（到隔天早上，不和烤肉串、晶光茶疊加）<small>漿果 4、蜜漿果 1、香木 1${has ? '' : '（蜜漿果和香木在豐饒點或鈴姐那裡換）'}</small>`, cost: { berry: 4 }, ok: has && this.battle.atkBuff <= 1 && this.battle.tempContract <= 0,
+        run: () => { this.spendLoot('honeyberry'); this.spendLoot('fine_wood'); this.battle.healAll(1); this.battle.atkBuff = 1.2; this.battle.tempContract = 0.1; this.battle.renderParty(); return '大家圍著營火吃了一頓島心大餐！'; } });
+    }
     const head = id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻 · 留守 ${party.filter(m => m.stay).length} / ${this.stayMax()} 隻（Tab 總覽可以安排工作）` : '';
     const inv = this.explore.inv, have = (['wood', 'stone', 'berry', 'crystal'] as Res[]).map(r => `${RES_INFO[r].name} ${inv[r]}`).join('　');
     this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}` + this.opts.map((o, i) =>
@@ -477,6 +487,9 @@ export class Camp {
       const rate = dawn ? 2 / DAWN_SEC : this.isNight ? 9 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12 / DAY_SEC;
       this.hour += dt * rate;
       if (this.hour >= 24) this.hour -= 24;
+      // the night waits at 04:30 until the last wave is beaten (at most 90 s, so a boss you can't beat still ends the night)
+      if (this.defense.active && !this.defense.done && this.hour >= 4.5 && this.hour < 6 && this.holdT < 90) { this.hour = 4.5; this.holdT += dt; if (this.holdT <= dt) this.toast('天快亮了，但夜襲還沒結束：打完最後一波才會天亮', '#ffd27a'); }
+      if (this.hour < 4.5 || this.hour >= 6) this.holdT = 0;
       if (!this.nightStarted && was < NIGHT_H && this.hour >= NIGHT_H) this.startNight();
       if (was < 6 && this.hour >= 6) this.morning();
       if (was < PREP_H && this.hour >= PREP_H) this.beacons.dusk();

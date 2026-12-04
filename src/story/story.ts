@@ -166,7 +166,7 @@ export class Story {
 
     camp.lock = id => id === 'farm' && !this.flag('farm') ? '漿果田要等小栗教你種（完成委託「小栗之一」）' : null;
     addEventListener('keydown', e => {
-      if (this.dialog.open || e.code !== 'KeyF' || !this.near || this.battle.active) return;
+      if (this.dialog.open || e.code !== 'KeyF' || !this.near || this.battle.active || this.chapter?.menuOpen) return;
       e.stopImmediatePropagation(); this.talk(this.near);
     }, { capture: true });
     if (fresh) setTimeout(() => this.fire('newgame'), 1200);
@@ -223,7 +223,7 @@ export class Story {
   /** Set by the world: commissions beyond 小栗之一, the board, the rating. */
   chapter?: Chapter;
   host(): ChapterHost {
-    return { say: (n, t, then) => this.say(n, t, then), seen: id => this.seen(id), questDone: id => this.s.quests[id] === 'done', questOn: id => this.s.quests[id] === 'on', moveKuri: (x, z) => this.moveKuri(x, z) };
+    return { say: (n, t, then) => this.say(n, t, then), seen: id => this.seen(id), questDone: id => this.s.quests[id] === 'done', questOn: id => this.s.quests[id] === 'on', moveKuri: (x, z) => this.moveKuri(x, z), flag: f => this.flag(f), nearBell: () => this.near?.id === 'bell' };
   }
   private moveKuri(x: number, z: number) {
     const n = this.npcs.find(o => o.id === 'kuri')!; n.home!.position.set(x, 0, z); n.x = x + 1.6; n.z = z + 2.2; n.g.position.set(n.x, 0, n.z);
