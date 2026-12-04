@@ -297,11 +297,14 @@ export class Defense {
     this.time = time;
     this.battle.posting = prep || this.active;
     this.sling -= dt;
+    // the detection ring: only the post you are standing at (within 4 m), only while placing at dusk.
+    // Four overlapping 11 m rings across the whole camp hid everything else.
+    const pp = this.player.p; let ringSlot: Slot | null = null, rd = 4;
+    if (prep && !this.active) for (const s of this.slots) if (s.zone) { const d = Math.hypot(s.x - pp.x, s.z - pp.z); if (d < rd) { rd = d; ringSlot = s; } }
     for (const s of this.slots) {
       s.mark.visible = this.battle.posting && (this.openDay?.() ?? 9) >= 3;
       (s.mark.material as THREE.MeshBasicMaterial).opacity = s.member ? 0.35 : 0.6 + Math.sin(time * 4) * 0.25;
-      // the detection ring shows only while placing (dusk)
-      if (s.zone) s.zone.visible = prep && !this.active;
+      if (s.zone) s.zone.visible = s === ringSlot && s.mark.visible;
     }
     // red arrows on the minimap: all of tonight's directions at dusk, the current (or next) wave at night
     const w = this.active ? this.plan[Math.max(0, this.queue.length || this.foes.some(f => f.alive) ? this.wave : this.wave + 1)] : undefined;
