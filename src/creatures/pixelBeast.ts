@@ -621,11 +621,12 @@ export const PIXEL_IDS = Object.keys(SPECS);
 const DRAWN: Record<string, [string, string]> = { seraph: [seraphAtlasUrl, seraphGlowUrl] };
 function drawnAtlas(id: string): Atlas {
   const key = 'drawn:' + id; if (cache[key]) return cache[key];
+  // the sheet may be drawn at a finer density than 64 px a cell (same world size, more pixels): canvases take the image's size
   const base = mk(S * FR, S * DIRS), glow = mk(S * FR, S * DIRS);
-  const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
+  const tex = (c) => { const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = (window as any).__drawnSmooth ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter; t.generateMipmaps = !!(window as any).__drawnSmooth; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / FR, 1 / DIRS); return t; };
   const a: Atlas = cache[key] = { map: tex(base), emi: tex(glow), base, glow, subs: [], done: false, drawn: new Uint8Array(DIRS * FR) };
   let left = 2;
-  DRAWN[id].forEach((url, i) => { const img = new Image(); img.onload = () => { (i ? glow : base).getContext('2d').drawImage(img, 0, 0); if (--left === 0) { a.done = true; a.drawn.fill(1); touch(a); a.subs = []; } }; img.src = url; });
+  DRAWN[id].forEach((url, i) => { const img = new Image(); img.onload = () => { const c = i ? glow : base; if (c.width !== img.width) { c.width = img.width; c.height = img.height; for (const t of [a.map, a.emi, ...a.subs]) t.dispose(); } /* a GPU texture can't change size in place */ c.getContext('2d').drawImage(img, 0, 0); if (--left === 0) { a.done = true; a.drawn.fill(1); touch(a); a.subs = []; } }; img.src = url; });
   return a;
 }
 function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atlas {
