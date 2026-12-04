@@ -28,7 +28,7 @@ const dotTex = (() => {
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
   // only the keys you always need; everything else shows up as a prompt where it applies
-  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · K 紋章盤 · Q 翻滾 · 拖曳滑鼠轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · K 紋章盤 · Q 翻滾 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
 
   const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
@@ -95,6 +95,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   let time = 0, chunkT = 0;
   function frame() {
     const rdt = Math.min(0.05, clock.getDelta()), dt = story.dialog.open ? 0 : rdt; time += dt; U.uTime.value = time;
+    // keyboard camera turn: E one way, Shift+E the other (Q is the dodge roll)
+    if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);
     player.update(dt, time, keys, cam.yaw);
     const p = player.p;
     U.uPlayer.value.copy(p);

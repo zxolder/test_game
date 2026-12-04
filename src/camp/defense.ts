@@ -7,6 +7,7 @@ import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/species';
 import { HERO, perk } from '../world/heroPerks';
+const WAR = ['slash', 'drain', 'roll', 'counter', 'whirl'];
 import { BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
@@ -34,9 +35,9 @@ const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CA
 const START_R = 40, POST_R = 12, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
 const DETECT = 9.5, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
-interface Slot { id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe; /** retarget timer */ rt?: number }
+interface Slot { /** the hero holds it (主戰 all five big cells) */ hero?: boolean; id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe; /** retarget timer */ rt?: number }
 interface Fence { name: string; deg: number; x: number; z: number; hp: number; g?: THREE.Group }
-interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean }
+interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; /** 契約之光 */ stun?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 
@@ -143,7 +144,13 @@ export class Defense {
     // next beast staying at camp that is not already guarding another post (wraps to "empty")
     const party = this.battle.party, i = s.member ? party.indexOf(s.member) : -1;
     const ok = (m: Member) => m.stay && !m.away && !this.slots.some(o => o !== s && o.member === m);
+    // 主戰 all five big cells: after the beasts, the hero can take a melee post (then empty again)
+    if (s.hero) { s.hero = false; this.ui.toast(`${s.name}空出來了`, '#c8c8c8'); return; }
     const next = party.slice(i + 1).find(ok);
+    if (!next && s.kind === 'melee' && WAR.every(perk)) {
+      this.assign(s, undefined); for (const o of this.slots) o.hero = false; s.hero = true;
+      return this.ui.toast(`主角守${s.name}：站在點上，2 公尺內有敵人就自動揮劍`, '#ffb070');
+    }
     this.assign(s, next);
     if (next) {
       const ranged = BASE[next.sp].range > 2;
@@ -285,19 +292,49 @@ export class Defense {
   }
   private foeAim = (t: Foe) => () => t.c.root.position.clone().setY(t.c.root.position.y + t.c.height * 0.6);
 
-  private throwStone() {
+  private throwStone(auto = false) {
     if (!this.active || this.battle.active || this.sling > 0 || this.battle.hero.down > 0) return;
     const p = this.player.p; let best: Foe | null = null, bd = 6;
     for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
-    if (!best) return this.ui.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
+    if (!best) { if (!auto) this.ui.toast('太遠了（投石射程 6 公尺）', '#ffd27a'); return; }
+    // 焰劍斬 at night too: within 2 m it is a sword swing (same rules as the day fight)
+    if (perk('slash') && bd < 2 + best.c.height * 0.25) return this.swing(best);
+    if (auto) return;
     this.sling = 1.2; const t = best; sfx('throw');
     this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); });
+  }
+
+  private swings = 0;
+  private swing(t: Foe) {
+    this.sling = 0.9; this.swings++;
+    const p = this.player.p, whirl = perk('whirl') && this.swings % 3 === 0;
+    const hit = whirl ? this.foes.filter(f => f.alive && f.c.root.position.distanceTo(p) < 2.5 + f.c.height * 0.25) : [t];
+    sfx(whirl ? 'crit' : 'throw'); this.battle.onSwing?.(whirl);
+    if (whirl) this.float(p, 1.9, '旋斬！', '#ffb040');
+    for (const f of hit) this.hurtFoe(f, stoneAtk(f.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true);
+    if (perk('drain') && hit.length) this.battle.healHero(0.03);
+  }
+  /** Commands 1–3 at night: the hero's party and the post beasts; 契約之光 holds a raider. */
+  command(id: 'rally' | 'guard' | 'light') {
+    if (!this.active || this.battle.hero.down > 0) return false;
+    const mine = [...this.defenders().map(s => s.member), ...this.team()];
+    if (id === 'rally') { if (!mine.length) return false; this.battle.rally = 8; for (const m of mine) this.float(m.c.root.position, m.c.height, '號令！', '#ffd23a'); sfx('charge'); return true; }
+    if (id === 'guard') {
+      const m = mine.sort((a, b) => a.hp / memberStats(a).max - b.hp / memberStats(b).max)[0]; if (!m) return false;
+      m.shield = (m.shield ?? 0) + this.battle.hero.max * 0.3; this.float(m.c.root.position, m.c.height, `守護 +${Math.round(this.battle.hero.max * 0.3)}`, '#bfe6ff'); sfx('charge'); return true;
+    }
+    const p = this.player.p; let best: Foe | undefined, bd = 10;
+    for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
+    if (!best) return false;
+    best.stun = 3; this.float(best.c.root.position, best.c.height, '契約之光', '#ffe7a0'); sfx('charge'); return true;
   }
 
   update(dt: number, time: number, cam: THREE.Camera, prep: boolean) {
     this.time = time;
     this.battle.posting = prep || this.active;
     this.sling -= dt;
+    // the hero holding a melee post swings by itself at anything within 2 m while standing on it
+    if (this.active) { const hs = this.slots.find(s => s.hero); if (hs && Math.hypot(hs.x - this.player.p.x, hs.z - this.player.p.z) < 1.5) this.throwStone(true); }
     // the detection ring: only the post you are standing at (within 4 m), only while placing at dusk.
     // Four overlapping 11 m rings across the whole camp hid everything else.
     const pp = this.player.p; let ringSlot: Slot | null = null, rd = 4;
@@ -321,7 +358,7 @@ export class Defense {
     if (n) {
       const isSlot = 'kind' in n;
       const lines = isSlot
-        ? [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.member ? `${n.member.c.name}（換下一隻）` : '空'}`]
+        ? [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}（換下一隻）` : '空'}`]
         : [`<b>${n.name}缺口 · 柵欄</b>`, n.hp > 0 ? `<small>耐久 ${Math.ceil(n.hp)} / ${this.fenceHp * ((n as { strong?: boolean }).strong ? 2 : 1)}</small>` : `<kbd>B</kbd> 立起柵欄：木材 4<br><small>擋住這個缺口，把敵人導向防守點</small>`];
       const y = isSlot ? n.y : 0, ax = isSlot ? n.x : p.x, az = isSlot ? n.z : p.z;
       const v = new THREE.Vector3(ax, y + 2.2, az).project(cam);
@@ -367,7 +404,7 @@ export class Defense {
   /** a beast swings or shoots at a raider when its cooldown allows */
   private strike(m: Member, t: Foe, dt: number, reach: number, mul: number, team: boolean, high = false) {
     const pos = m.c.root.position, st = memberStats(m), mm = m as Member & { cd?: number };
-    mm.cd = (mm.cd ?? 0.5) - dt;
+    mm.cd = (mm.cd ?? 0.5) - dt * (this.battle.rally > 0 ? 1.3 : 1); // 號令
     if (mm.cd > 0 || Math.hypot(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z) > reach) return;
     mm.cd = 1 / st.rate;
     // 爐芯獾 越打越熱 at night too: +5% per hit up to +30%, back to 0 after 5 s without attacking
@@ -446,6 +483,7 @@ export class Defense {
     ];
     for (const f of this.foes) {
       if (!f.alive) continue;
+      if (f.stun && f.stun > 0) { f.stun -= dt; continue; } // held by 契約之光
       f.cd -= dt;
       const pos = f.c.root.position, th = this.thieves.find(o => o.f === f);
       if (th) {
@@ -480,7 +518,9 @@ export class Defense {
           const m = target.m, def = memberStats(m), dmg = Math.max(1, Math.round((m.rare === 'stone' ? 0.9 : 1) * f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => {
             if (m.hp <= 0) return;
-            m.hp = Math.max(0, m.hp - dmg); this.float(m.c.root.position, m.c.height, `-${dmg}`, '#ff8a7a'); this.battle.renderParty();
+            let d = dmg; // 守護 shield soaks it first
+            if (m.shield) { const a = Math.min(m.shield, d); m.shield -= a; d -= a; if (d <= 0) { this.float(m.c.root.position, m.c.height, '格擋', '#bfe6ff'); return; } }
+            m.hp = Math.max(0, m.hp - d); this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
             if (m.hp <= 0) { this.onBeastDown?.(m); if (!m.stay) { m.roam = false; this.ui.toast(`${m.c.name} 倒下了，今晚不能再戰`, '#ff8a7a'); } }
           };
           if (f.range > 2) this.fire(pos, 0.5, () => m.c.root.position.clone().setY(m.c.root.position.y + m.c.height * 0.6), f.c.species.element, apply); else apply();

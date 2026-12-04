@@ -149,6 +149,7 @@ export class Camp {
     });
     this.defense.onBoss = () => this.clearChapter();
     // knocked down during the night raid: the fire burns low (posts fight at 70%) and you wake beside it 10 s later
+    battle.nightCommand = id => this.defense.command(id);
     battle.onHeroDown = () => { battle.hero.down = 10; this.toast('你倒下了！營火變弱（守衛效率 -30%），10 秒後在營火旁醒來', '#ff8a7a'); };
     this.bag = new Bag(explore, battle, (t, c) => this.toast(t, c));
     // the storehouse sets how much of one thing you can carry

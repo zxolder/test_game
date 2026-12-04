@@ -123,7 +123,7 @@ export class Emblem {
       if (e.code === 'KeyK' && !e.repeat) { if (this.win.isConnected) this.close(); else if (!this.busy()) this.open(); return; }
       if (this.win.isConnected) { if (e.code === 'Escape') this.close(); return; }
       if (e.code === 'KeyQ' && !e.repeat) this.roll();
-      if (/^Digit[1-3]$/.test(e.code) && this.battle.active && !document.querySelector('.menu')) this.cmd(+e.code.slice(5) - 1);
+      if (/^Digit[1-3]$/.test(e.code) && (this.battle.active || this.battle.posting) && !document.querySelector('.menu')) this.cmd(+e.code.slice(5) - 1);
     });
     this.cv.addEventListener('mousemove', e => { this.hover = this.cellAt(e); this.info(); });
     this.cv.addEventListener('click', e => { const c = this.cellAt(e); if (c) this.take(c); });

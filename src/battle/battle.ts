@@ -100,7 +100,7 @@ const store = {
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
 interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 −10% damage taken, 營火之心 +20% health */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number }
-export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
+export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** 守護 shield at night */ shield?: number; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
 // a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
   { sp: 'hearthbadger', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1, form: 0 },
@@ -414,8 +414,11 @@ export class Battle {
     if (Math.round(h.hp) > Math.round(b)) { this.floatAt(this.player.p, 1.7, `+${Math.round(h.hp - b)}`, '#8aff9a'); this.renderParty(); }
   }
   /** Commands 1–3 (emblem big nodes). Returns false when there is nothing to use it on. */
+  /** Set by the camp: the same commands during the night raid (defense.ts). */
+  nightCommand?: (id: 'rally' | 'guard' | 'light') => boolean;
   command(id: 'rally' | 'guard' | 'light') {
-    if (!this.active || this.outcome || this.hero.down > 0) return false;
+    if (!this.active) return this.nightCommand?.(id) ?? false;
+    if (this.outcome || this.hero.down > 0) return false;
     const al = this.units.filter(u => u.side === 0 && u.alive), fo = this.units.filter(u => u.side === 1 && u.alive);
     if (id === 'rally') { if (!al.length) return false; this.rally = 8; for (const u of al) this.float(u, '號令！', '#ffd23a'); this.ring(this.player.p, '#ffd23a', 2); sfx('charge'); return true; }
     if (id === 'guard') {
