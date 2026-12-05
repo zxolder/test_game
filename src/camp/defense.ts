@@ -7,6 +7,7 @@ import { VoxelBuilder, disposeGroup } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/species';
 import { HERO, perk } from '../world/heroPerks';
+import { charmMods } from '../battle/charms';
 const WAR = ['slash', 'drain', 'roll', 'counter', 'whirl'];
 import { BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
 import { sfx } from '../core/sfx';
@@ -558,7 +559,7 @@ export class Defense {
       if (target?.m) {
         if (f.cd <= 0) {
           f.cd = 1 / f.rate;
-          const m = target.m, def = memberStats(m), dmg = Math.max(1, Math.round((m.rare === 'stone' ? 0.9 : 1) * f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
+          const m = target.m, def = memberStats(m), dmg = Math.max(1, Math.round(charmMods(m).hurt * (f.range > 2 ? charmMods(m).ranged : 1) * f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => {
             if (m.hp <= 0) return;
             let d = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_lamp') ? 0.92 : 1) * (perk('n_cover') && Math.hypot(m.c.root.position.x - this.player.p.x, m.c.root.position.z - this.player.p.z) < 5 ? 0.91 : 1))); // 調和/夜燈/掩護; 守護 shield soaks it first

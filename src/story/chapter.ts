@@ -8,7 +8,11 @@ import { VoxelBuilder } from '../core/voxel';
 import { Rng } from '../core/rng';
 import { heightAt } from '../world/height';
 import { CAMP } from '../world/zones';
-import { spById, gradeOf, RARE_NAME, type Battle, type Member, type RareCharm } from '../battle/battle';
+import { spById, gradeOf, type Battle, type Member } from '../battle/battle';
+import { CHARM_ROLLS, LORD_CHARM, ROLLS, rareDesc, rareName, reroll, rollTwo, saveRolls } from '../battle/charms';
+import { TABLE } from '../world/wildlife';
+import { rareImg } from '../camp/charmIcons';
+import type { BiomeId } from '../world/zones';
 import type { Camp } from '../camp/camp';
 import type { Explore } from '../world/explore';
 import type { Ruins } from '../world/ruins';
@@ -26,7 +30,7 @@ type QId = 'kuri2' | 'kuri3' | 'ola1' | BoardId;
 interface QS { s: 'on' | 'ready' | 'done'; /** the day it was taken (board: the day it was posted) */ day: number; lord?: string }
 interface Save {
   q: Partial<Record<QId, QS>>; track: string[]; posted: { id: BoardId; day: number }[]; stars: number; heartMade: boolean;
-  charms: Record<RareCharm, number>; egg: { at: 'none' | 'world' | 'carry' | 'fire' | 'hatched'; day: number }; shard?: { x: number; z: number };
+  charms: Record<string, number>; /** nest lords beaten (biome → species, for its core) and lord charms made */ beat?: Record<string, string>; made?: string[]; egg: { at: 'none' | 'world' | 'carry' | 'fire' | 'hatched'; day: number }; shard?: { x: number; z: number };
   lords: number; species: string[]; theft: number; downs: number; rated?: boolean;
   /** Bell's trades today: day and count per trade */ trade?: { day: number; n: Record<string, number> };
 }
@@ -135,6 +139,7 @@ export class Chapter {
     addEventListener('bf:lord', e => {
       this.s.lords++;
       const d = (e as CustomEvent<LordEvent>).detail, q = this.s.q.b_lord;
+      (this.s.beat ??= {})[d.biome] = d.species;
       if (q?.s === 'on') { q.lord = d.species; this.setQ('b_lord', 'ready'); }
       this.save();
     });
@@ -144,6 +149,9 @@ export class Chapter {
     camp.defense.onBeastDown = () => { this.s.downs++; this.save(); };
     camp.onMorning = (night, held) => this.morning(night, held);
     camp.forgeExtra = () => this.forge();
+    camp.forgeRare = m => this.forgeRare(m);
+    camp.forgeCard = (m, sel, fl) => this.forgeCard(m, sel, fl);
+    camp.forgeReroll = (m, w) => this.forgeReroll(m, w);
   }
 
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* ignore */ } }
@@ -307,16 +315,48 @@ export class Chapter {
     return lines;
   }
   private forge() {
-    const out: { label: string; ok?: boolean; run: () => string | void }[] = [];
+    const out: { label: string; ok?: boolean; cost?: { crystal: number }; cls?: string; sect?: string; run: () => string | void }[] = [];
     out.push({ label: `${icon('star')} 用 3 顆營火之星換「營火之心」（持有 ${this.s.stars} 顆${this.s.heartMade ? '，第 1 章已經換過' : ''}）`, ok: this.s.stars >= 3 && !this.s.heartMade,
-      run: () => { this.s.stars -= 3; this.s.heartMade = true; this.s.charms.heart++; this.save(); return '換到稀有護符「營火之心」：裝備的契獸生命 +20%'; } });
-    const owned = (Object.keys(this.s.charms) as RareCharm[]).filter(k => this.s.charms[k] > 0);
-    if (owned.length) for (const m of this.battle.party.filter(o => !o.stay)) {
-      const next = owned.find(k => k !== m.rare); if (!next) continue;
-      out.push({ label: `${icon(next === 'stone' ? 'stone' : 'heart')} ${m.c.name} 稀有護符：${m.rare ? RARE_NAME[m.rare] : '空'} → 換上${RARE_NAME[next]}`, run: () => {
-        if (m.rare) this.s.charms[m.rare]++; this.s.charms[next]--; m.rare = next; this.save(); this.battle.save(); this.battle.renderParty();
-        return `${m.c.name} 戴上了${RARE_NAME[next]}`;
+      run: () => { this.s.stars -= 3; this.s.heartMade = true; this.s.charms.heart = (this.s.charms.heart ?? 0) + 1; this.save(); return '換到稀有護符「營火之心」：生命、攻擊 +10%，生命再 +15%'; } });
+    // nest-lord charms: that lord's core 1 + crystal 3, one of each, with two random lines
+    const bag = this.camp.bag, made = this.s.made ?? []; let first = true;
+    for (const b of Object.keys(LORD_CHARM)) {
+      const beat = this.s.beat?.[b], sp = beat ?? TABLE[b as BiomeId]?.[0], core = `core_${sp}`, have = (bag.loot[core] ?? 0) > 0, id = `lord_${b}`, L = LORD_CHARM[b];
+      if (!beat && !have) continue; // not met yet
+      if (made.includes(id)) continue;
+      const sectNow = first; first = false;
+      out.push({ sect: sectNow ? '巢主之印' : undefined, label: `${rareImg(id, 24)} 打造「${L.name}」：${L.desc}，再隨機 2 條<small>${spById(sp).name}之核 1${have ? '' : `<span class="lack">（缺：打倒或締約${L.lord}會掉）</span>`}</small>`, cost: { crystal: 3 }, ok: have, cls: 'lack',
+        run: () => {
+          bag.takeLoot(core); (this.s.made ??= []).push(id); this.s.charms[id] = (this.s.charms[id] ?? 0) + 1; CHARM_ROLLS[id] = rollTwo(); saveRolls(); this.save();
+          return `打好了「${L.name}」：${L.desc}・${CHARM_ROLLS[id].map(n => ROLLS[n]).join('・')}（點契獸換上）`;
+        } });
+    }
+    return out;
+  }
+  /** The worn rare charm as a card: own line in gold, random lines in white (click one, then re-roll it with a pure crystal). */
+  forgeCard(m: Member, sel: number, flash: number) {
+    const r = m.rare!, rolls = CHARM_ROLLS[r], pure = this.camp.bag.loot.purecrystal ?? 0;
+    const lines = r.startsWith('lord_') ? '' : '<li class="fixed">生命、攻擊各 +10%</li>';
+    return `<div class="sealcard">${rareImg(r, 32)}<div><b>${rareName(r)}</b><ul><li class="own"><em>專屬</em>${rareDesc(r)}</li>${lines}${(rolls ?? []).map((n, i) => `<li class="roll${sel === i ? ' sel' : ''}${flash === i ? ' flash' : ''}" data-roll="${i}">${ROLLS[n]}</li>`).join('')}</ul>
+      ${rolls ? `<button data-reroll ${sel < 0 || !pure ? 'disabled' : ''}>重抽選中的一條（純晶 1，持有 ${pure}）</button>` : ''}</div></div>`;
+  }
+  forgeReroll(m: Member, which: number) {
+    const r = m.rare!, rolls = CHARM_ROLLS[r]; if (!rolls || !this.camp.bag.takeLoot('purecrystal')) return '';
+    const old = ROLLS[rolls[which]]; reroll(r, which as 0 | 1); this.battle.renderParty();
+    return `↻ ${old} → ${ROLLS[CHARM_ROLLS[r][which]]}`;
+  }
+  /** Rare charms for one beast at the forge: put one on (the old one goes back to the box), re-roll a lord charm's line. */
+  forgeRare(m: Member) {
+    const out: { label: string; ok?: boolean; run: () => string | void }[] = [], name = m.nick ?? m.c.name;
+    const line = (id: string) => `${rareDesc(id)}${(CHARM_ROLLS[id] ?? []).map(n => `・${ROLLS[n]}`).join('')}`;
+    for (const id of Object.keys(this.s.charms).filter(k => this.s.charms[k] > 0 && k !== m.rare))
+      out.push({ label: `★ 換上稀有護符「${rareName(id)}」<small>${id.startsWith('lord_') ? '' : '生命、攻擊 +10%・'}${line(id)}${m.rare ? `（${rareName(m.rare)}收回）` : ''}</small>`, run: () => {
+        if (m.rare) this.s.charms[m.rare] = (this.s.charms[m.rare] ?? 0) + 1; this.s.charms[id]--; m.rare = id; this.save(); this.battle.save(); this.battle.renderParty();
+        return `${name} 戴上了${rareName(id)}`;
       } });
+    if (m.rare) {
+      const r = m.rare;
+      out.push({ label: `卸下稀有護符「${rareName(r)}」`, run: () => { this.s.charms[r] = (this.s.charms[r] ?? 0) + 1; m.rare = undefined; this.save(); this.battle.save(); this.battle.renderParty(); return `${name} 卸下了${rareName(r)}`; } });
     }
     return out;
   }

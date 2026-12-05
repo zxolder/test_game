@@ -23,7 +23,9 @@ import { sfx } from '../core/sfx';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
 import { WildNight } from './wildnight';
 import { JOBS } from './jobs';
-import { addBond, grantXp, spById } from '../battle/battle';
+import { addBond, grantXp, spById, type Member } from '../battle/battle';
+import { CHARM, CHARM_KINDS, charmList, rareName } from '../battle/charms';
+import { charmImg, rareImg } from './charmIcons';
 import { Defense } from './defense';
 import { lordTitle } from '../world/lordTitle';
 import { perk } from '../world/heroPerks';
@@ -138,8 +140,10 @@ export class Camp {
       if (e.code === 'KeyB') this.upgrade();
       if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near?.id === 'den' && (this.lv.den ?? 0) > 0 && !this.roster.open) this.roster.toggle();
       else if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) { if (this.damaged.includes(this.near.id)) this.toast('受損了，先按 B 修理', '#ff8a7a'); else this.openMenu(this.near.id); }
+      else if (this.menuEl.isConnected && e.code === 'Escape' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
       else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
-      else if (this.menuEl.isConnected && /^Digit[1-9]$/.test(e.code)) this.pick(+e.code.slice(5) - 1);
+      else if (this.menuEl.isConnected && e.code === 'Backspace' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
+      else if (this.menuEl.isConnected && /^Digit[0-9]$/.test(e.code)) this.pick(e.code === 'Digit0' ? 9 : +e.code.slice(5) - 1);
       if (e.code === 'KeyR') this.sleep();
       if (e.code === 'KeyN') this.beginWatch();
     });
@@ -391,6 +395,29 @@ export class Camp {
   quiet = false;
   /** Set by the chapter: rare-charm and campfire-star options at the forge. */
   forgeExtra?: () => { label: string; cost?: Cost; ok?: boolean; run: () => string | void }[];
+  /** Set by the chapter: rare-charm options for one beast (equip, re-roll). */
+  forgeRare?: (m: Member) => { label: string; cost?: Cost; ok?: boolean; run: () => string | void }[];
+  /** The six normal charm kinds for one beast at the forge. */
+  private forgeKinds(m: Member) {
+    const w = charmList(m), c = w.length, lv = this.lv.forge ?? 0, name = m.nick ?? m.c.name, loot = this.bag.loot;
+    const crys = Object.keys(loot).filter(k => k.startsWith('cr_') && loot[k] > 0), crN = crys.reduce((a, k) => a + loot[k], 0);
+    return CHARM_KINDS.map(k => {
+      const d = CHARM[k], same = w.filter(x => x === k).length, cost: Cost = { stone: Math.ceil((6 + c * 4) * (this.worker('forge') ? 0.75 : 1)), crystal: d.crystal + c * 2 };
+      const pure = (c === 1 ? 1 : 0) + (d.loot?.purecrystal ?? 0), need = Object.entries(d.loot ?? {}).filter(([id]) => id !== 'purecrystal');
+      const tag = c >= 3 ? '已滿 3 枚' : lv < d.forge ? `鍛造爐 Lv${d.forge}` : same >= 2 ? '已戴 2 枚' : '';
+      const lack = [(loot.purecrystal ?? 0) < pure ? `純晶 ${pure}` : '', ...need.filter(([id, n]) => (loot[id] ?? 0) < n).map(([id, n]) => `${itemDef(id).name} ${n}`), (d.anyCr ?? 0) > crN ? `任意屬性結晶 ${d.anyCr}` : ''].filter(Boolean);
+      const why = tag || (lack.length ? `缺${lack.join('、')}` : '');
+      const extra = [...need.map(([id, n]) => `${itemDef(id).name} ${n}`), pure ? `純晶 ${pure}` : '', d.anyCr ? `任意屬性結晶 ${d.anyCr}` : ''].filter(Boolean).join('、');
+      return { label: `${charmImg(k, 24)} <b>${d.name}護符</b>：${d.desc}${tag ? `<em class="tag">${tag}</em>` : ''}<small>${extra ? `另需 ${extra}` : ''}${!tag && lack.length ? `<span class="lack">${extra ? ' · ' : ''}缺${lack.join('、')}</span>` : ''}</small>`, cost, ok: !why, cls: tag ? 'off' : 'lack',
+        run: () => {
+          for (let i = 0; i < pure; i++) this.bag.takeLoot('purecrystal');
+          for (const [id, n] of need) for (let i = 0; i < n; i++) this.bag.takeLoot(id);
+          for (let i = 0; i < (d.anyCr ?? 0); i++) { const id = Object.keys(loot).filter(x => x.startsWith('cr_') && loot[x] > 0).sort((a, b) => loot[b] - loot[a])[0]; if (id) this.bag.takeLoot(id); }
+          m.charms = [...w, k]; m.charm = undefined; this.battle.save(); this.battle.renderParty();
+          return `${name} 戴上了${d.name}護符（${c + 1} / 3）`;
+        } };
+    });
+  }
   /** Set by the story: a reason a building can't be built yet (null = free). */
   lock: (id: string) => string | null = () => null;
   /** Set by the story: the chapter boss fell. */
@@ -464,8 +491,22 @@ export class Camp {
   private menuEl = document.createElement('div');
   private menuId = '';
   private menuMsg = '';
-  private opts: { label: string; cost?: Cost; ok?: boolean; run: () => string | void }[] = [];
+  private menuClick = false;
+  private opts: { label: string; cost?: Cost; ok?: boolean; cls?: string; sect?: string; run: () => string | void }[] = [];
+  /** forge: the beast whose charms are being chosen (second step of the menu) */
+  private forgeFor?: Member;
+  private forgeSel = -1; private forgeFlash = -1;
+  /** Set by the chapter: the rare-charm card of one beast, and re-rolling one of its lines. */
+  forgeCard?: (m: Member, sel: number, flash: number) => string;
+  forgeReroll?: (m: Member, which: number) => string;
   private openMenu(id: string) {
+    this.forgeFor = undefined;
+    if (!this.menuClick) { this.menuClick = true; this.menuEl.addEventListener('click', e => {
+      const t = e.target as HTMLElement, o = t.closest('.opt[data-i]') as HTMLElement | null; if (o) return this.pick(+o.dataset.i!);
+      // 巢主之印 card: pick a random line, then re-roll it
+      const rl = t.closest('[data-roll]') as HTMLElement | null; if (rl) { this.forgeSel = +rl.dataset.roll!; return this.renderMenu(); }
+      if (t.closest('[data-reroll]') && this.forgeFor && this.forgeSel >= 0) { const msg = this.forgeReroll?.(this.forgeFor, this.forgeSel); if (msg) { this.menuMsg = msg; this.forgeFlash = this.forgeSel; this.renderMenu(); this.forgeFlash = -1; } }
+    }); }
     this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
   }
   outMax() { return DEN_OUT[this.lv.den ?? 0] ?? 5; }
@@ -482,11 +523,10 @@ export class Camp {
       cost: d === 'soup' ? { berry: 3 } : d === 'skewer' ? { berry: 2, wood: 1 } : { berry: 2, crystal: 1 },
       run: () => { this.bag.add(d); return `做好了${DISH[d].name}，放進背包（按 I 查看、使用）`; },
     }));
-    else if (id === 'forge') this.opts = party.map(m => {
-      const c = m.charm ?? 0, cost: Cost = { stone: Math.ceil((6 + c * 4) * (this.worker('forge') ? 0.75 : 1)), crystal: 2 + c * 2 };
-      // the second charm slot opens with a pure crystal (only dispatched beasts find them)
-      const needPure = c === 1, hasPure = (this.bag.loot.purecrystal ?? 0) > 0;
-      return { label: `${m.c.name} 的護符 ${'◆'.repeat(c)}${'◇'.repeat(3 - c)}（生命、攻擊 +10%）${needPure ? `<small>第 2 枚要純晶 1${hasPure ? '' : '（派駐晶石豐饒點取得）'}</small>` : ''}`, cost, ok: c < 3 && (!needPure || hasPure), run: () => { if (needPure) this.bag.takeLoot('purecrystal'); m.charm = c + 1; this.battle.save(); this.battle.renderParty(); return `${m.c.name} 戴上了第 ${c + 1} 枚護符`; } };
+    else if (id === 'forge') this.opts = this.forgeFor ? this.forgeKinds(this.forgeFor) : party.filter(m => !m.away).map(m => {
+      const w = charmList(m);
+      return { label: `<b>${m.nick ?? m.c.name}</b> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span><small>一般 ${w.length}/3 · 稀有 ${m.rare ? rareName(m.rare) : '空'}</small>`,
+        run: () => { this.forgeFor = m; this.forgeSel = -1; this.menuMsg = ''; } };
     });
     else if (id === 'den') {
       const out = party.filter(m => !m.stay).length;
@@ -495,17 +535,19 @@ export class Camp {
         run: () => { m.stay = !m.stay; if (!m.stay) { m.job = undefined; this.defense.forget(m); } this.battle.save(); return `${m.c.name} ${m.stay ? '留在營地' : '跟你出發'}`; },
       }));
     }
-    if (id === 'forge') this.opts.push(...(this.forgeExtra?.() ?? []));
+    if (id === 'forge' && !this.forgeFor) this.opts.push(...(this.forgeExtra?.() ?? []));
+    if (id === 'forge' && this.forgeFor) { const m = this.forgeFor; this.opts.push(...(this.forgeRare?.(m) ?? []), { label: '← 返回契獸清單（Esc）', run: () => { this.forgeFor = undefined; this.menuMsg = ''; } }); }
     // 島心大餐 (day 5 on): berries 4 + 蜜漿果 + 香木, eaten on the spot: heal, attack +20%, contract +10% until morning
     if (id === 'campfire' && this.day >= 5) {
       const has = (this.bag.loot.honeyberry ?? 0) > 0 && (this.bag.loot.fine_wood ?? 0) > 0;
       this.opts.push({ label: `島心大餐：全隊回復全滿、攻擊 +20%、締約 +10%（到隔天早上，不和烤肉串、晶光茶疊加）<small>漿果 4、蜜漿果 1、香木 1${has ? '' : '（蜜漿果和香木在豐饒點或鈴姐那裡換）'}</small>`, cost: { berry: 4 }, ok: has && this.battle.atkBuff <= 1 && this.battle.tempContract <= 0,
         run: () => { this.spendLoot('honeyberry'); this.spendLoot('fine_wood'); this.battle.healAll(1); this.battle.atkBuff = 1.2; this.battle.tempContract = 0.1; this.battle.renderParty(); return '大家圍著營火吃了一頓島心大餐！'; } });
     }
-    const head = id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻 · 留守 ${party.filter(m => m.stay).length} / ${this.stayMax()} 隻（Tab 總覽可以安排工作）` : '';
+    const head = id === 'forge' ? (this.forgeFor ? `${this.forgeFor.nick ?? this.forgeFor.c.name}：一般護符最多 3 枚（同種最多 2 枚），稀有護符 1 枚` : '選一隻契獸打護符或換稀有護符') : id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻 · 留守 ${party.filter(m => m.stay).length} / ${this.stayMax()} 隻（Tab 總覽可以安排工作）` : '';
     const inv = this.explore.inv, have = (['wood', 'stone', 'berry', 'crystal'] as Res[]).map(r => `${RES_INFO[r].name} ${inv[r]}`).join('　');
     this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}` + this.opts.map((o, i) =>
-      `<div class="opt ${o.ok === false ? 'off' : ''}"><kbd>${i + 1}</kbd>${o.label}${o.cost ? `<small>${this.costText(o.cost)}</small>` : ''}</div>`).join('') +
+      `${o.sect ? `<h4 class="sect">${o.sect}</h4>` : ''}<div class="opt ${o.ok === false ? o.cls ?? 'off' : ''}" data-i="${i}"><kbd>${i < 10 ? (i + 1) % 10 : '·'}</kbd>${o.label}${o.cost ? `<small>${this.costText(o.cost)}</small>` : ''}</div>`).join('') +
+      (id === 'forge' && this.forgeFor && this.forgeFor.rare ? this.forgeCard?.(this.forgeFor, this.forgeSel, this.forgeFlash) ?? '' : '') +
       `<p class="have">持有：${have}</p>${this.menuMsg ? `<p class="done">${this.menuMsg}</p>` : ''}<p><kbd>F</kbd> 關閉</p>`;
   }
   private pick(i: number) {
