@@ -150,6 +150,7 @@ canvas { display: block; }
 .bag-btn.pop { animation: bagpop .6s ease; }
 @keyframes bagpop { 0% { transform: scale(1); } 30% { transform: scale(1.25); background: #6a5a2a; } 100% { transform: scale(1); } }
 .ubar.foe.boss b { color: #ffc04a; }
+.ubar.foe.elite b { color: #ffd98a; }
 .ubar.foe.boss .hp { width: 140px; height: 7px; }
 .banner.long { animation-duration: 8s; }
 .lab { position: fixed; inset: 60px 16px 16px; background: rgba(14,18,24,.92); border-radius: 12px; padding: 16px; z-index: 30; overflow: auto; }
@@ -245,6 +246,7 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .roster .job .who { color: #9ff0a0; font-size: 12px; margin-top: 2px; min-height: 16px; }
 .roster .job .who button { border: 0; background: none; color: #d8c4a0; cursor: pointer; padding: 0 2px; }
 .roster .card button + button { margin-left: 4px; }
+.roster .card button.picked { background: #c8963e; color: #2a1c10; }
 .menu.release { z-index: 40; left: 50%; top: 50%; right: auto; transform: translate(-50%, -50%); }
 /* carried resources: a strip above the bag button (it is what you carry, so it sits with the bag, not with the map) */
 .explore .inv { position: fixed; left: 236px; bottom: 116px; display: flex; gap: 12px; padding: 4px 12px; font-size: 13px; grid-template-columns: none; }

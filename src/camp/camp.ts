@@ -395,7 +395,8 @@ export class Camp {
     if (held) this.stats.raidsBeaten++;
     if (this.nightStarted && this.breaks) (this.stats as { brokenNights?: number }).brokenNights = ((this.stats as { brokenNights?: number }).brokenNights ?? 0) + 1;
     const nightWas = this.nightStarted;
-    const messy = this.breaks >= 3; this.breaks = 0;
+    const messy = this.breaks >= 3, broke = this.breaks; this.breaks = 0;
+    const chiefLost = this.nightStarted && this.defense.chiefNight && !this.defense.chiefDown;
     for (const o of this.thieves) { o.tag.remove(); if (this.wild.list.includes(o.w)) { this.wild.release(o.w); o.w.c.dispose(); } } this.thieves = [];
     this.nightStarted = false; this.watch = false;
     this.night.morning(); this.defense.morning();
@@ -423,7 +424,7 @@ export class Camp {
     if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
     this.battle.dayXp = 0;
     this.battle.save();
-    this.banner(`第 ${this.day} 天`, [`${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();
   }
 
@@ -496,7 +497,12 @@ export class Camp {
       this.hour += dt * rate;
       if (this.hour >= 24) this.hour -= 24;
       // the night waits at 04:30 until the last wave is beaten (at most 90 s, so a boss you can't beat still ends the night)
-      if (this.defense.active && !this.defense.done && this.hour >= 4.5 && this.hour < 6 && this.holdT < 90) { this.hour = 4.5; this.holdT += dt; if (this.holdT <= dt) this.toast('天快亮了，但夜襲還沒結束：打完最後一波才會天亮', '#ffd27a'); }
+      // on the boss night the hold lasts up to 3 minutes and the remaining waves hurry, so the boss always shows up
+      const chief = this.defense.chiefNight && !this.defense.chiefDown;
+      if (this.defense.active && !this.defense.done && this.hour >= 4.5 && this.hour < 6 && this.holdT < (chief ? 180 : 90)) {
+        this.hour = 4.5; this.holdT += dt; this.defense.rush = true;
+        if (this.holdT <= dt) this.toast(chief ? '天快亮了，森冠巨龜還沒倒下：打倒牠才算守住首領夜' : '天快亮了，但夜襲還沒結束：打完最後一波才會天亮', '#ffd27a');
+      }
       if (this.hour < 4.5 || this.hour >= 6) this.holdT = 0;
       if (!this.nightStarted && was < NIGHT_H && this.hour >= NIGHT_H) this.startNight();
       if (was < 6 && this.hour >= 6) this.morning();

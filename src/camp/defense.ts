@@ -15,6 +15,7 @@ import { elMod, weather } from '../world/weather';
 import type { Terrain } from '../world/terrain';
 import { addCollider } from '../world/collision';
 import { CAMP } from '../world/zones';
+import { inHouse } from '../world/house';
 
 
 // Night defence v2 (planning line spec 「夜襲防守 v2」, 2026-12-04). Raiders appear 40 m out, anywhere inside the
@@ -53,7 +54,14 @@ export class Defense {
   wave = -1;
   active = false;
   private waveT = 0;
-  private queue: { dir: Dir; lv: number; t: number; boss?: boolean; els?: Element[] }[] = [];
+  /** seconds since the current wave finished arriving: the next wave comes after 45 s even if raiders are still about */
+  private waveAge = 0;
+  /** dawn is near: waves come quickly so a boss night always reaches its boss */
+  rush = false;
+  /** tonight has the chapter boss / it has fallen */
+  chiefDown = false;
+  get chiefNight() { return this.active && this.plan.some(w => (w as { chief?: boolean }).chief); }
+  private queue: { dir: Dir; lv: number; t: number; boss?: boolean; elite?: boolean; els?: Element[] }[] = [];
   /** Set by the camp: drops from a knocked-out raider go into the bag. */
   onDrops?: (sp: import('../creatures/species').Species[], boss: boolean) => void;
   /** Called when the chapter boss falls. */
@@ -87,7 +95,9 @@ export class Defense {
     };
     // four melee posts with a lamp post each
     for (let i = 0; i < 4; i++) {
-      const deg = i * 90, c = at(deg, POST_R), lp = at(deg + 7, POST_R + 1.2);
+      // nudge a post sideways if it would land in (or right against) the house
+      let deg = i * 90; while (inHouse(at(deg, POST_R).x, at(deg, POST_R).z, 2.2)) deg -= 5;
+      const c = at(deg, POST_R), lp = at(deg + 7, POST_R + 1.2);
       terrain.clearings.push({ x: c.x, z: c.z, r: 1.8 });
       vb.add(lp.x, 1.0, lp.z, 0.14, 0x5a3a22, { sy: 2 });
       vb.add(lp.x, 2.1, lp.z, 0.3, 0xffc070, { glow: 2.4 });
@@ -229,25 +239,30 @@ export class Defense {
   }
   /** A released beast leaves its night post. */
   forget(m: Member) { for (const sl of this.slots) if (sl.member === m) sl.member = undefined; m.post = undefined; m.roam = false; this.savePosts(); }
-  start() { this.active = true; this.wave = -1; this.waveT = 2; }
+  start() { this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false; }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
   get done() { return this.active && this.wave >= this.plan.length - 1 && this.left === 0; }
 
   /** Dawn: clear whatever is left, broken fences stay broken. */
   morning() {
-    this.unbowed = false;
+    this.unbowed = false; this.rush = false;
     for (const f of this.foes) this.removeFoe(f);
     this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
     this.teamTgt.clear(); for (const m of this.battle.party) m.roam = false; for (const s of this.slots) s.tgt = undefined;
   }
 
-  private spawn(dir: Dir, lv: number, boss = false, els?: Element[]) {
+  private spawn(dir: Dir, lv: number, boss = false, els?: Element[], elite = false) {
     const all = WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2), fit = all.filter(s => els?.includes(s.element)), pool = fit.length ? fit : all, sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
-    if (boss) { c.root.scale.multiplyScalar(1.7); (c as { name: string }).name = '首領 森冠巨龜'; }
+    if (boss) {
+      // the chapter boss: much bigger, a red glow under it so it stands out from the fogged raiders
+      c.root.scale.multiplyScalar(2.6); (c as { name: string }).name = '首領 森冠巨龜';
+      const glow = new THREE.PointLight(0xff5a3a, 6, 7, 1.6); glow.position.set(0, 0.6, 0); c.root.add(glow);
+      this.ui.toast('森冠巨龜出現了！牠比其他敵人大上一圈，身邊有紅光', '#ff8a5a');
+    } else if (elite) { c.root.scale.multiplyScalar(1.35); (c as { name: string }).name = `頭目 ${c.name}`; }
     const q = at(dir.deg + (boss ? 0 : (Math.random() * 2 - 1) * dir.spread), START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
-    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4 * (this.bossMul?.() ?? 1), atk: s0.atk * 1.4, def: s0.def * 1.3 } : s0, bar = document.createElement('div');
-    bar.className = 'ubar foe' + (boss ? ' boss' : ''); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
+    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4 * (this.bossMul?.() ?? 1), atk: s0.atk * 1.4, def: s0.def * 1.3 } : elite ? { ...s0, max: s0.max * 1.6 } : s0, bar = document.createElement('div');
+    bar.className = 'ubar foe' + (boss ? ' boss' : elite ? ' elite' : ''); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
     this.layer.appendChild(bar);
     // walk straight at the nearest building (the fire when nothing is built)
     const bs = this.ui.buildings(); let goal: { x: number; z: number } | undefined, bd = 1e9;
@@ -276,7 +291,7 @@ export class Defense {
       if (f.boss) setTimeout(() => this.removeFoe(f), 900);
       else if (Math.random() < 0.05) { this.battle.leaveTame(f.c); this.ui.toast(`霧散了，${f.c.name} 沒有逃走（走近按 C 締約）`, '#ffe7a0'); }
       else this.fleeing.push({ f, t: 1.6 });
-      if (f.boss) { this.explore.give('crystal', 12); this.onBoss?.(); }
+      if (f.boss) { this.chiefDown = true; this.explore.give('crystal', 12); this.onBoss?.(); }
       // night kills: a post beast's blow → XP to that beast; the hero's party → everyone in it (daytime rule)
       const who = team ? this.team() : by ? [by] : [];
       const ups = who.flatMap(o => grantXp(o, xpFor(o.lv, f.c.level, f.c.species.rarity ?? 0)));
@@ -425,13 +440,17 @@ export class Defense {
     // waves
     if (this.queue.length) {
       this.queue[0].t -= dt;
-      if (this.queue[0].t <= 0) { const q = this.queue.shift()!; this.spawn(q.dir, q.lv, q.boss, q.els); }
-    } else if (!this.foes.some(f => f.alive) && this.wave < this.plan.length - 1) {
-      this.waveT -= dt;
-      if (this.waveT <= 0) {
+      if (this.queue[0].t <= 0) { const q = this.queue.shift()!; this.spawn(q.dir, q.lv, q.boss, q.els, q.elite); }
+      this.waveAge = 0;
+    } else if (this.wave < this.plan.length - 1) {
+      // next wave: 10 s after the field is clear, or anyway once this one has been around 45 s (8 s when dawn is near)
+      const clear = !this.foes.some(f => f.alive);
+      if (clear) this.waveT -= dt; this.waveAge += dt;
+      if ((clear && this.waveT <= 0) || this.waveAge >= (this.rush ? 8 : 45)) {
+        this.waveAge = 0;
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
-        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0, els: w.els });
+        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
         if (chief) { this.queue.push({ dir: w.dirs[0], lv: 8, t: 3, boss: true }); this.onChief?.(); }
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，四面八方都有敵人！' : `${w.n} 隻從${w.dirs.map(d => d.name).join('和')}過來了`);
         this.waveT = 10;
