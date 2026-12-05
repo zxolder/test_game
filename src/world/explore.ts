@@ -12,6 +12,8 @@ import type { Wildlife } from './wildlife';
 import { BIOMES, CAMP, RINGS, biomeAt, waterAt, zoneAt } from './zones';
 import { inside } from './island';
 import { lordTitle } from './lordTitle';
+import { perk } from './heroPerks';
+import { gradeOf } from '../battle/aptitude';
 
 // Step 2, exploration: resource nodes to gather, a minimap with fog of war, name plates on
 // nearby wild creatures, and a banner when you cross into a new region.
@@ -275,7 +277,7 @@ export class Explore {
     const nd = this.near; if (!nd || nd.pop) return;
     if (sunk(nd.x, nd.z)) { this.toast('這裡已經沉下去了，什麼都採不到', '#ff8a7a'); return; }
     nd.pop = 0.001;
-    const got = (nd.rich ? nd.amount * 2 : nd.amount) + this.gatherBonus;
+    const got = (nd.rich ? nd.amount * 2 : nd.amount) + this.gatherBonus + (perk('n_gather') ? 1 : 0); // 採集手
     if (nd.rich) { this.richDay[nd.id] = this.day(); store.set('bf.rich', this.richDay); } this.inv[nd.type] = Math.min(Math.max(this.cap(), this.inv[nd.type]), this.inv[nd.type] + got);
     if (!nd.rich) this.taken.add(nd.id);
     store.set('bf.taken', [...this.taken]); store.set('bf.inv', this.inv);
@@ -528,8 +530,8 @@ export class Explore {
       if (!el) {
         el = document.createElement('div'); el.className = 'label plate';
         const info = ELEMENT_INFO[w.c.species.element];
-        el.innerHTML = w.lord ? `<b>👑 ${lordTitle(w.lord)}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>巢主・${w.c.species.name} · Lv${w.c.level} · 資質 ?</span>`
-          : `<b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level} · 資質 ?</span>`;
+        el.innerHTML = w.lord ? `<b>👑 ${lordTitle(w.lord)}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>巢主・${w.c.species.name} · Lv${w.c.level} · 資質 ${perk('n_sense') && w.apt ? gradeOf(w.apt) : '?'}</span>`
+          : `<b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span><i style="background:${info.color}"></i>${info.name} · Lv${w.c.level} · 資質 ${perk('n_sense') && w.apt ? gradeOf(w.apt) : '?'}</span>`;
         this.plates.appendChild(el); this.plateEls.set(w, el);
       }
       v.copy(q); v.y += w.c.height + 0.3; v.project(camera);

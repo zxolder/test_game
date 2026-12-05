@@ -1,5 +1,5 @@
 /**
- * The hero's numbers, set by the emblem board (emblem.ts) and read by the fights (battle.ts, defense.ts).
+ * The hero's numbers, set by the emblem board (emblem.ts) and read by the fights (battle.ts, defense.ts) and camp.
  * Kept in its own import-free module so neither side has to import the other.
  *
  * Planning spec 「主角成長與天賦規格」 定案：紋章盤 (numbers line): no level, a built-in 15% damage cut,
@@ -9,12 +9,21 @@
  * attack does stoneAtk(lv) × 2.4 × atk.
  */
 export const HERO = {
+  /** perk keys: big-cell skill ids, plus the notable / keystone / mixed-cell keys of emblem.ts */
   perks: new Set<string>(),
   /** attack multiplier (1 = hero attack 10) */
   atk: 1,
   /** damage cut 0–0.35 */
   dr: 0.15,
-  /** bonus contract chance from mixed nodes */
+  /** damage taken multiplier on top of the cut (焚身之刃 +20%) */
+  hurt: 1,
+  /** bonus contract chance */
   bind: 0,
+  /** the whole party: health, attack and attack-speed bonuses, damage taken multiplier */
+  teamHp: 0, teamAtk: 0, teamRate: 0, teamHurt: 1,
+  /** command cooldown multiplier (all cuts together at most -50%), extra command seconds */
+  cdMul: 1, cmdPlus: 0,
+  /** seconds left of 燃步 (+20% attack after a dodge) and 疾風身法 (next swing crits x2) */
+  stepT: 0, gust: false,
 };
 export const perk = (id: string) => HERO.perks.has(id);

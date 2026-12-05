@@ -111,7 +111,7 @@ export class Beacons {
 
   /** Hand over what the beacon holds right now. */
   private haul(b: Beacon) {
-    const n = Math.round(b.stock * b.amount * this.bonus(b) * (perk('home') ? 1.2 : 1)), r = b.rich; // 興家 +20%
+    const base = Math.round(b.stock * b.amount * this.bonus(b)), n = base + (perk('home') && b.m && base > 0 ? 1 : 0), r = b.rich; // 興家 +1
     if (n) this.explore.give(b.type, n);
     const kept = r ? this.ui.addLoot(RICH_ITEM[b.type], r) : 0;
     b.stock = 0; b.rich = 0;

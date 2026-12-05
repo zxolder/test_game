@@ -83,14 +83,15 @@ export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: 
 /** A member's stats including forged charms (+10% health and attack each). */
 export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number; apt?: number; rare?: RareCharm; form?: number }) => {
   const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed), m.form ?? 0), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
-  return { ...s, max: Math.round(s.max * k * h * (m.rare === 'heart' ? 1.2 : 1)), atk: s.atk * k * h, def: s.def * h };
+  // 紋章盤: whole-party health / attack / attack speed
+  return { ...s, max: Math.round(s.max * k * h * (m.rare === 'heart' ? 1.2 : 1) * (1 + HERO.teamHp)), atk: s.atk * k * h * (1 + HERO.teamAtk), def: s.def * h, rate: s.rate * (1 + HERO.teamRate) };
 };
 export type RareCharm = 'stone' | 'heart';
 export const RARE_NAME: Record<RareCharm, string> = { stone: '石心', heart: '營火之心' };
 /** Bond: 0–5 hearts, 10 points each (15 for rare and up). Each heart is +2% to every stat. */
 export const heartCost = (sp: string) => (spById(sp).rarity ?? 0) >= 2 ? 15 : 10;
 export const hearts = (m: { sp: string; bond?: number }) => Math.min(5, Math.floor((m.bond ?? 0) / heartCost(m.sp)));
-export function addBond(m: { sp: string; bond?: number }, n: number) { m.bond = Math.min(5 * heartCost(m.sp), (m.bond ?? 0) + n); }
+export function addBond(m: { sp: string; bond?: number }, n: number) { m.bond = Math.min(5 * heartCost(m.sp), (m.bond ?? 0) + n * (perk('n_feed') ? 1.25 : 1)); } // 餵養 +25%
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -118,7 +119,7 @@ interface Unit {
   member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** last unit that hit it (KO credit) */ by?: Unit;
   /** status timers (seconds) and shield points */
   slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
-  /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number;
+  /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number; /** 殘火 burn, 投石標記 (x_mark) seconds */ burn?: number; mark?: number;
   /** skill wind-up left (foes 0.6 s, allies 0.3 s); a stone during a foe's wind-up cancels it */
   charge: number;
   /** 爐芯獾's passive: normal hits so far this fight (+5% attack each, up to +30%) */
@@ -174,7 +175,9 @@ export class Battle {
   private log: string[] = [];
   /** The contractor: same rules day and night. Z throws a stone (or swings, with 焰劍斬), foes within 2 m that have
    *  nobody closer hit you. inv: invincible after a hit (0.8 s); roll: invincible while rolling; calm: seconds since hurt. */
-  hero = { hp: 100, max: 100, down: 0, inv: 0, roll: 0, calm: 99 };
+  hero = { hp: 100, max: 100, down: 0, inv: 0, roll: 0, calm: 99, shield: 0 };
+  /** Set by emblem.ts: the hero was hit (迎擊). */
+  onHeroHit?: () => void;
   /** 號令: allies attack 30% faster while > 0 */
   rally = 0;
   /** emblem.ts: a badge beside the hero's name (unspent points), and the swing effect */
@@ -304,14 +307,14 @@ export class Battle {
     // everyone is on a night post: they leave it to help rather than let you fight alone
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
-    this.active = true; this.outcome = ''; this.log = [];
+    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0;
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }
 
   private unit(c: Creature, side: 0 | 1, hp: number, o: { member?: Member; wild?: Wild }): Unit {
     const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level, o.wild?.apt ?? aptitude(c.seed)), bar = document.createElement('div');
-    if (side === 0) s.atk *= this.atkBuff * (perk('banner') ? 1.05 : 1);
+    if (side === 0) s.atk *= this.atkBuff;
     // nest lord: health x2.5, attack x1.2
     if (o.wild?.lord) { s.max = Math.round(s.max * 2.5); s.atk *= 1.2; }
     s.move *= moveMod();
@@ -334,7 +337,7 @@ export class Battle {
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
       new THREE.LineBasicMaterial({ color: new THREE.Color('#ffe7a0').multiplyScalar(3), transparent: true }));
     this.scene.add(line);
-    const T = perk('chant') ? 0.6 : 1;
+    const T = (perk('chant') ? 0.6 : 1) + (perk('k_friend') ? 0.5 : 0);
     this.casting = { u, t: T, T, at: this.player.p.clone(), line };
     this.ring(this.player.p, '#ffe7a0', 0.9); sfx('charge');
   }
@@ -359,7 +362,7 @@ export class Battle {
     const honey = this.useHoney?.(true) ?? false;
     if (!honey && this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (honey) this.useHoney?.(false); else this.explore.spend('berry', 1);
-    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + (honey ? 0.15 : 0) + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12 - (u.wild?.lord ? 0.15 : 0));
+    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind + (honey ? 0.15 : 0) + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12 - (u.wild?.lord ? 0.15 : 0));
     this.beam(u);
     if (Math.random() < chance) {
       sfx('bindOk');
@@ -375,7 +378,11 @@ export class Battle {
 
   // ------------------------------------------------------------------ the contractor fights too
   /** Contract threshold: 40% health, 50% while held by 契約之光. */
-  bindAt(u: Unit) { return (u.light ?? 0) > 0 ? 0.5 : 0.4; }
+  bindAt(u: Unit) { return ((u.light ?? 0) > 0 ? 0.5 : perk('k_friend') ? 0.55 : 0.4) + ((u.mark ?? 0) > 0 ? 0.05 : 0); }
+  /** 主角擊倒野生契獸: +5% contract chance for the rest of the fight (x_kobind) */
+  private koBind = 0;
+  /** experience the party earned today (家園守望) */
+  dayXp = 0;
   private throwStone() {
     if (this.sling > 0 || this.hero.down > 0 || this.outcome) return;
     const p = this.player.p; let t: Unit | undefined, bd = 6;
@@ -387,6 +394,7 @@ export class Battle {
     const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make('none', a);
     // hero attack x0.5 = half the attack of an ordinary beast of the target's level
     this.stones.push({ m, to: t, t: 0, a, raw: stoneAtk(t.c.level) * HERO.atk });
+    HERO.gust = HERO.gust && false; // a stone spends nothing
   }
   private swing(t: Unit) {
     this.sling = 0.9; this.swings++;
@@ -395,19 +403,26 @@ export class Battle {
     sfx(whirl ? 'crit' : 'throw'); this.onSwing?.(whirl);
     if (whirl) this.ring(p, '#ffb040', 2.5);
     if (whirl) this.floatAt(p, 1.9, '旋斬！', '#ffb040', true);
-    for (const u of hit) this.heroDamage(u, stoneAtk(u.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk, '#ffb070');
-    if (perk('drain') && hit.length) this.healHero(0.03);
+    const gust = HERO.gust; HERO.gust = false; // 疾風身法: the swing after a dodge crits x2
+    if (gust) this.floatAt(p, 2.1, '疾風！', '#ffd23a', true);
+    for (const u of hit) this.heroDamage(u, stoneAtk(u.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (gust ? 2 : 1), gust ? '#ffd23a' : '#ffb070');
+    if (hit.length) { if (perk('drain')) this.healHero(0.05); if (perk('n_heart')) this.healHero(0.01); if (perk('mx_mana')) for (const u of this.units) if (u.side === 0 && u.alive) u.mana = Math.min(100, u.mana + 5); }
   }
   /** A hit from the hero (stone, swing, counter). */
   heroDamage(t: Unit, raw: number, color = '#e8e0c8') {
     if (!t.alive) return;
-    const dmg = Math.max(1, Math.round(raw * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
+    const dmg = Math.max(1, Math.round(raw * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.c.flash(); sfx('hit');
     this.float(t, `${dmg}`, color);
     if (t.charge > 0) { t.charge = 0; t.mana = 50; this.float(t, '打斷！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.2); }
-    if (perk('mx_mana')) for (const u of this.units) if (u.side === 0 && u.alive) u.mana = Math.min(100, u.mana + 5);
-    if (t.hp <= 0) this.ko(t);
+    if (t.hp <= 0) {
+      this.ko(t);
+      if (perk('x_kopower')) for (const u of this.units) if (u.side === 0 && u.alive) u.mana = Math.min(100, u.mana + 15);
+      if (perk('x_kobind') && t.wild) { this.koBind += 0.05; this.floatAt(this.player.p, 1.9, '締約 +5%', '#a8f08a'); }
+    }
   }
+  /** The hero's situational attack bonuses: 燃步, 號令期間 (x_rallyatk), 低血敵人 (x_execute). */
+  heroMul(hpFrac: number) { return (HERO.stepT > 0 ? 1.2 : 1) * (this.rally > 0 && perk('x_rallyatk') ? 1.15 : 1) * (hpFrac < 0.4 && perk('x_execute') ? 1.25 : 1); }
   healHero(frac: number) {
     const h = this.hero; if (h.down > 0 || h.hp <= 0) return;
     const b = h.hp; h.hp = Math.min(h.max, h.hp + h.max * frac);
@@ -420,13 +435,14 @@ export class Battle {
     if (!this.active) return this.nightCommand?.(id) ?? false;
     if (this.outcome || this.hero.down > 0) return false;
     const al = this.units.filter(u => u.side === 0 && u.alive), fo = this.units.filter(u => u.side === 1 && u.alive);
-    if (id === 'rally') { if (!al.length) return false; this.rally = 8; for (const u of al) this.float(u, '號令！', '#ffd23a'); this.ring(this.player.p, '#ffd23a', 2); sfx('charge'); return true; }
+    if (id === 'rally') { if (!al.length) return false; this.rally = 8 + HERO.cmdPlus; for (const u of al) this.float(u, '號令！', '#ffd23a'); this.ring(this.player.p, '#ffd23a', 2); sfx('charge'); return true; }
     if (id === 'guard') {
       const u = al.sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (!u) return false;
-      u.shield += this.hero.max * 0.3; this.float(u, `守護 +${Math.round(this.hero.max * 0.3)}`, '#bfe6ff', true); this.ring(u.c.root.position, '#bfe6ff', 1.4); sfx('charge'); return true;
+      const sh = this.hero.max * (perk('n_wall') ? 0.4 : 0.3);
+      u.shield += sh; this.float(u, `守護 +${Math.round(sh)}`, '#bfe6ff', true); if (perk('x_selfshield')) this.hero.shield += sh / 2; this.ring(u.c.root.position, '#bfe6ff', 1.4); sfx('charge'); return true;
     }
     const u = fo.sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (!u) return false;
-    u.stun = Math.max(u.stun, 3); u.light = 3; u.charge = 0; this.float(u, '契約之光', '#ffe7a0', true); this.beam(u); sfx('charge'); return true;
+    u.stun = Math.max(u.stun, 3 + HERO.cmdPlus); u.light = 3 + HERO.cmdPlus; u.charge = 0; this.float(u, '契約之光', '#ffe7a0', true); this.beam(u); sfx('charge'); return true;
   }
   private tickStones(dt: number) {
     for (const s of [...this.stones]) {
@@ -435,6 +451,8 @@ export class Battle {
       if (k < 1) continue;
       this.mfx.done(s.m); this.stones.splice(this.stones.indexOf(s), 1);
       this.heroDamage(s.to, s.raw);
+      if (perk('n_ember')) s.to.burn = 3;
+      if (perk('x_mark')) s.to.mark = 3;
     }
   }
   /** A foe hits you (day fights, and the night raid via the camp). */
@@ -444,8 +462,15 @@ export class Battle {
     // rolling: untouchable (反擊: hit back x1.5)
     if (h.roll > 0) { this.floatAt(this.player.p, 1.7, perk('counter') && counter ? '反擊！' : '閃過', '#bfe6ff'); if (perk('counter') && counter) counter(); return; }
     if (h.inv > 0) return;
-    const dmg = Math.max(1, Math.round(raw * (1 - HERO.dr)));
-    h.inv = 0.8; h.calm = 0;
+    let dmg = Math.max(1, Math.round(raw * (1 - HERO.dr) * HERO.hurt));
+    h.inv = 0.8; h.calm = 0; this.onHeroHit?.();
+    // 不動壁壘: 40% goes to the healthiest beast with you
+    if (perk('k_bulwark')) {
+      const mine = this.active ? this.units.filter(u => u.side === 0 && u.alive).map(u => ({ hp: u.hp, f: (n: number) => { u.hp = Math.max(1, u.hp - n); if (u.member) u.member.hp = u.hp; this.float(u, `-${n}`, '#ff8a7a'); } }))
+        : this.party.filter(m => m.hp > 0 && !m.away && (!m.stay || m.post)).map(m => ({ hp: m.hp, f: (n: number) => { m.hp = Math.max(1, m.hp - n); } }));
+      const b = mine.sort((x, y) => y.hp - x.hp)[0]; if (b) { const n = Math.round(dmg * 0.4); b.f(n); dmg -= n; }
+    }
+    if (h.shield > 0) { const a = Math.min(h.shield, dmg); h.shield -= a; dmg -= a; if (dmg <= 0) { this.floatAt(this.player.p, 1.7, '格擋', '#bfe6ff'); return; } }
     this.hero.hp = Math.max(0, this.hero.hp - dmg); sfx('hurt');
     this.shake = Math.max(this.shake, 0.18);
     this.floatAt(this.player.p, 1.7, `-${dmg}`, '#ff6a5a');
@@ -506,7 +531,7 @@ export class Battle {
       if (w) this.wild.release(w); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
       // a full party sends the newcomer home to the den
       const stay = this.party.filter(o => !o.stay).length >= this.outMax();
-      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * 0.5), stay, log: this.newLog(u.c.root.position, w?.lord) }, u.c.root.position, u.c);
+      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * (perk('x_fullhp') ? 1 : 0.5)), stay, log: this.newLog(u.c.root.position, w?.lord) }, u.c.root.position, u.c);
       this.fresh.push(m);
       if (w?.lord) this.onLord?.(w, 'contract');
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
@@ -641,7 +666,9 @@ export class Battle {
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
-      u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt;
+      u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
+      // 殘火: a stone leaves it burning (3 s, a fifth of the hero's stone a second)
+      if (u.burn && u.burn > 0) { u.burn -= dt; u.hp -= stoneAtk(u.c.level) * HERO.atk * 0.2 * dt; if (u.hp <= 0) { this.ko(u); continue; } }
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
       // winding up a skill: stand still and glow, then cast
       if (u.charge > 0) {
@@ -839,6 +866,7 @@ export class Battle {
     const m = mult(u.el, t.el);
     let dmg = Math.max(1, Math.round(raw * elMod(u.el) * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
     if (t.member?.rare === 'stone') dmg = Math.max(1, Math.round(dmg * 0.9)); // 石心
+    if (t.side === 0) dmg = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_cover') && t.c.root.position.distanceTo(this.player.p) < 5 ? 0.91 : 1) * (perk('n_lamp') && this.isNight?.() ? 0.92 : 1))); // 調和 / 掩護 / 夜燈
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + 8); sfx(crit ? 'crit' : 'hit');
     t.c.flash(crit ? 1.4 : 1);
@@ -886,6 +914,8 @@ export class Battle {
       const xp = xpShown;
       if (lines.length) setTimeout(() => sfx('levelup'), 500);
       const dropLines = this.onDrops?.(foes.map(f => f.c.species)) ?? [];
+      this.dayXp += xpShown;
+      if (perk('n_rest')) for (const m of this.party) { const mx = memberStats(m).max; if (m.hp > 0) m.hp = Math.min(mx, m.hp + mx * 0.1); } // 休憩
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
       const berries = Math.random() < 0.5 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.3 : 0.15)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);

@@ -23,7 +23,7 @@ import { sfx } from '../core/sfx';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
 import { WildNight } from './wildnight';
 import { JOBS } from './jobs';
-import { addBond, spById } from '../battle/battle';
+import { addBond, grantXp, spById } from '../battle/battle';
 import { Defense } from './defense';
 import { lordTitle } from '../world/lordTitle';
 import { perk } from '../world/heroPerks';
@@ -409,7 +409,7 @@ export class Camp {
     if (berries) this.explore.give('berry', berries);
     // what the beasts at home did overnight
     const made: string[] = [], wk = (id: string) => { const w = this.worker(id); return w && messy && Math.random() < 0.5 ? undefined : w; };
-    const more = () => perk('home') && Math.random() < 0.2 ? 1 : 0; // 興家: +20% on average
+    const more = () => perk('home') ? 1 : 0; // 興家: every working beast makes one more
     if (wk('farm')) { const n = 1 + more(); this.explore.give('berry', n); made.push(`${wk('farm')!.c.name} 漿果 +${n}`); }
     if (wk('storage')) { const n = 1 + more(); this.explore.give('stone', n); made.push(`${wk('storage')!.c.name} 石材 +${n}`); }
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
@@ -419,6 +419,9 @@ export class Camp {
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
     for (const m of this.battle.party) { if (!m.stay || m.posted) addBond(m, 1); m.posted = false; }
+    // 家園守望: beasts left at camp get 30% of what the party out earned yesterday
+    if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
+    this.battle.dayXp = 0;
     this.battle.save();
     this.banner(`第 ${this.day} 天`, [`${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save();

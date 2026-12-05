@@ -14,78 +14,79 @@ import starUrl from './art/crest/star.png';
 import slashUrl from './art/crest/slash.png';
 import dustUrl from './art/crest/dust.png';
 
+import notableUrl from './art/crest/notable.png';
+import keyUrl from './art/crest/keystone.png';
+import BOARD from './art/crest/board-layout.json';
+
 /**
- * 主角紋章盤 (planning spec 「主角成長與天賦規格」, 定案：紋章盤; art: art-direction/crest).
+ * 主角紋章盤 (planning spec 「主角成長與天賦規格」, 定案：紋章盤; art: art-direction/crest, board v4).
  * The hero has no level. Emblem points come from new species contracted, ruins lit, nest lords beaten or
  * contracted, commissions done (+1 each) and chapter bosses (+2), all counted from the save, so old saves
- * get theirs at once. K opens a pointy-top hex board: centre crest, 主戰 left, 指揮 upper right, 締約 lower
- * right, 13 cells per arm (big skill cells at 2/5/8/11/13, 3 points) and 2 two-colour mixed cells between
- * each pair of arms, 46 cells. A cell can be taken when it touches a taken one; all of it is refunded free
- * within 4 m of the campfire. Also here: Q dodge roll, commands 1–3 and their cooldown bar, the A/S star.
+ * get theirs at once. K opens the board (art line's board-layout.json: 107 cells joined only by its edges;
+ * small/mixed 1 point, notable 2, big 3, keystone 5). A cell can be taken when an edge joins it to a taken
+ * one; all of it is refunded free within 4 m of the campfire. Drag to pan, wheel to zoom.
+ * Also here: Q dodge, commands 1–3 and their cooldown bar, the A/S star and 靈診 grades.
  */
 
 type Arm = 'war' | 'cmd' | 'bond';
-interface Cell { id: string; q: number; r: number; t: 'start' | 'big' | 'small' | 'mix'; k: string; a?: Arm; b?: Arm; nb: Cell[] }
+type Kind = 'start' | 'big' | 'small' | 'mix' | 'notable' | 'key';
+interface Cell { id: string; x: number; y: number; t: Kind; k: string; a?: Arm; b?: Arm; cost: number; name?: string; desc?: string; nb: Cell[] }
 
 const SKILL: Record<string, { i: number; name: string; desc: string }> = {
-  slash: { i: 0, name: '焰劍斬', desc: '戰鬥中 2 公尺內按 Z 改成揮劍，主角攻擊 ×1.2' },
-  drain: { i: 1, name: '吸焰', desc: '揮劍命中回復 3% 生命' },
+  slash: { i: 0, name: '焰劍斬', desc: '2 公尺內按 Z 改成揮劍，主角攻擊 ×1.2' },
+  drain: { i: 1, name: '吸焰', desc: '揮劍命中回復 5% 生命' },
   roll: { i: 2, name: '疾閃', desc: '閃躲冷卻 −1 秒、無敵 0.6 秒，殘影變成火紅色' },
   counter: { i: 3, name: '反擊', desc: '閃躲無敵時被攻擊，自動反擊 ×1.5' },
   whirl: { i: 4, name: '焰劍旋斬', desc: '每第 3 次揮劍變成周圍 2.5 公尺範圍 ×1.5' },
   rally: { i: 5, name: '號令', desc: '按 1：全隊攻速 +30%，8 秒（冷卻 20 秒）' },
-  banner: { i: 6, name: '鼓舞', desc: '全隊攻擊 +5%（常駐）' },
+  banner: { i: 6, name: '鼓舞', desc: '全隊攻擊 +10%（常駐）' },
   guard: { i: 7, name: '守護', desc: '按 2：生命最低的契獸得到護盾＝主角生命 30%（冷卻 30 秒）' },
-  command: { i: 8, name: '統御', desc: '指令冷卻 −20%；夜裡防守點不用主角在場也維持 100%' },
+  command: { i: 8, name: '統御', desc: '指令冷卻 −25%' },
   energy: { i: 9, name: '滿盈', desc: '全隊技能能量開場 +25' },
-  chant: { i: 10, name: '速詠', desc: '締約詠唱 1 秒 → 0.6 秒' },
   bond: { i: 11, name: '結緣', desc: '締約成功率 +15%' },
   light: { i: 12, name: '契約之光', desc: '按 3：定住血量最低的敵人 3 秒，期間締約門檻從 40% 放寬到 50%（冷卻 40 秒）' },
-  eye: { i: 13, name: '慧眼', desc: '30 公尺內 A/S 資質的野生契獸頭上出現星號' },
-  home: { i: 14, name: '興家', desc: '留守工作和派駐產出 +20%' },
+  eye: { i: 13, name: '慧眼', desc: '30 公尺內 A/S 資質的野生契獸頭上出現星號（巢穴本來就標在地圖上）' },
+  home: { i: 14, name: '興家', desc: '每隻工作中的契獸（留守工作、派駐），產出固定多 1 個' },
 };
 const SMALL: Record<string, { i: number; name: string }> = { hp: { i: 0, name: '生命 +8%' }, atk: { i: 1, name: '攻擊 +8%' }, dr: { i: 2, name: '受傷減免 +4%' }, mix: { i: 3, name: '混合格' } };
-/** mixed cells: the first of each pair is an effect, the second half of each side's stat */
-const MIX: Record<string, [string, string][]> = {
-  'war|cmd': [['mx_mana', '投石或揮劍命中時，全隊契獸能量 +5'], ['mx_ad', '攻擊 +4%、受傷減免 +2%']],
-  'cmd|bond': [['mx_teamheal', '締約成功時，全隊契獸回復 5% 生命'], ['mx_hd', '生命 +4%、受傷減免 +2%']],
-  'bond|war': [['mx_bindheal', '締約成功時，主角回復 10% 生命'], ['mx_ha', '生命 +4%、攻擊 +4%']],
+/** notable and keystone cells by name → perk key */
+const NAMED: Record<string, string> = {
+  烈心: 'n_heart', 不屈: 'n_unbowed', 殘火: 'n_ember', 鐵骨: 'n_iron', 迎擊: 'n_parry', 燃步: 'n_step',
+  齊心: 'n_unity', 戰鼓: 'n_drum', 盾陣: 'n_wall', 掩護: 'n_cover', 號角聲: 'n_horn', 調和: 'n_calm',
+  親和: 'n_kin', 休憩: 'n_rest', 採集手: 'n_gather', 靈診: 'n_sense', 餵養: 'n_feed', 夜燈: 'n_lamp', 速詠: 'chant',
+  焚身之刃: 'k_blade', 疾風身法: 'k_gust', 統帥: 'k_marshal', 不動壁壘: 'k_bulwark', 家園守望: 'k_home', 萬獸之友: 'k_friend',
 };
+/** mixed cells by their text → perk key */
+const MIXED: [string, string][] = [
+  ['生命 +4%、全隊攻擊 +2%', 'x_hpteam'], ['締約成功率 +4%、全隊生命 +2%', 'x_bindteam'], ['攻擊 +4%、締約成功率 +4%', 'x_atkbind'],
+  ['擊倒敵人時，全隊能量', 'x_kopower'], ['揮劍命中時契獸能量', 'mx_mana'], ['號令期間主角攻擊', 'x_rallyatk'],
+  ['新締約的契獸滿血', 'x_fullhp'], ['締約成功時全隊回', 'mx_teamheal'], ['守護的護盾也給主角', 'x_selfshield'],
+  ['40% 以下的敵人', 'x_execute'], ['擊倒野生契獸時締約', 'x_kobind'], ['投石命中的敵人 3 秒內', 'x_mark'],
+];
 const ARM_NAME: Record<Arm, string> = { war: '主戰', cmd: '指揮', bond: '締約' };
+const TYPE: Record<Kind, string> = { start: '', small: '小格', mix: '混合格', notable: '中格', big: '大格', key: '傳說格' };
 const COL: Record<Arm, [string, string, string]> = { war: ['#d8442a', '#ff8a5a', '#5a1a10'], cmd: ['#e8b048', '#ffe07a', '#5a3e10'], bond: ['#4fae4a', '#a8f08a', '#173a16'] };
+const ARMI: Record<Arm, number> = { war: 0, cmd: 1, bond: 2 };
+const RAD: Record<Kind, number> = { start: 28, small: 16, mix: 16, notable: 21, big: 28, key: 34 };
 /** species that never count as a new contract: partners (story), the old starters and the hatched egg */
 const NO_COUNT = new Set(['emberfox', 'mossshell', 'dawnwing', ...SPECIES.filter(s => s.partner).map(s => s.id)]);
 const CMDS: { id: 'rally' | 'guard' | 'light'; cd: number }[] = [{ id: 'rally', cd: 20 }, { id: 'guard', cd: 30 }, { id: 'light', cd: 40 }];
 
-// ------------------------------------------------------------------ board layout (same as the art page)
-const D = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
-const ARMS: { k: Arm; d: number; big: string[] }[] = [
-  { k: 'war', d: 3, big: ['slash', 'drain', 'roll', 'counter', 'whirl'] },
-  { k: 'cmd', d: 1, big: ['rally', 'banner', 'guard', 'command', 'energy'] },
-  { k: 'bond', d: 5, big: ['chant', 'bond', 'light', 'eye', 'home'] },
-];
 function layout() {
-  const cells = new Map<string, Cell>(), key = (q: number, r: number) => `${q},${r}`;
-  const add = (q: number, r: number, o: Omit<Cell, 'q' | 'r' | 'nb' | 'id'>) => { if (cells.has(key(q, r))) return null; const c: Cell = { id: key(q, r), q, r, ...o, nb: [] }; cells.set(c.id, c); return c; };
-  add(0, 0, { t: 'start', k: 'start' });
-  const SMS = ['hp', 'atk', 'dr'];
-  ARMS.forEach((A, ai) => {
-    let q = 0, r = 0, bi = 0, si = ai; const L = (A.d + 5) % 6, R = (A.d + 1) % 6;
-    const steps = [A.d, L, R, L, R, L, R, L, R, L, R, L, R], bigAt = [1, 4, 7, 10, 12];
-    steps.forEach((d, i) => { q += D[d][0]; r += D[d][1]; if (bigAt.includes(i)) add(q, r, { t: 'big', k: A.big[bi++], a: A.k }); else add(q, r, { t: 'small', k: SMS[(si++) % 3], a: A.k }); });
-  });
-  ([[0, 1], [1, 2], [2, 0]] as const).forEach(([a, b]) => {
-    const da = D[ARMS[a].d], db = D[ARMS[b].d], m = [da[0] + db[0], da[1] + db[1]], pair = MIX[`${ARMS[a].k}|${ARMS[b].k}`];
-    [2, 3].forEach((k, j) => { const o = { t: 'mix' as const, k: pair[j][0], a: ARMS[a].k, b: ARMS[b].k }; if (!add(m[0] * k, m[1] * k, o)) add(m[0] * k + da[0], m[1] * k + da[1], o); });
-  });
-  cells.forEach(c => D.forEach(([dq, dr]) => { const n = cells.get(key(c.q + dq, c.r + dr)); if (n) c.nb.push(n); }));
+  const cells = new Map<string, Cell>();
+  for (const n of (BOARD as { nodes: (Omit<Cell, 'id' | 'nb'> & { id: number })[] }).nodes) {
+    const c: Cell = { ...n, id: String(n.id), nb: [] };
+    if (c.t === 'notable' || c.t === 'key') c.k = NAMED[c.name!] ?? `${c.t}_${c.id}`;
+    if (c.t === 'mix') c.k = MIXED.find(([t]) => c.desc!.includes(t))?.[1] ?? `mix_${c.id}`;
+    cells.set(c.id, c);
+  }
+  for (const [a, b] of (BOARD as { edges: number[][] }).edges) { const p = cells.get(String(a))!, q = cells.get(String(b))!; p.nb.push(q); q.nb.push(p); }
   return cells;
 }
-const cost = (c: Cell) => c.t === 'big' ? 3 : c.t === 'start' ? 0 : 1;
-const mixText = (c: Cell) => MIX[`${c.a}|${c.b}`].find(p => p[0] === c.k)![1];
+const cost = (c: Cell) => c.cost;
 
 const img = (u: string) => Object.assign(new Image(), { src: u });
-const ICONS = img(skillUrl), SMALLS = img(smallUrl), EMB = img(emblemUrl);
+const ICONS = img(skillUrl), SMALLS = img(smallUrl), EMB = img(emblemUrl), NOTABLE = img(notableUrl), KEYS = img(keyUrl);
 
 interface Seen { sp: string[]; ruins: string[]; lords: number; q: number; boss: number }
 interface Save { taken: string[]; seen?: Seen }
@@ -94,7 +95,9 @@ const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(
 
 export class Emblem {
   readonly cells = layout();
-  private s: Save = read<Save>(KEY, { taken: ['0,0'] });
+  private s: Save = read<Save>(KEY, { taken: ['0'] });
+  /** board view: pan (px) and zoom */
+  private vx = 40; private vy = 10; private Z = 0.72; private drag: [number, number] | null = null; private moved = 0;
   private win = document.createElement('div');
   private cv = document.createElement('canvas');
   private bar = document.createElement('div');
@@ -110,12 +113,16 @@ export class Emblem {
 
   constructor(private battle: Battle, private wild: Wildlife, private player: Player, private busy: () => boolean) {
     this.win.className = 'crest'; this.bar.className = 'cmdbar';
-    this.cv.width = 820; this.cv.height = 760;
+    this.cv.width = 900; this.cv.height = 720;
     document.body.appendChild(this.bar);
     battle.heroTag = () => this.free() > 0 ? `<img class="crestdot" src="${emblemUrl}" title="有 ${this.free()} 點紋章沒用（按 K）">` : '';
+    // 迎擊: being hit resets the dodge (once every 10 s)
+    battle.onHeroHit = () => { if (perk('n_parry') && this.parryT <= 0 && this.cd.roll > 0) { this.cd.roll = 0; this.parryT = 10; } };
     battle.onSwing = whirl => this.fxAt(slashUrl, 64, 4, 0.07, whirl ? 1.5 : 1, whirl);
     // first run on an old save: everything already achieved counts (a 「補發」 toast)
     if (!this.s.seen) { const now = this.tally(), n = this.earned(now); this.s.seen = now; this.save(); if (n) setTimeout(() => this.toast(n, '補發：已完成的締約、遺跡、巢主與委託'), 1500); }
+    // the board changed shape (v4): an old board's cells are gone, so every point goes back
+    if (this.s.taken.some(id => !this.cells.has(id))) { this.s.taken = ['0']; this.save(); setTimeout(() => this.battle.toastOut('紋章盤改版了，紋章點已全部退回（按 K 重新點）', '#ffe7a0'), 2500); }
     this.cleared = this.s.seen.boss;
     this.apply(true);
     this.renderBar();
@@ -125,8 +132,15 @@ export class Emblem {
       if (e.code === 'KeyQ' && !e.repeat) this.roll();
       if (/^Digit[1-3]$/.test(e.code) && (this.battle.active || this.battle.posting) && !document.querySelector('.menu')) this.cmd(+e.code.slice(5) - 1);
     });
-    this.cv.addEventListener('mousemove', e => { this.hover = this.cellAt(e); this.info(); });
-    this.cv.addEventListener('click', e => { const c = this.cellAt(e); if (c) this.take(c); });
+    // drag to pan, wheel to zoom 0.4–1.1, click (without dragging) to take
+    const mpos = (e: MouseEvent): [number, number] => { const r = this.cv.getBoundingClientRect(); return [(e.clientX - r.left) * this.cv.width / r.width, (e.clientY - r.top) * this.cv.height / r.height]; };
+    this.cv.addEventListener('pointerdown', e => { this.drag = mpos(e); this.moved = 0; this.cv.setPointerCapture(e.pointerId); });
+    this.cv.addEventListener('pointermove', e => {
+      if (this.drag) { const [mx, my] = mpos(e); this.vx += mx - this.drag[0]; this.vy += my - this.drag[1]; this.moved += Math.abs(mx - this.drag[0]) + Math.abs(my - this.drag[1]); this.drag = [mx, my]; this.vx = Math.max(-1000, Math.min(1000, this.vx)); this.vy = Math.max(-1000, Math.min(1000, this.vy)); }
+      else { this.hover = this.cellAt(e); this.info(); }
+    });
+    this.cv.addEventListener('pointerup', e => { this.drag = null; if (this.moved > 6) return; const c = this.cellAt(e); if (c) this.take(c); });
+    this.cv.addEventListener('wheel', e => { e.preventDefault(); const z0 = this.Z; this.Z = Math.max(0.4, Math.min(1.1, this.Z * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); this.vx *= this.Z / z0; this.vy *= this.Z / z0; }, { passive: false });
     this.win.addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) return;
       if (b.dataset.act === 'close') this.close(); else if (b.dataset.act === 'reset') this.reset();
@@ -172,12 +186,25 @@ export class Emblem {
     for (const id of this.s.taken) {
       const c = this.cells.get(id); if (!c) continue;
       if (c.t === 'small') { if (c.k === 'hp') hp += 0.08; else if (c.k === 'atk') atk += 0.08; else dr += 0.04; }
-      else if (c.t === 'big' || c.t === 'mix') perks.add(c.k);
-      if (c.k === 'mx_ad') { atk += 0.04; dr += 0.02; } else if (c.k === 'mx_hd') { hp += 0.04; dr += 0.02; } else if (c.k === 'mx_ha') { hp += 0.04; atk += 0.04; }
+      else if (c.t !== 'start') perks.add(c.k);
     }
     HERO.perks = perks;
+    const P = (k: string) => perks.has(k);
+    if (P('n_heart')) atk += 0.12;
+    if (P('n_iron')) { hp += 0.12; dr += 0.04; }
+    if (P('x_hpteam')) hp += 0.04;
+    if (P('x_atkbind')) atk += 0.04;
+    if (P('k_home')) hp -= 0.15;
+    HERO.hurt = P('k_blade') ? 1.2 : 1;
+    HERO.bind = (P('n_kin') ? 0.08 : 0) + (P('x_bindteam') ? 0.04 : 0) + (P('x_atkbind') ? 0.04 : 0);
+    HERO.teamHp = (P('n_unity') ? 0.1 : 0) + (P('x_bindteam') ? 0.02 : 0);
+    HERO.teamAtk = (P('banner') ? 0.1 : 0) + (P('x_hpteam') ? 0.02 : 0);
+    HERO.teamRate = P('n_drum') ? 0.1 : 0;
+    HERO.teamHurt = P('n_calm') ? 0.92 : 1;
+    HERO.cdMul = Math.max(0.5, 1 - (P('command') ? 0.25 : 0) - (P('k_marshal') ? 0.5 : 0));
+    HERO.cmdPlus = P('n_horn') ? 2 : 0;
     const base = 100 + 50 * this.cleared, baseAtk = 10 + 5 * this.cleared;
-    HERO.atk = (baseAtk / 10) * (1 + atk);
+    HERO.atk = (baseAtk / 10) * (1 + atk) * (P('k_blade') ? 1.4 : 1) * (P('k_marshal') ? 0.7 : 1);
     HERO.dr = Math.min(0.35, 0.15 + dr);
     const h = this.battle.hero, max = Math.round(base * (1 + hp));
     if (first) { const saved = read<number>('bf.herohp', -1); h.max = max; h.hp = saved >= 0 ? Math.min(max, saved) : max; }
@@ -189,14 +216,14 @@ export class Emblem {
     if (this.free() < cost(c)) { sfx('interrupt'); return; }
     this.s.taken.push(c.id); this.save(); this.apply(); sfx('bindOk');
     this.flash = { c, t: performance.now() };
-    const [x, y] = this.pos(c), col = COL[c.a ?? 'cmd'];
-    for (let i = 0; i < 22; i++) { const a = i / 22 * 6.283; this.parts.push({ x, y, vx: Math.cos(a) * 1.6, vy: Math.sin(a) * 1.6, l: 1, c: i % 2 ? col[1] : '#fff6c8' }); }
+    const col = COL[c.a ?? 'cmd'];
+    for (let i = 0; i < 22; i++) { const a = i / 22 * 6.283; this.parts.push({ x: c.x, y: c.y, vx: Math.cos(a) * 1.6, vy: Math.sin(a) * 1.6, l: 1, c: i % 2 ? col[1] : '#fff6c8' }); }
     this.head(); this.info(); this.renderBar();
   }
   private nearFire() { const p = this.player.p; return Math.hypot(p.x - CAMP.x, p.z - CAMP.z) < 4; }
   private reset() {
     if (!this.nearFire() || this.s.taken.length <= 1) return;
-    this.s.taken = ['0,0']; this.save(); this.apply(); sfx('charge'); this.head(); this.info(); this.renderBar();
+    this.s.taken = ['0']; this.save(); this.apply(); sfx('charge'); this.head(); this.info(); this.renderBar();
   }
 
   // ------------------------------------------------------------------ board window
@@ -206,8 +233,8 @@ export class Emblem {
       <button data-act="reset" class="btn"></button><button data-act="close" class="btn">關閉（K）</button></div>
       <div class="wbody"><div class="bwrap"></div><div class="side"><div class="info"></div>
       <div class="lg"><div><span style="background:#d8442a"></span>主戰（左）</div><div><span style="background:#e8b048"></span>指揮（右上）</div><div><span style="background:#4fae4a"></span>締約（右下）</div>
-      <div><span style="background:linear-gradient(90deg,#e8b048 50%,#4fae4a 50%)"></span>混合格（三區之間）</div>
-      <small>和已點的格子相連才能點。在營火 4 公尺內可以免費重點。</small></div><div class="src"></div></div></div>`;
+      <div><span style="background:linear-gradient(90deg,#e8b048 50%,#4fae4a 50%)"></span>混合格（路線之間的橋）</div>
+      <small>小格 1 點、中格 2、大格 3、傳說格 5。和已點的格子有線相連才能點。拖曳移動盤面、滾輪縮放。在營火 4 公尺內可以免費重點。</small></div><div class="src"></div></div></div>`;
     this.win.querySelector('.bwrap')!.appendChild(this.cv);
     document.body.appendChild(this.win);
     this.head(); this.info();
@@ -232,54 +259,69 @@ export class Emblem {
     let n: string, d: string, icon: string;
     if (c.t === 'start') { n = '起點'; d = '紋章盤的中心，一開始就點亮。'; icon = `<img src="${emblemUrl}">`; }
     else if (c.t === 'big') { n = SKILL[c.k].name; d = SKILL[c.k].desc; icon = this.iconHtml(c); }
-    else if (c.t === 'mix') { n = '混合格'; d = mixText(c); icon = this.iconHtml(c); }
+    else if (c.t === 'notable' || c.t === 'key') { n = c.name!; d = c.desc! + (c.t === 'key' ? '<br><small>傳說格：很強但有代價</small>' : ''); icon = this.iconHtml(c); }
+    else if (c.t === 'mix') { n = '混合格'; d = c.desc!; icon = this.iconHtml(c); }
     else { n = SMALL[c.k].name; d = '小格：以基礎值百分比加成。' + (c.k === 'dr' ? '受傷減免最多 35%（內建 15%）。' : ''); icon = this.iconHtml(c); }
     const tk = this.s.taken.includes(c.id), av = !tk && c.nb.some(o => this.s.taken.includes(o.id));
     const st = tk ? '已點' : av ? (this.free() >= cost(c) ? '可點（點一下學習）' : '紋章點不夠') : '鎖住：要先點相連的格子';
-    const arm = c.t === 'mix' ? `${ARM_NAME[c.a!]}／${ARM_NAME[c.b!]}・混合格` : c.a ? `${ARM_NAME[c.a]}・${c.t === 'big' ? '大格' : '小格'}` : '';
+    const arm = c.t === 'mix' ? `${ARM_NAME[c.a!]}／${ARM_NAME[c.b!]}・混合格` : c.a ? `${ARM_NAME[c.a]}・${TYPE[c.t]}` : '';
     el.innerHTML = `<div class="ttl">${icon}<div><b>${n}</b><br><small>${arm}</small></div></div><div>${d}</div><small>花費 ${cost(c)} 點・${st}</small>`;
   }
-  private iconHtml(c: Cell) {
-    const big = c.t === 'big', i = big ? SKILL[c.k].i : SMALL[c.t === 'mix' ? 'mix' : c.k].i, s = big ? 48 : 32;
-    return `<i class="cicon" style="width:${s}px;height:${s}px;background:url(${big ? skillUrl : smallUrl}) -${i * s}px 0/${(big ? 15 : 4) * s}px ${s}px"></i>`;
+  /** icon sheet, index and drawn size for a cell */
+  private iconOf(c: Cell): [HTMLImageElement, string, number, number, number] {
+    if (c.t === 'big') return [ICONS, skillUrl, SKILL[c.k].i, 24, 48];
+    if (c.t === 'key') return [KEYS, keyUrl, ARMI[c.a!], 32, 64];
+    if (c.t === 'notable') return [NOTABLE, notableUrl, ARMI[c.a!], 16, 32];
+    return [SMALLS, smallUrl, SMALL[c.t === 'mix' ? 'mix' : c.k].i, 16, 24];
   }
-  private pos(c: Cell): [number, number] { const BS = 27; return [410 + BS * Math.sqrt(3) * (c.q + c.r / 2), 380 + BS * 1.5 * c.r]; }
+  private iconHtml(c: Cell) {
+    const [, url, i, n, s0] = this.iconOf(c), s = Math.max(32, s0), cols = c.t === 'big' ? 15 : c.t === 'small' || c.t === 'mix' ? 4 : 3;
+    void n; return `<i class="cicon" style="width:${s}px;height:${s}px;background:url(${url}) -${i * s}px 0/${cols * s}px ${s}px"></i>`;
+  }
+  private pos(c: { x: number; y: number }): [number, number] { return [Math.round(this.cv.width / 2 + c.x * this.Z + this.vx), Math.round(this.cv.height / 2 + c.y * this.Z + this.vy)]; }
   private cellAt(e: MouseEvent) {
-    const r = this.cv.getBoundingClientRect(), mx = (e.clientX - r.left) * 820 / r.width, my = (e.clientY - r.top) * 760 / r.height;
+    const r = this.cv.getBoundingClientRect(), mx = (e.clientX - r.left) * this.cv.width / r.width, my = (e.clientY - r.top) * this.cv.height / r.height;
     let best: Cell | null = null, bd = 1e9;
     this.cells.forEach(c => { const [x, y] = this.pos(c), d = Math.hypot(x - mx, y - my); if (d < bd) { bd = d; best = c; } });
-    return bd < 27 * 1.05 ? best : null;
+    return best && bd < RAD[(best as Cell).t] + 4 ? best : null;
   }
   private draw(t: number) {
-    const bx = this.cv.getContext('2d')!, BS = 27, taken = (c: Cell) => this.s.taken.includes(c.id), can = (c: Cell) => !taken(c) && c.nb.some(taken);
-    const hex = (x: number, y: number, r: number) => { bx.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; bx[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); } bx.closePath(); };
-    bx.clearRect(0, 0, 820, 760); bx.imageSmoothingEnabled = false;
+    const bx = this.cv.getContext('2d')!, W = this.cv.width, H = this.cv.height, taken = (c: Cell) => this.s.taken.includes(c.id), can = (c: Cell) => !taken(c) && c.nb.some(taken);
+    const hex = (x: number, y: number, r: number, k = 6) => { bx.beginPath(); for (let i = 0; i < k; i++) { const a = (k === 6 ? Math.PI / 6 : Math.PI / 8) + i * 2 * Math.PI / k; bx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); } bx.closePath(); };
+    bx.clearRect(0, 0, W, H); bx.imageSmoothingEnabled = false;
     this.cells.forEach(c => c.nb.forEach(n => {
-      if (n.id < c.id) return; const [x0, y0] = this.pos(c), [x1, y1] = this.pos(n), on = taken(c) && taken(n);
-      bx.strokeStyle = on ? COL[c.a ?? n.a ?? 'cmd'][1] : '#4a3a2a'; bx.lineWidth = on ? 3 : 2; bx.beginPath(); bx.moveTo(x0, y0); bx.lineTo(x1, y1); bx.stroke();
+      if (+n.id < +c.id) return; const [x0, y0] = this.pos(c), [x1, y1] = this.pos(n), on = taken(c) && taken(n);
+      bx.strokeStyle = on ? COL[(c.t === 'start' ? n.a : c.a) ?? 'cmd'][1] : taken(c) || taken(n) ? '#8a6a3e' : '#4a3a2a'; bx.lineWidth = on ? 3 : 2; bx.beginPath(); bx.moveTo(x0, y0); bx.lineTo(x1, y1); bx.stroke();
     }));
     const br = 0.5 + 0.5 * Math.sin(t / 300);
     this.cells.forEach(c => {
-      const [x, y] = this.pos(c), tk = taken(c), av = can(c), big = c.t === 'big' || c.t === 'start', R = big ? BS * 1.05 : BS * 0.68, col = COL[c.a ?? 'cmd'];
-      if (c.t === 'start') { hex(x, y, R + 2); bx.fillStyle = '#1a120c'; bx.fill(); bx.drawImage(EMB, x - 24, y - 24, 48, 48); return; }
-      hex(x, y, R + 3); bx.fillStyle = '#140e0a'; bx.fill();
-      if (big) { hex(x, y, R + 3); bx.strokeStyle = tk ? col[1] : av ? '#e2b45a' : '#3a2e22'; bx.lineWidth = 2; bx.stroke(); }
-      hex(x, y, R);
+      const [x, y] = this.pos(c); if (x < -40 || y < -40 || x > W + 40 || y > H + 40) return;
+      const R = RAD[c.t], tk = taken(c), av = can(c), col = COL[c.a ?? 'cmd'], sides = c.t === 'key' ? 8 : 6;
+      if (c.t === 'start') { hex(x, y, R); bx.fillStyle = '#1a120c'; bx.fill(); bx.drawImage(EMB, x - 24, y - 24, 48, 48); return; }
+      hex(x, y, R + 3, sides); bx.fillStyle = '#140e0a'; bx.fill();
+      if (c.t === 'big' || c.t === 'key') { hex(x, y, R + 3, sides); bx.strokeStyle = tk ? col[1] : av ? '#e2b45a' : '#3a2e22'; bx.lineWidth = 2; bx.stroke(); }
+      hex(x, y, R, sides);
       if (c.t === 'mix') {
-        const g = bx.createLinearGradient(x - R, y, x + R, y), ca = tk || av ? COL[c.a!][tk ? 0 : 2] : '#2a241e', cb = tk || av ? COL[c.b!][tk ? 0 : 2] : '#2a241e';
-        g.addColorStop(0.5, ca); g.addColorStop(0.5, cb); bx.fillStyle = g;
+        const g = bx.createLinearGradient(x - R, y, x + R, y);
+        g.addColorStop(0.5, tk || av ? COL[c.a!][tk ? 0 : 2] : '#3a3026'); g.addColorStop(0.5, tk || av ? COL[c.b!][tk ? 0 : 2] : '#3a3026'); bx.fillStyle = g;
       } else bx.fillStyle = tk ? col[0] : av ? col[2] : '#3a3026';
       bx.fill();
       if (av) { bx.strokeStyle = `rgba(255,215,110,${0.45 + 0.55 * br})`; bx.lineWidth = 2.5; bx.stroke(); } else { bx.strokeStyle = tk ? col[1] : '#4a3e30'; bx.lineWidth = 1.5; bx.stroke(); }
-      const s = big ? 48 : 32, n = big ? 24 : 16, i = big ? SKILL[c.k].i : SMALL[c.t === 'mix' ? 'mix' : c.k].i;
-      bx.save(); if (!tk && !av) bx.filter = 'grayscale(1) brightness(.62)'; else if (!tk) bx.filter = 'brightness(.8)';
-      bx.drawImage(big ? ICONS : SMALLS, i * n, 0, n, n, Math.round(x - s / 2), Math.round(y - s / 2), s, s); bx.restore();
-      if (this.hover === c) { hex(x, y, R + 5); bx.strokeStyle = '#fff'; bx.lineWidth = 1.5; bx.stroke(); }
-      if (this.flash?.c === c && t - this.flash.t < 250) { hex(x, y, R); bx.fillStyle = `rgba(255,255,255,${1 - (t - this.flash.t) / 250})`; bx.fill(); }
+      if (c.t === 'key' && !tk) { bx.save(); bx.globalAlpha = 0.25 + 0.2 * br; hex(x, y, R + 8, 8); bx.strokeStyle = col[1]; bx.lineWidth = 2; bx.stroke(); bx.restore(); }
+      const [im, , i, n, s] = this.iconOf(c);
+      bx.save(); if (!tk && !av) bx.filter = 'grayscale(1) brightness(.62)'; else if (!tk) bx.filter = 'brightness(.85)';
+      bx.drawImage(im, i * n, 0, n, n, Math.round(x - s / 2), Math.round(y - s / 2), s, s); bx.restore();
+      if (this.hover === c) { hex(x, y, R + 5, sides); bx.strokeStyle = '#fff'; bx.lineWidth = 1.5; bx.stroke(); }
+      if (this.flash?.c === c && t - this.flash.t < 250) { hex(x, y, R, sides); bx.fillStyle = `rgba(255,255,255,${1 - (t - this.flash.t) / 250})`; bx.fill(); }
     });
     this.parts = this.parts.filter(p => (p.l -= 0.02) > 0);
-    for (const p of this.parts) { p.x += p.vx; p.y += p.vy; bx.globalAlpha = p.l; bx.fillStyle = p.c; bx.fillRect(p.x | 0, p.y | 0, 3, 3); }
+    for (const p of this.parts) { p.x += p.vx / this.Z; p.y += p.vy / this.Z; const [x, y] = this.pos(p); bx.globalAlpha = p.l; bx.fillStyle = p.c; bx.fillRect(x, y, 3, 3); }
     bx.globalAlpha = 1;
+    // overview in the corner, with the visible window
+    const mm = 110, ms = mm / 2600, ox = W - mm / 2 - 8, oy = 8 + mm / 2;
+    bx.fillStyle = '#000a'; bx.fillRect(W - mm - 8, 8, mm, mm);
+    this.cells.forEach(c => { const b = c.t === 'key' || c.t === 'big' ? 3 : 2; bx.fillStyle = taken(c) ? COL[c.a ?? 'cmd'][1] : can(c) ? '#e2b45a' : '#5a4a3a'; bx.fillRect(ox + c.x * ms - 1, oy + c.y * ms - 1, b, b); });
+    bx.strokeStyle = '#ffe7a0'; bx.lineWidth = 1; bx.strokeRect(ox + (-this.vx - W / 2) / this.Z * ms, oy + (-this.vy - H / 2) / this.Z * ms, W / this.Z * ms, H / this.Z * ms);
   }
 
   // ------------------------------------------------------------------ roll and commands
@@ -288,13 +330,17 @@ export class Emblem {
     if (this.busy() || h.down > 0 || h.hp <= 0 || this.cd.roll > 0) return;
     const fast = perk('roll');
     if (!this.player.roll(0.18)) return;
-    h.roll = fast ? 0.6 : 0.4; this.cd.roll = fast ? 2 : 3;
+    h.roll = fast ? 0.6 : 0.4; this.cd.roll = this.rollCd();
+    if (perk('n_step')) HERO.stepT = 2; // 燃步
+    if (perk('k_gust')) HERO.gust = true; // 疾風身法
     this.fxAt(dustUrl, 32, 4, 0.08, 1, false, true, this.player.p.clone()); // dust where the dash starts
   }
+  private rollCd() { return (perk('roll') ? 2 : 3) + (perk('k_gust') ? 1 : 0); }
+  private parryT = 0;
   private cmd(i: number) {
     const c = CMDS[i]; if (!perk(c.id) || this.cd[c.id] > 0) return;
     if (!this.battle.command(c.id)) return;
-    this.cd[c.id] = c.cd * (perk('command') ? 0.8 : 1);
+    this.cd[c.id] = c.cd * HERO.cdMul;
   }
   private renderBar() {
     const slots = [{ id: 'roll', key: 'Q', on: true, i: 2 }, ...CMDS.map((c, k) => ({ id: c.id, key: `${k + 1}`, on: perk(c.id), i: SKILL[c.id].i }))];
@@ -303,7 +349,7 @@ export class Emblem {
   }
   private tickBar() {
     for (const el of this.bar.querySelectorAll<HTMLElement>('.slot')) {
-      const id = el.dataset.id!, left = this.cd[id], full = id === 'roll' ? (perk('roll') ? 2 : 3) : CMDS.find(c => c.id === id)!.cd * (perk('command') ? 0.8 : 1);
+      const id = el.dataset.id!, left = this.cd[id], full = id === 'roll' ? this.rollCd() : CMDS.find(c => c.id === id)!.cd * HERO.cdMul;
       const sh = el.querySelector('s') as HTMLElement, em = el.querySelector('em') as HTMLElement;
       if (left > 0) { sh.style.background = `conic-gradient(transparent ${(1 - left / full) * 360}deg, rgba(10,8,6,.68) 0)`; em.textContent = `${Math.ceil(left)}`; this.ready[id] = false; }
       else if (!this.ready[id]) { this.ready[id] = true; sh.style.background = ''; em.textContent = ''; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
@@ -339,6 +385,7 @@ export class Emblem {
 
   update(dt: number, camera: THREE.Camera) {
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
+    HERO.stepT = Math.max(0, HERO.stepT - dt); this.parryT = Math.max(0, this.parryT - dt);
     this.tickBar();
     this.bar.style.display = this.battle.active || this.cd.roll > 0 || perk('rally') || perk('guard') || perk('light') ? '' : 'none';
     this.checkT -= dt;

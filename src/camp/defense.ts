@@ -301,7 +301,7 @@ export class Defense {
     if (perk('slash') && bd < 2 + best.c.height * 0.25) return this.swing(best);
     if (auto) return;
     this.sling = 1.2; const t = best; sfx('throw');
-    this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); });
+    this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * this.battle.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); });
   }
 
   private swings = 0;
@@ -311,22 +311,24 @@ export class Defense {
     const hit = whirl ? this.foes.filter(f => f.alive && f.c.root.position.distanceTo(p) < 2.5 + f.c.height * 0.25) : [t];
     sfx(whirl ? 'crit' : 'throw'); this.battle.onSwing?.(whirl);
     if (whirl) this.float(p, 1.9, '旋斬！', '#ffb040');
-    for (const f of hit) this.hurtFoe(f, stoneAtk(f.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true);
-    if (perk('drain') && hit.length) this.battle.healHero(0.03);
+    const gust = HERO.gust; HERO.gust = false; // 疾風身法
+    for (const f of hit) this.hurtFoe(f, stoneAtk(f.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (gust ? 2 : 1) * this.battle.heroMul(f.hp / f.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true);
+    if (hit.length) { if (perk('drain')) this.battle.healHero(0.05); if (perk('n_heart')) this.battle.healHero(0.01); }
   }
   /** Commands 1–3 at night: the hero's party and the post beasts; 契約之光 holds a raider. */
   command(id: 'rally' | 'guard' | 'light') {
     if (!this.active || this.battle.hero.down > 0) return false;
     const mine = [...this.defenders().map(s => s.member), ...this.team()];
-    if (id === 'rally') { if (!mine.length) return false; this.battle.rally = 8; for (const m of mine) this.float(m.c.root.position, m.c.height, '號令！', '#ffd23a'); sfx('charge'); return true; }
+    if (id === 'rally') { if (!mine.length) return false; this.battle.rally = 8 + HERO.cmdPlus; for (const m of mine) this.float(m.c.root.position, m.c.height, '號令！', '#ffd23a'); sfx('charge'); return true; }
     if (id === 'guard') {
       const m = mine.sort((a, b) => a.hp / memberStats(a).max - b.hp / memberStats(b).max)[0]; if (!m) return false;
-      m.shield = (m.shield ?? 0) + this.battle.hero.max * 0.3; this.float(m.c.root.position, m.c.height, `守護 +${Math.round(this.battle.hero.max * 0.3)}`, '#bfe6ff'); sfx('charge'); return true;
+      const sh = this.battle.hero.max * (perk('n_wall') ? 0.4 : 0.3); m.shield = (m.shield ?? 0) + sh; if (perk('x_selfshield')) this.battle.hero.shield += sh / 2;
+      this.float(m.c.root.position, m.c.height, `守護 +${Math.round(sh)}`, '#bfe6ff'); sfx('charge'); return true;
     }
     const p = this.player.p; let best: Foe | undefined, bd = 10;
     for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
     if (!best) return false;
-    best.stun = 3; this.float(best.c.root.position, best.c.height, '契約之光', '#ffe7a0'); sfx('charge'); return true;
+    best.stun = 3 + HERO.cmdPlus; this.float(best.c.root.position, best.c.height, '契約之光', '#ffe7a0'); sfx('charge'); return true;
   }
 
   update(dt: number, time: number, cam: THREE.Camera, prep: boolean) {
@@ -433,7 +435,7 @@ export class Defense {
         this.waveT = 10;
       }
     }
-    const eff = (this.playerHome && this.battle.hero.down <= 0) || perk('command') ? 1 : 0.7; // 統御: full strength anyway // nobody giving orders (away, or knocked down: the fire burns low)
+    const eff = this.playerHome && this.battle.hero.down <= 0 ? 1 : 0.7; // nobody giving orders (away, or knocked down: the fire burns low)
     const alive = this.foes.filter(f => f.alive), fireD = (f: Foe) => Math.hypot(f.c.root.position.x - CAMP.x, f.c.root.position.z - CAMP.z);
     const dist2 = (f: Foe, x: number, z: number) => Math.hypot(f.c.root.position.x - x, f.c.root.position.z - z);
     const defs = this.defenders();
@@ -518,7 +520,7 @@ export class Defense {
           const m = target.m, def = memberStats(m), dmg = Math.max(1, Math.round((m.rare === 'stone' ? 0.9 : 1) * f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => {
             if (m.hp <= 0) return;
-            let d = dmg; // 守護 shield soaks it first
+            let d = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_lamp') ? 0.92 : 1) * (perk('n_cover') && Math.hypot(m.c.root.position.x - this.player.p.x, m.c.root.position.z - this.player.p.z) < 5 ? 0.91 : 1))); // 調和/夜燈/掩護; 守護 shield soaks it first
             if (m.shield) { const a = Math.min(m.shield, d); m.shield -= a; d -= a; if (d <= 0) { this.float(m.c.root.position, m.c.height, '格擋', '#bfe6ff'); return; } }
             m.hp = Math.max(0, m.hp - d); this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
             if (m.hp <= 0) { this.onBeastDown?.(m); if (!m.stay) { m.roam = false; this.ui.toast(`${m.c.name} 倒下了，今晚不能再戰`, '#ff8a7a'); } }
