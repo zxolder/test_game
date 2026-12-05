@@ -45,7 +45,7 @@ const SKILL: Record<string, { i: number; name: string; desc: string }> = {
   energy: { i: 9, name: '滿盈', desc: '全隊技能能量開場 +25' },
   bond: { i: 11, name: '結緣', desc: '締約成功率 +15%' },
   light: { i: 12, name: '契約之光', desc: '按 3：定住血量最低的敵人 3 秒，期間締約門檻從 40% 放寬到 50%（冷卻 40 秒）' },
-  eye: { i: 13, name: '慧眼', desc: '30 公尺內 A/S 資質的野生契獸頭上出現星號（巢穴本來就標在地圖上）' },
+  eye: { i: 13, name: '慧眼', desc: '30 公尺內 A/S 資質的野生契獸頭上出現星號；有巢主的巢穴在地圖上不受迷霧遮蔽' },
   home: { i: 14, name: '興家', desc: '每隻工作中的契獸（留守工作、派駐），產出固定多 1 個' },
 };
 const SMALL: Record<string, { i: number; name: string }> = { hp: { i: 0, name: '生命 +8%' }, atk: { i: 1, name: '攻擊 +8%' }, dr: { i: 2, name: '受傷減免 +4%' }, mix: { i: 3, name: '混合格' } };
@@ -77,6 +77,8 @@ function layout() {
   for (const n of (BOARD as { nodes: (Omit<Cell, 'id' | 'nb'> & { id: number })[] }).nodes) {
     const c: Cell = { ...n, id: String(n.id), nb: [] };
     if (c.t === 'notable' || c.t === 'key') c.k = NAMED[c.name!] ?? `${c.t}_${c.id}`;
+    if (c.name === '不屈') c.desc = '每場戰鬥第一隻生命歸零的契獸，以 20% 生命留在場上繼續打（夜裡每晚一次）';
+    if (c.name === '殘火') c.desc = '投石命中留下燃燒 3 秒，每秒＝投石的 20%（再命中只刷新時間）';
     if (c.t === 'mix') c.k = MIXED.find(([t]) => c.desc!.includes(t))?.[1] ?? `mix_${c.id}`;
     cells.set(c.id, c);
   }

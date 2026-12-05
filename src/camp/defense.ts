@@ -37,7 +37,7 @@ const DETECT = 9.5, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
 interface Slot { /** the hero holds it (主戰 all five big cells) */ hero?: boolean; id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe; /** retarget timer */ rt?: number }
 interface Fence { name: string; deg: number; x: number; z: number; hp: number; g?: THREE.Group }
-interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; /** 契約之光 */ stun?: number }
+interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 
@@ -235,6 +235,7 @@ export class Defense {
 
   /** Dawn: clear whatever is left, broken fences stay broken. */
   morning() {
+    this.unbowed = false;
     for (const f of this.foes) this.removeFoe(f);
     this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
     this.teamTgt.clear(); for (const m of this.battle.party) m.roam = false; for (const s of this.slots) s.tgt = undefined;
@@ -301,10 +302,11 @@ export class Defense {
     if (perk('slash') && bd < 2 + best.c.height * 0.25) return this.swing(best);
     if (auto) return;
     this.sling = 1.2; const t = best; sfx('throw');
-    this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * this.battle.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); });
+    this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) { this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * this.battle.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); if (perk('n_ember')) { t.burn = 3; t.burnT = 1; } } });
   }
 
   private swings = 0;
+  private unbowed = false;
   private swing(t: Foe) {
     this.sling = 0.9; this.swings++;
     const p = this.player.p, whirl = perk('whirl') && this.swings % 3 === 0;
@@ -485,6 +487,8 @@ export class Defense {
     ];
     for (const f of this.foes) {
       if (!f.alive) continue;
+      // 殘火: a fifth of the hero's stone each second for 3 s
+      if (f.burn && f.burn > 0) { f.burn -= dt; f.burnT = (f.burnT ?? 1) - dt; if (f.burnT <= 0) { f.burnT = 1; this.hurtFoe(f, stoneAtk(f.c.level) * HERO.atk * 0.2, 'none', '殘火', undefined, true); if (!f.alive) continue; } }
       if (f.stun && f.stun > 0) { f.stun -= dt; continue; } // held by 契約之光
       f.cd -= dt;
       const pos = f.c.root.position, th = this.thieves.find(o => o.f === f);
@@ -522,7 +526,8 @@ export class Defense {
             if (m.hp <= 0) return;
             let d = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_lamp') ? 0.92 : 1) * (perk('n_cover') && Math.hypot(m.c.root.position.x - this.player.p.x, m.c.root.position.z - this.player.p.z) < 5 ? 0.91 : 1))); // 調和/夜燈/掩護; 守護 shield soaks it first
             if (m.shield) { const a = Math.min(m.shield, d); m.shield -= a; d -= a; if (d <= 0) { this.float(m.c.root.position, m.c.height, '格擋', '#bfe6ff'); return; } }
-            m.hp = Math.max(0, m.hp - d); this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
+            m.hp = Math.max(0, m.hp - d);
+            if (m.hp <= 0 && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; m.hp = memberStats(m).max * 0.2; this.float(m.c.root.position, m.c.height + 0.3, '不屈！', '#ffb070'); } // once a night this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
             if (m.hp <= 0) { this.onBeastDown?.(m); if (!m.stay) { m.roam = false; this.ui.toast(`${m.c.name} 倒下了，今晚不能再戰`, '#ff8a7a'); } }
           };
           if (f.range > 2) this.fire(pos, 0.5, () => m.c.root.position.clone().setY(m.c.root.position.y + m.c.height * 0.6), f.c.species.element, apply); else apply();

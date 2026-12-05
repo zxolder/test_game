@@ -13,6 +13,7 @@ import { lordTitle } from './lordTitle';
 import type { MapMark } from './mapIcons';
 import { TABLE, type Wild, type Wildlife } from './wildlife';
 import { BIOMES, CAMP, type BiomeId, zoneAt } from './zones';
+import { perk } from './heroPerks';
 
 // 巢主 (planning spec "巢主與天氣", kin count from the balance pass): one nest in the middle of every eco-zone
 // except the camp slope, from day 2. The lord is the zone's main species at the zone's top level +1, 1.4x size
@@ -316,7 +317,7 @@ export class Nests {
   markers(): MapMark[] {
     if (this.day() < 2) return [];
     return NESTS.map(n => this.has(n.biome)
-      ? { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_on' as const, name: `${lordTitle(n.biome)}（${BIOMES[n.biome].name}巢穴）` }
+      ? { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_on' as const, always: perk('eye'), /* 慧眼: lords show through the fog */ name: `${lordTitle(n.biome)}（${BIOMES[n.biome].name}巢穴）` }
       : { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_calm' as const, name: `${BIOMES[n.biome].name}巢穴（平靜中）` });
   }
 }

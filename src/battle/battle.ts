@@ -307,7 +307,7 @@ export class Battle {
     // everyone is on a night post: they leave it to help rather than let you fight alone
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
-    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0;
+    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0; this.unbowed = false;
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }
@@ -381,6 +381,7 @@ export class Battle {
   bindAt(u: Unit) { return ((u.light ?? 0) > 0 ? 0.5 : perk('k_friend') ? 0.55 : 0.4) + ((u.mark ?? 0) > 0 ? 0.05 : 0); }
   /** 主角擊倒野生契獸: +5% contract chance for the rest of the fight (x_kobind) */
   private koBind = 0;
+  private unbowed = false;
   /** experience the party earned today (家園守望) */
   dayXp = 0;
   private throwStone() {
@@ -885,6 +886,8 @@ export class Battle {
     return dmg;
   }
   private ko(t: Unit) {
+    // 不屈: the first of your beasts to fall each fight stays up at 20%
+    if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
     t.hp = 0; t.alive = false; t.charge = 0; this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
     if (t.member) t.member.hp = 0;
     else if (t.by?.member?.log) t.by.member.log.ko++;

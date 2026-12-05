@@ -457,7 +457,7 @@ export class Explore {
     for (const m of this.allMarks()) {
       if (!this.visible(m)) continue;
       const [x, z] = at(m.x, m.z); if (Math.hypot(x, z) > R + 4) continue;
-      const fog = m.always && !this.seen(m.x, m.z);
+      const fog = m.always && !this.seen(m.x, m.z) && m.cat !== 'nest';
       up(x, z, () => { drawIcon(c, m.icon, 0, 0, 1, fog ? 0.45 : 1); if (m.badge) drawIcon(c, m.badge, 7, -7, 0.75); });
     }
     // the goal ruin: gold ring, pinned to the rim with an arrow when it is off the map
