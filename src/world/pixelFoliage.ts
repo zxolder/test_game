@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from '../core/stage';
 import { cutoutPatch } from '../core/voxel';
+import { sinkPatch } from './sink';
 
 /**
  * Art direction: tree crowns and bushes are pixel-art billboards (same pixel density as the
@@ -66,6 +67,7 @@ function billboardMat(canvas: HTMLCanvasElement) {
     sh.uniforms.uDay = U.uDay;
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
     cutoutPatch(sh);
+    sinkPatch(sh, U.uSink);
     sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `
       vec4 bbC = modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
       float bbS = length(instanceMatrix[0].xyz), bbF = sign(instanceMatrix[0].x + 1e-4);

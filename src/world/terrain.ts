@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Rng, fbm, hash2, seedOf, vnoise } from '../core/rng';
 import { VoxelBuilder, boxGeo, disposeGroup } from '../core/voxel';
 import { U } from '../core/stage';
-import { SINK_GLSL } from './sink';
+import { sinkPatch } from './sink';
 import { addCollider, dropColliders } from './collision';
 import { inHouse } from './house';
 import { inside } from './island';
@@ -70,10 +70,8 @@ export function swayMaterial(opts: THREE.MeshLambertMaterialParameters, flower =
       vec2 dp = ip.xz - uPlayer.xz; float dl = length(dp);
       b += (dp / max(dl, .001)) * smoothstep(1.0, .15, dl) * smoothstep(1.4, .2, abs(uPlayer.y - ip.y)) * 1.1;
       vec3 bend = vec3(b.x, -.35 * length(b), b.y) * k;
-      transformed += inverse(sIm) * bend;
-      vSinkW = (modelMatrix * vec4(ip, 1.)).xyz;`);
-    sh.vertexShader = 'varying vec3 vSinkW;\n' + sh.vertexShader;
-    sh.fragmentShader = 'uniform vec2 uSink; varying vec3 vSinkW;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SINK_GLSL('vSinkW'));
+      transformed += inverse(sIm) * bend;`);
+    sinkPatch(sh, U.uSink);
     // blades carry an upward normal on both sides: don't flip it for back faces (they would go black)
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
       THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
@@ -93,12 +91,8 @@ const bladeGeo = (() => {
 const grassMat = swayMaterial({ vertexColors: true, side: THREE.DoubleSide });
 const flowerMat = swayMaterial({}, true);
 const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-// 島心衰退: sunk ground turns ashen with glowing cracks (sink.ts)
-groundMat.onBeforeCompile = sh => {
-  sh.uniforms.uSink = U.uSink;
-  sh.vertexShader = 'varying vec3 vSinkW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vSinkW = (modelMatrix * vec4(transformed, 1.)).xyz;');
-  sh.fragmentShader = 'uniform vec2 uSink; varying vec3 vSinkW;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SINK_GLSL('vSinkW'));
-};
+// 島心衰退: sunk ground is not drawn (sink.ts)
+groundMat.onBeforeCompile = sh => sinkPatch(sh, U.uSink);
 groundMat.customProgramCacheKey = () => 'ground-sink';
 /** Grass shares geometry and materials between chunks, so only the instance buffers are freed. */
 function dropGrass(g: THREE.Group) { g.children.forEach(m => (m as THREE.InstancedMesh).dispose()); g.removeFromParent(); }

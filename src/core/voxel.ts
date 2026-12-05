@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from './rng';
 import { U } from './stage';
+import { sinkPatch } from '../world/sink';
 
 export const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
@@ -22,7 +23,7 @@ export class VoxelBuilder {
     (o.glow ? this.glow : this.lit).push({ x, y, z, sx: o.sx ?? s, sy: o.sy ?? s, sz: o.sz ?? s, c, glow: o.glow, j: o.jitter ?? 0.12 });
   }
 
-  build(parent: THREE.Object3D, { cast = true, cutout = false, tex = false } = {}): THREE.Group {
+  build(parent: THREE.Object3D, { cast = true, cutout = false, tex = false, sinkable = true } = {}): THREE.Group {
     const grp = new THREE.Group();
     const mats: THREE.Material[] = [];
     const mk = (list: Vox[], mat: THREE.Material) => {
@@ -37,7 +38,7 @@ export class VoxelBuilder {
     };
     if (this.lit.length) {
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0 });
-      voxelShade(mat, cutout, tex);
+      voxelShade(mat, cutout, tex, sinkable);
       const m = mk(this.lit, mat);
       m.castShadow = cast; m.receiveShadow = true;
     }
@@ -78,7 +79,7 @@ export function applyCutout(mat: THREE.Material) { voxelShade(mat, true); }
  * Voxel look: every box gets a soft dark rim and a lit top edge (a hand-painted bevel), and the lower
  * part of each box is shaded a little, so stacked blocks read as separate pieces with contact shadow.
  */
-export function voxelShade(mat: THREE.Material, cutout: boolean, tex = false) {
+export function voxelShade(mat: THREE.Material, cutout: boolean, tex = false, sinkable = true) {
   mat.onBeforeCompile = sh => {
     sh.vertexShader = 'varying vec3 vBox; varying vec3 vBoxN;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vBox = position; vBoxN = normal;`);
@@ -95,8 +96,9 @@ export function voxelShade(mat: THREE.Material, cutout: boolean, tex = false) {
       }`);
     if (tex) texPatch(sh);
     if (cutout) cutoutPatch(sh);
+    if (sinkable) sinkPatch(sh, U.uSink);
   };
-  mat.customProgramCacheKey = () => (cutout ? 'vox-cut' : 'vox') + (tex ? '-tex' : '');
+  mat.customProgramCacheKey = () => (cutout ? 'vox-cut' : 'vox') + (tex ? '-tex' : '') + (sinkable ? '-sink' : '');
 }
 
 export function cutoutPatch(sh: THREE.WebGLProgramParametersWithUniforms) {

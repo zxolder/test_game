@@ -12,25 +12,24 @@ export function sunk(x: number, z: number) {
 }
 
 /**
- * Sunk ground look, for any shader that has the world position in `wp`: ashen and dark, glowing purple
- * cracks, and a bright rim along the 80 m edge. Needs `uniform vec2 uSink;` (U.uSink).
+ * Sunk ground is simply gone: anything past the (jagged) 80 m edge of a sunk half is not drawn, so the sky
+ * shows through and only a few floating chunks remain (sinkChunks.ts). Patches any material: world position
+ * in a varying, `uSink` (U.uSink) says which halves are down.
  */
-export const SINK_GLSL = (wp: string) => /* glsl */ `
-  {
-    vec2 sd = ${wp}.xz - vec2(${CAMP.x.toFixed(1)}, ${CAMP.z.toFixed(1)});
-    float on = ${wp}.x >= ${CAMP.x.toFixed(1)} ? uSink.x : uSink.y;
-    float r = length(sd), k = on * smoothstep(${SINK_R - 1}.0, ${SINK_R + 1}.0, r);
-    if (k > 0.) {
-      vec2 cp = ${wp}.xz * .35; vec2 ci = floor(cp), cf = fract(cp);
-      float f1 = 9., f2 = 9.; // cell edges (second-nearest minus nearest) make thin cracks
-      for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
-        vec2 o = vec2(float(i), float(j)), h = fract(sin(vec2(dot(ci + o, vec2(127.1, 311.7)), dot(ci + o, vec2(269.5, 183.3)))) * 43758.5);
-        float d = length(o + h - cf); if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
-      }
-      float crack = 1. - smoothstep(.03, .09, f2 - f1);
-      float ash = dot(diffuseColor.rgb, vec3(.3, .5, .2));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(ash) * vec3(.32, .28, .4), k * .85);
-      diffuseColor.rgb += vec3(.55, .25, 1.) * crack * k * .7;
-      diffuseColor.rgb += vec3(.7, .4, 1.) * on * (1. - smoothstep(0., 1.2, abs(r - ${SINK_R}.0))) * .8;
-    }
-  }`;
+export function sinkPatch(sh: { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string }, uSink: unknown) {
+  sh.uniforms.uSink = uSink;
+  sh.vertexShader = 'varying vec3 vSinkW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    { vec4 sw = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        sw = instanceMatrix * sw;
+      #endif
+      vSinkW = (modelMatrix * sw).xyz; }`);
+  sh.fragmentShader = 'uniform vec2 uSink; varying vec3 vSinkW;\n' + sh.fragmentShader.replace('void main() {', `void main() {
+    {
+      vec2 sd = vSinkW.xz - vec2(${CAMP.x.toFixed(1)}, ${CAMP.z.toFixed(1)});
+      float on = vSinkW.x >= ${CAMP.x.toFixed(1)} ? uSink.x : uSink.y;
+      vec2 cell = floor(vSinkW.xz / 2.5);
+      float jag = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5) * 4.;
+      if (on > .5 && length(sd) > ${SINK_R}.0 + jag) discard;
+    }`);
+}

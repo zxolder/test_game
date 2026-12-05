@@ -18,6 +18,7 @@ import { Chapter } from '../story/chapter';
 import { Story } from '../story/story';
 import { Emblem } from './emblem';
 import { sunkEast, sunkWest } from './sink';
+import { SinkChunks } from './sinkChunks';
 
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
@@ -51,6 +52,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   camp.defense.bossMul = () => 1 + (camp.day >= 8 ? 0.15 * (ruins.sites.length - ruins.count) : 0);
   const story = new Story(scene, terrain, battle, camp, explore, ruins, player, fresh);
   const chapter = new Chapter(scene, battle, camp, explore, ruins, player, story.host()); story.chapter = chapter;
+  const sinkChunks = new SinkChunks(scene);
   const emblem = new Emblem(battle, wild, player, () => story.dialog.open);
   explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
@@ -110,7 +112,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);
     ruins.update(p, camera, time);
-    story.update(rdt, camera); chapter.update(rdt, camera); emblem.update(dt, camera);
+    story.update(rdt, camera); chapter.update(rdt, camera); emblem.update(dt, camera); sinkChunks.update(time);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);
