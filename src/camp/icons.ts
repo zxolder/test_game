@@ -10,6 +10,7 @@ const PAL: Record<string, string> = {
   m: '#8a3a1a', M: '#c8643a', n: '#ffb070',            // meat
   F: '#c89a6a', f: '#8a6040', q: '#f0dcc0', x: '#5a8a6a', X: '#9ad0a8', z: '#e8e0f0', Z: '#b8b0c8', u: '#c8b8ff', U: '#ffffff',
   e: '#3a6a5a', E: '#6aa88a', a: '#b8e0c8', h: '#e8e0d0', // tea
+  L: '#b8f08a', d: '#2a5aa8', D: '#4a9af0', i: '#a8e0ff', T: '#6ff0e0', N: '#3a3230', // charms
 };
 const MAPS: Record<string, string[]> = {
   wood: [
@@ -55,6 +56,44 @@ MAPS.core = [
 MAPS.heart = [
   '............', '..kkk..kkk..', '.kyYYkkyYyk.', '.kYYYYYyyyk.', '.kyYYYYYyyk.', '..kyyYYyyk..',
   '...kyyYyk...', '....kyyk....', '.....kk.....', '............', '............', '............'];
+// Charms (12/5): six kinds from the forge, and one seal per nest lord. Kinds differ by silhouette and colour;
+// seals share a gold-rimmed plaque with the lord's emblem inside, so a rare slot reads apart at a glance.
+MAPS.charm_balance = [
+  '.....kk.....', '....kyyk....', '.....kk.....', '.....kk.....', '....kYyk....', '...kYYyyk...',
+  '..kYYyyyok..', '..kyyyyook..', '...kyyook...', '....kook....', '.....kk.....', '............'];
+MAPS.charm_power = [
+  '.....kk.....', '....kyyk....', '.....kk.....', '.k...kk...k.', '.kk.kRpk.kk.', '.kRkRRpRkRk.',
+  '..kRRRRRRk..', '..kRRrRRrk..', '...krRRrk...', '....krrk....', '.....kk.....', '............'];
+MAPS.charm_guard = [
+  '.....kk.....', '....kyyk....', '.....kk.....', '..kkkkkkkk..', '..ktttSSsk..', '..ktSSSSsk..',
+  '..kSStSSsk..', '..kSSSSssk..', '...kSSssk...', '....kssk....', '.....kk.....', '............'];
+MAPS.charm_swift = [
+  '.....kk.....', '....kyyk....', '.....kk.....', '.....kk.....', 'kk..kkkk..kk', 'kzkkkLGkkkzk',
+  'kzZkLGGgkZzk', '.kzZkGgkZzk.', '..kzZkkZzk..', '...kkkkkk...', '............', '............'];
+MAPS.charm_energy = [
+  '.....kk.....', '....kyyk....', '.....kk.....', '.....kk.....', '....kiDk....', '...kiDDDk...',
+  '..kiDDDDdk..', '..kiwDDDdk..', '..kDDDDddk..', '...kdDDdk...', '....kkkk....', '............'];
+MAPS.charm_echo = [
+  '.....kk.....', '....kyyk....', '.....kk.....', '....kkkk....', '...kRRyyk...', '..kRRRyyyk..',
+  '..kRRRwyyk..', '..kGGwDDDk..', '..kGGGDDDk..', '...kGGDDk...', '....kkkk....', '............'];
+MAPS.seal_moss = [
+  '.....kk.....', '....kyyk....', '...kkkkkk...', '..kYYYYYYk..', '.kYeeGGeeok.', '.kYeGGGGeok.',
+  '.kYeGgGgeok.', '.kyeebgeeok.', '.kyeebbeeok.', '.kyebbbbeok.', '..kooooook..', '...kkkkkk...'];
+MAPS.seal_wind = [
+  '.....kk.....', '....kyyk....', '...kkkkkk...', '..kYYYYYYk..', '.kYXXyyXXok.', '.kYXyYyoXok.',
+  '.kYXyYyoXok.', '.kyyyyyoook.', '.kyXXkkXXok.', '.kyXwXXwXok.', '..kooooook..', '...kkkkkk...'];
+MAPS.seal_lake = [
+  '.....kk.....', '....kyyk....', '...kkkkkk...', '..kYYYYYYk..', '.kYDDiiDDok.', '.kYDiDDiDok.',
+  '.kYiDwwDiok.', '.kyiDwwDiok.', '.kyDiDDiDok.', '.kyDDiiDDok.', '..kooooook..', '...kkkkkk...'];
+MAPS.seal_shroom = [
+  '.....kk.....', '....kyyk....', '...kkkkkk...', '..kYYYYYYk..', '.kYcTTTTcok.', '.kYTwTTwTok.',
+  '.kYTTTTTTok.', '.kyccqqccok.', '.kyccqqccok.', '.kycqqqqcok.', '..kooooook..', '...kkkkkk...'];
+MAPS.seal_thunder = [
+  '.....kk.....', '....kyyk....', '...kkkkkk...', '..kYYYYYYk..', '.kYNNNYYNok.', '.kYNNYYNNok.',
+  '.kYNYYYYNok.', '.kyNNNYYNok.', '.kyNNYYNNok.', '.kyNYNNNNok.', '..kooooook..', '...kkkkkk...'];
+MAPS.seal_rim = [
+  '.....kk.....', '....kyyk....', '...kkkkkk...', '..kYYYYYYk..', '.kYCvSSvCok.', '.kYCCSSCCok.',
+  '.kYCCCCCCok.', '.kySCCCCSok.', '.kySScCSSok.', '.kySccSSSok.', '..kooooook..', '...kkkkkk...'];
 const cache = new Map<string, string>();
 /** Data URL of a pixel icon, scaled up with hard edges. */
 export function iconURL(id: string, scale = 4, tint?: string): string {
