@@ -542,3 +542,8 @@ body.talking .qtrack { opacity: 0; }
 .herofx { position: fixed; pointer-events: none; image-rendering: pixelated; z-index: 5; background-repeat: no-repeat; }
 .aseye { position: fixed; width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; z-index: 4; animation: aseye 1.2s ease-in-out infinite alternate; }
 @keyframes aseye { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+
+.firebar { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 4px 12px; border-radius: 8px; display: flex; align-items: center; gap: 8px; pointer-events: none; font-size: 13px; color: #ffd27a; z-index: 5; }
+.firebar .hp { width: 220px; height: 10px; background: #2a1a12; border-radius: 4px; overflow: hidden; }
+.firebar .hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff6a2a, #ffc04a); transition: width .2s; }
+.firebar small { color: #ffe7c0; min-width: 52px; text-align: right; }

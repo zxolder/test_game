@@ -38,7 +38,7 @@ const DETECT = 9.5, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
 interface Slot { /** the hero holds it (主戰 all five big cells) */ hero?: boolean; id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe; /** retarget timer */ rt?: number }
 interface Fence { name: string; deg: number; x: number; z: number; hp: number; g?: THREE.Group }
-interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
+interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 
@@ -60,6 +60,20 @@ export class Defense {
   rush = false;
   /** tonight has the chapter boss / it has fallen */
   chiefDown = false;
+  /** the boss night: raiders that reach the fire hit it instead of stealing; at 0 the night is lost */
+  fireMax = 100; fireHp = 100; private fireOut = false;
+  private fireBar = Object.assign(document.createElement('div'), { className: 'firebar' });
+  onFireOut?: () => void;
+  private hitFire(n: number) {
+    if (this.fireOut) return;
+    this.fireHp = Math.max(0, this.fireHp - n); this.drawFire();
+    this.float(new THREE.Vector3(CAMP.x, 0, CAMP.z), 1.2, `-${n}`, '#ffb45a');
+    if (this.fireHp <= 30 && this.fireHp + n > 30) this.ui.toast('營火快熄了！把圍在火邊的敵人打掉', '#ff8a5a');
+    if (this.fireHp <= 0) { this.fireOut = true; this.onFireOut?.(); }
+  }
+  private drawFire() {
+    this.fireBar.innerHTML = `<b>營火</b><div class="hp"><i style="width:${this.fireHp / this.fireMax * 100}%"></i></div><small>${Math.ceil(this.fireHp)} / ${this.fireMax}</small>`;
+  }
   get chiefNight() { return this.active && this.plan.some(w => (w as { chief?: boolean }).chief); }
   private queue: { dir: Dir; lv: number; t: number; boss?: boolean; elite?: boolean; els?: Element[] }[] = [];
   /** Set by the camp: drops from a knocked-out raider go into the bag. */
@@ -239,13 +253,17 @@ export class Defense {
   }
   /** A released beast leaves its night post. */
   forget(m: Member) { for (const sl of this.slots) if (sl.member === m) sl.member = undefined; m.post = undefined; m.roam = false; this.savePosts(); }
-  start() { this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false; }
+  start() {
+    this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false;
+    this.fireHp = this.fireMax; this.fireOut = false;
+    if (this.chiefNight) { this.drawFire(); document.body.appendChild(this.fireBar); } else this.fireBar.remove();
+  }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
   get done() { return this.active && this.wave >= this.plan.length - 1 && this.left === 0; }
 
   /** Dawn: clear whatever is left, broken fences stay broken. */
   morning() {
-    this.unbowed = false; this.rush = false;
+    this.unbowed = false; this.rush = false; this.fireBar.remove();
     for (const f of this.foes) this.removeFoe(f);
     this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
     this.teamTgt.clear(); for (const m of this.battle.party) m.roam = false; for (const s of this.slots) s.tgt = undefined;
@@ -267,7 +285,7 @@ export class Defense {
     // walk straight at the nearest building (the fire when nothing is built)
     const bs = this.ui.buildings(); let goal: { x: number; z: number } | undefined, bd = 1e9;
     for (const b of bs) { const d = Math.hypot(b.x - q.x, b.z - q.z); if (d < bd) { bd = d; goal = b; } }
-    this.foes.push({ c, goal, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true, boss });
+    this.foes.push({ c, goal, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true, boss, elite });
   }
   private removeFoe(f: Foe) { if ((f as { gone?: boolean }).gone) return; (f as { gone?: boolean }).gone = true; f.alive = false; f.bar.remove(); f.c.dispose(); }
 
@@ -554,6 +572,12 @@ export class Defense {
         f.c.root.rotation.y = Math.atan2(target.pos.x - pos.x, target.pos.z - pos.z);
         continue;
       }
+      // boss night: at the fire, hit it (boss 8, 頭目 4, others 2 a blow)
+      if (this.chiefNight && !f.goal && fireD(f) <= BREAK_R) {
+        if (f.cd <= 0) { f.cd = 1 / f.rate; this.hitFire(f.boss ? 8 : f.elite ? 4 : 2); }
+        f.c.root.rotation.y = Math.atan2(CAMP.x - pos.x, CAMP.z - pos.z);
+        continue;
+      }
       // walk: to the building first, then on to the fire
       if (f.goal && Math.hypot(f.goal.x - pos.x, f.goal.z - pos.z) < 1.8) f.goal = undefined;
       const gx = f.goal?.x ?? CAMP.x, gz = f.goal?.z ?? CAMP.z, dx = gx - pos.x, dz = gz - pos.z, dl = Math.hypot(dx, dz) || 1;
@@ -562,7 +586,7 @@ export class Defense {
       if (!this.fenceAt(nx, nz) || this.fenceAt(pos.x, pos.z)) { pos.x = nx; pos.z = nz; }
       f.c.root.rotation.y = Math.atan2(dx, dz);
       f.cd = Math.max(f.cd, 0.6);
-      if (fireD(f) <= BREAK_R) {
+      if (!this.chiefNight && fireD(f) <= BREAK_R) {
         const loot = this.ui.breakIn(f.c.name);
         this.thieves.push({ f, loot, t: 8 });
         f.bar.insertAdjacentHTML('afterbegin', `<div class="loot">${this.ui.lootTag(loot)}</div>`); f.bar.classList.add('thief');

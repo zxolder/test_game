@@ -148,6 +148,7 @@ export class Camp {
       buildings: () => this.plots.filter(o => o.id !== 'campfire' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
     });
     this.defense.onBoss = () => this.clearChapter();
+    this.defense.onFireOut = () => this.chiefFail();
     // knocked down during the night raid: the fire burns low (posts fight at 70%) and you wake beside it 10 s later
     battle.nightCommand = id => this.defense.command(id);
     battle.onHeroDown = () => { battle.hero.down = 10; this.toast('你倒下了！營火變弱（守衛效率 -30%），10 秒後在營火旁醒來', '#ff8a7a'); };
@@ -336,9 +337,39 @@ export class Camp {
     this.toast('太陽下山了，準備守夜', '#ffd27a');
   }
 
+  /** Every morning a copy of the save, so a lost boss night can go back to that morning. */
+  private snapshot(morning = true) {
+    try {
+      const data: Record<string, string> = {};
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (k.startsWith('bf.') && k !== 'bf.snap') data[k] = localStorage.getItem(k)!; }
+      // taken at dusk: put the clock back to the morning so a retry still has the day to prepare
+      if (!morning && data['bf.camp']) { const c = JSON.parse(data['bf.camp']); c.hour = 6; data['bf.camp'] = JSON.stringify(c); }
+      localStorage.setItem('bf.snap', JSON.stringify({ day: this.day, data }));
+    } catch { /* private mode */ }
+  }
+  /** The boss night is lost when the campfire goes out: back to that morning's save. */
+  private chiefFail() {
+    if (this.over) return;
+    this.over = true;
+    let day = this.day;
+    try { day = JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day ?? day; } catch { /* keep */ }
+    this.banner('首領夜失敗', `營火被撲滅了……${'4 秒後回到第 ' + day + ' 天早上重來'}`, true);
+    setTimeout(() => {
+      try {
+        const snap = JSON.parse(localStorage.getItem('bf.snap') ?? 'null');
+        if (snap?.data) {
+          for (const k of Object.keys(localStorage)) if (k.startsWith('bf.') && k !== 'bf.snap') localStorage.removeItem(k);
+          for (const [k, v] of Object.entries(snap.data as Record<string, string>)) localStorage.setItem(k, v);
+        }
+      } catch { /* nothing to restore */ }
+      location.reload();
+    }, 4000);
+  }
   private startNight() {
     this.nightStarted = true; this.cheered = false; this.onNightStart?.();
     if (this.planDay !== this.day) this.makePlan();
+    // no morning copy for today (old save, or first boot this day): take one now so a loss repeats this night
+    try { if (this.bossReady() && !this.chapterClear && JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day !== this.day) { this.save(); this.snapshot(false); } } catch { /* ignore */ }
     this.defense.start();
     this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
   }
@@ -389,6 +420,7 @@ export class Camp {
   }
 
   private morning() {
+    if (this.over) return;
     for (const w of this.raiders()) { this.wild.release(w); w.c.dispose(); }
     // held only if nobody broke in; 3+ break-ins turn the camp over (worse sleep, half the overnight work)
     const held = this.nightStarted && !this.breaks;
@@ -425,7 +457,7 @@ export class Camp {
     this.battle.dayXp = 0;
     this.battle.save();
     this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
-    this.save();
+    this.save(); this.snapshot();
   }
 
   // ------------------------------------------------------------------ building menus (F)
