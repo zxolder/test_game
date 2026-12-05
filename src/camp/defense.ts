@@ -257,6 +257,8 @@ export class Defense {
   start() {
     this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false;
     this.fireHp = this.fireMax; this.fireOut = false;
+    // charms: an opening shield (roll) and a fresh 苔丘之印 budget for the night
+    for (const m of this.battle.party) { const cm = charmMods(m); if (cm.shield) m.shield = Math.max(m.shield ?? 0, memberStats(m).max * cm.shield); (m as Member & { regenUsed?: number }).regenUsed = 0; }
     if (this.chiefNight) { this.drawFire(); document.body.appendChild(this.fireBar); } else this.fireBar.remove();
   }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
@@ -296,8 +298,13 @@ export class Defense {
 
   /** @param team a kill by the hero or the hero's party: XP goes to the whole party like a daytime fight */
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member, team = false) {
-    const m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * elMod(el as never) * m * defCut(f.c.level, f.def)));
+    const cm = by && charmMods(by), m = mult(el as never, f.c.species.element), dmg = Math.max(1, Math.round(raw * elMod(el as never) * m * (cm && m > 1 ? cm.el : 1) * defCut(f.c.level, f.def)));
     f.hp -= dmg; f.hit = 1; f.c.flash(); sfx('hit');
+    if (by && cm && from !== '反彈') {
+      if (cm.drain && KIND[by.sp] !== 'drain' && by.hp > 0) by.hp = Math.min(memberStats(by).max, by.hp + dmg * cm.drain); // 螢傘之印
+      if (cm.stun && f.hp > 0 && Math.random() < cm.stun) { f.stun = Math.max(f.stun ?? 0, f.boss || f.elite ? 0.5 : 1); this.float(f.c.root.position, f.c.height + 0.3, '麻痺', '#ffe66a'); } // 裂雷之印
+      if (f.hp <= 0 && cm.kill && by.hp > 0) by.hp = Math.min(memberStats(by).max, by.hp + memberStats(by).max * cm.kill);
+    }
     // knocked back a little, away from the fire
     const p = f.c.root.position, dx = p.x - CAMP.x, dz = p.z - CAMP.z, dl = Math.hypot(dx, dz) || 1;
     if (!this.thieves.some(o => o.f === f)) { p.x += dx / dl * 0.3; p.z += dz / dl * 0.3; }
@@ -448,7 +455,10 @@ export class Defense {
     // 爐芯獾 越打越熱 at night too: +5% per hit up to +30%, back to 0 after 5 s without attacking
     const hm = m as Member & { heat?: number; heatT?: number }; let hk = 1;
     if (KIND[m.sp] === 'kiln') { if (this.time - (hm.heatT ?? -99) > 5) hm.heat = 0; hk = 1 + Math.min(0.3, (hm.heat ?? 0) * 0.05); hm.heat = (hm.heat ?? 0) + 1; hm.heatT = this.time; }
-    const el = spById(m.sp).element, raw = st.atk * hk * (0.9 + Math.random() * 0.2) * mul, ranged = BASE[m.sp].range > 2;
+    // charms at night too (same rules as day): vs boss/頭目, low-health fury, crits
+    const cm = charmMods(m), crit = Math.random() < cm.crit;
+    const el = spById(m.sp).element, raw = st.atk * hk * (0.9 + Math.random() * 0.2) * mul * (t.boss || t.elite ? cm.boss : 1) * (m.hp < st.max * 0.3 ? cm.low : 1) * (crit ? 1.6 : 1), ranged = BASE[m.sp].range > 2;
+    if (crit) this.float(t.c.root.position, t.c.height + 0.3, '暴擊', '#ff9a3a');
     if (!high) turnTo(m.c.root, Math.atan2(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z), 1);
     if (ranged) this.fire(pos, 0.6, this.foeAim(t), el, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m, team); });
     else this.hurtFoe(t, raw, el, m.c.name, m, team);
@@ -456,6 +466,12 @@ export class Defense {
   private reachOf(m: Member, high: boolean) { const st = memberStats(m); return BASE[m.sp].range > 2 ? st.range * (high ? 1.3 : 1) + 0.3 : 1.7; }
 
   private tick(dt: number) {
+    // 苔丘之印 at night: 0.5% a second, at most 25% a night
+    for (const m of this.battle.party) {
+      const cm = charmMods(m), mr = m as Member & { regenUsed?: number }; if (!cm.regen || m.away || m.hp <= 0 || (mr.regenUsed ?? 0) >= 0.25) continue;
+      const max = memberStats(m).max; if (m.hp >= max) continue;
+      const a = Math.min(cm.regen * dt, 0.25 - (mr.regenUsed ?? 0)); mr.regenUsed = (mr.regenUsed ?? 0) + a; m.hp = Math.min(max, m.hp + max * a);
+    }
     // waves
     if (this.queue.length) {
       this.queue[0].t -= dt;
@@ -562,6 +578,9 @@ export class Defense {
           const m = target.m, def = memberStats(m), dmg = Math.max(1, Math.round(charmMods(m).hurt * (f.range > 2 ? charmMods(m).ranged : 1) * f.atk * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
           const apply = () => {
             if (m.hp <= 0) return;
+            const cm = charmMods(m);
+            if (cm.dodge && Math.random() < cm.dodge) { this.float(m.c.root.position, m.c.height, '閃避', '#bfe6ff'); return; } // 疾鈴之印
+            if (cm.reflect && f.range <= 2 && f.alive) this.hurtFoe(f, dmg * cm.reflect / Math.max(0.2, defCut(f.c.level, f.def)), 'none', '反彈', m); // 崖鉗之印
             let d = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_lamp') ? 0.92 : 1) * (perk('n_cover') && Math.hypot(m.c.root.position.x - this.player.p.x, m.c.root.position.z - this.player.p.z) < 5 ? 0.91 : 1))); // 調和/夜燈/掩護; 守護 shield soaks it first
             if (m.shield) { const a = Math.min(m.shield, d); m.shield -= a; d -= a; if (d <= 0) { this.float(m.c.root.position, m.c.height, '格擋', '#bfe6ff'); return; } }
             m.hp = Math.max(0, m.hp - d);
