@@ -6,6 +6,7 @@ import { addCollider } from './collision';
 import type { Explore } from './explore';
 import type { Terrain } from './terrain';
 import { CAMP } from './zones';
+import { sunk } from './sink';
 
 // Ancient beacon ruins: the island's exploration goals. Each one sends a beam of light into the sky,
 // dim violet while dormant, gold once you light it (F), so they double as landmarks to steer by.
@@ -83,6 +84,8 @@ export class Ruins {
     this.near = null;
     for (const s of this.sites) {
       (s.beam.material as THREE.MeshBasicMaterial).opacity = 0.75 + Math.sin(time * 1.5 + s.x) * 0.2;
+      s.beam.visible = !sunk(s.x, s.z); // sunk with its ground: no beam standing in the sky
+      if (!s.beam.visible) continue;
       if (Math.hypot(s.x - p.x, s.z - p.z) < 2.6) this.near = s;
     }
     const n = this.near;

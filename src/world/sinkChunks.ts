@@ -14,6 +14,8 @@ interface Chunk { g: THREE.Group; y: number; ph: number; east: boolean }
 
 export class SinkChunks {
   private list: Chunk[] = [];
+  /** the broken edge of each half: an earth-and-rock cliff under the rim, narrowing downward */
+  private walls: { g: THREE.Group; east: boolean }[] = [];
   constructor(scene: THREE.Scene) {
     const rng = new Rng(606);
     for (const east of [true, false]) for (let i = 0; i < 6; i++) {
@@ -37,9 +39,25 @@ export class SinkChunks {
       g.visible = false;
       this.list.push({ g, y, ph: rng.range(0, 6.28), east });
     }
+    for (const east of [true, false]) {
+      const vb = new VoxelBuilder(new Rng(east ? 811 : 812)), steps = Math.ceil(Math.PI * SINK_R / 1.4);
+      for (let i = 0; i <= steps; i++) {
+        const a = (east ? -Math.PI / 2 : Math.PI / 2) + i / steps * Math.PI;
+        const top = heightAt(CAMP.x + Math.cos(a) * SINK_R, CAMP.z + Math.sin(a) * SINK_R) - 0.12;
+        const depth = Math.max(3, Math.round(6 + 2.5 * Math.sin(a * 7) + 1.5 * Math.sin(a * 23 + 1) + rng.range(-0.6, 0.6))); // layers of 1.2 m, a wavy underside
+        for (let k = 0; k < depth; k++) {
+          const r = SINK_R + 0.4 - k * k * 0.1, x = CAMP.x + Math.cos(a) * r, z = CAMP.z + Math.sin(a) * r, w = Math.max(1.2, 2.8 - k * 0.2);
+          const c = k === 0 ? 0x6a4a2e : k < 3 ? (rng.next() < 0.3 ? 0x6a6660 : 0x5e4632) : rng.next() < 0.5 ? 0x5a5650 : 0x4e4238;
+          vb.add(x, top - 0.6 - k * 1.2, z, w, c, { sy: 1.2, jitter: 0.2 });
+        }
+      }
+      const g = vb.build(scene, { cast: false, sinkable: false }); g.visible = false;
+      this.walls.push({ g, east });
+    }
   }
   update(time: number) {
     const e = sunkEast(), w = sunkWest();
+    for (const o of this.walls) o.g.visible = o.east ? e : w;
     for (const c of this.list) {
       c.g.visible = c.east ? e : w; if (!c.g.visible) continue;
       c.g.position.y = c.y + Math.sin(time * 0.4 + c.ph) * 0.4;

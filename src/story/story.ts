@@ -8,6 +8,7 @@ import { addFlat } from '../world/height';
 import { addCollider } from '../world/collision';
 import { NESTS } from '../world/nests';
 import { CAMP } from '../world/zones';
+import { sunk } from '../world/sink';
 import type { Terrain } from '../world/terrain';
 import type { Battle, Member } from '../battle/battle';
 import type { Camp } from '../camp/camp';
@@ -141,6 +142,8 @@ export class Story {
   private near: Npc | null = null;
   private checkT = 0; private goalT = 0; private queue: string[] = []; private event = '';
   private bellSpots: { x: number; z: number }[] = [];
+  /** the same spots pulled in to 70 m, used once the outer ring there has sunk */
+  private bellIn: { x: number; z: number }[] = [];
 
   constructor(private scene: THREE.Scene, terrain: Terrain, private battle: Battle, private camp: Camp, private explore: Explore, private ruins: Ruins, private player: { p: THREE.Vector3 }, fresh: boolean) {
     let saved: Partial<Save> = {};
@@ -161,8 +164,9 @@ export class Story {
       // the outer ring (80–118 m) on the bearing of that zone's nest, clear of the nest itself
       const n = NESTS.find(o => o.biome === b)!, e = Math.hypot(n.x - CAMP.x, n.z - CAMP.z), r = b === 'shroom' ? 76 : 88;
       this.bellSpots.push({ x: CAMP.x + (n.x - CAMP.x) / e * r, z: CAMP.z + (n.z - CAMP.z) / e * r });
+      this.bellIn.push({ x: CAMP.x + (n.x - CAMP.x) / e * 70, z: CAMP.z + (n.z - CAMP.z) / e * 70 });
     }
-    for (const p of [{ x: lx, z: lz }, { x: tx, z: tz }, ...this.bellSpots]) { addFlat(p.x, p.z, 4); terrain.clearings.push({ x: p.x, z: p.z, r: 4.5 }); }
+    for (const p of [{ x: lx, z: lz }, { x: tx, z: tz }, ...this.bellSpots, ...this.bellIn]) { addFlat(p.x, p.z, 4); terrain.clearings.push({ x: p.x, z: p.z, r: 4.5 }); }
     this.add('bell', '鈴姐', 0, 0, stall(), 0, 0, 0);
 
     camp.lock = id => id === 'farm' && !this.flag('farm') ? '漿果田要等小栗教你種（完成委託「小栗之一」）' : null;
@@ -297,7 +301,7 @@ export class Story {
     // who is where today
     for (const n of this.npcs) {
       const show = n.id === 'kuri' ? this.flag('kuri') : n.id === 'bell' ? this.camp.day >= 4 : true;
-      if (n.id === 'bell' && show) { const p = this.bellSpots[this.camp.day % this.bellSpots.length]; n.home!.position.set(p.x, 0, p.z); n.x = p.x + 0.6; n.z = p.z + 1.6; n.g.position.set(n.x, 0, n.z); }
+      if (n.id === 'bell' && show) { const k = this.camp.day % this.bellSpots.length, o = this.bellSpots[k], p = sunk(o.x, o.z) ? this.bellIn[k] : o; n.home!.position.set(p.x, 0, p.z); n.x = p.x + 0.6; n.z = p.z + 1.6; n.g.position.set(n.x, 0, n.z); }
       n.shown = show; n.g.visible = show; n.home!.visible = n.id === 'kuri' ? show : n.id === 'bell' ? show : true;
       if (show) {
         n.g.rotation.y = Math.atan2(cam.position.x - n.x, cam.position.z - n.z); // billboard: front only
