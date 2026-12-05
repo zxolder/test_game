@@ -82,6 +82,12 @@ export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: 
   if (m.lv >= MAX_LV) m.xp = 0;
   return lines;
 }
+/** Energy a raider/foe gets from being hit: +8 a hit but at most 16 a second (numbers line, day and night). */
+export function hitEnergy(o: { hitWin?: number; hitE?: number }, n = 8) {
+  const now = performance.now() / 1000;
+  if (o.hitWin === undefined || now - o.hitWin >= 1) { o.hitWin = now; o.hitE = 0; }
+  const a = Math.max(0, Math.min(n, 16 - (o.hitE ?? 0))); o.hitE = (o.hitE ?? 0) + a; return a;
+}
 /** A member's stats including its charms (charms.ts) and bond. */
 export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; charms?: CharmKind[]; bond?: number; apt?: number; rare?: RareCharm; form?: number }) => {
   const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed), m.form ?? 0), c = charmMods(m), h = 1 + hearts(m) * 0.02;
@@ -803,7 +809,7 @@ export class Battle {
     if (kind === 'burst' || kind === 'boss') {
       this.ring(at(t), col, 2.2);
       for (const o of foes) if (at(o).distanceTo(at(t)) < 2) this.damage(u, o, u.atk * 1.8, true);
-      if (kind === 'boss') { u.shield += u.max * 0.08; for (const o of foes) o.slow = 2; }
+      if (kind === 'boss') { u.shield = Math.min(u.max * 0.25, u.shield + u.max * 0.08); for (const o of foes) o.slow = 2; } // shield capped at 25% (numbers line)
     } else if (kind === 'heal') {
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
       this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3.5);
@@ -884,7 +890,7 @@ export class Battle {
     if (t.cm) dmg = Math.max(1, Math.round(dmg * t.cm.hurt * (u.range > 2 ? t.cm.ranged : 1)));
     if (t.side === 0) dmg = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_cover') && t.c.root.position.distanceTo(this.player.p) < 5 ? 0.91 : 1) * (perk('n_lamp') && this.isNight?.() ? 0.92 : 1))); // 調和 / 掩護 / 夜燈
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
-    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + 8 * (t.cm?.energy ?? 1)); sfx(crit ? 'crit' : 'hit');
+    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + (t.side === 1 ? hitEnergy(t as Unit & { hitWin?: number; hitE?: number }) : 8 * (t.cm?.energy ?? 1))); sfx(crit ? 'crit' : 'hit');
     if (uc && !skill) {
       if (uc.drain && KIND[u.c.species.id] !== 'drain') this.heal(u, dmg * uc.drain); // 螢傘之印 (not on top of 孢暗吸)
       if (uc.stun && t.hp > 0 && Math.random() < uc.stun) { t.stun = Math.max(t.stun, t.boss || t.wild?.lord ? 0.5 : 1); this.float(t, '麻痺', '#ffe66a'); } // 裂雷之印

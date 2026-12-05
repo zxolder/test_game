@@ -9,7 +9,7 @@ import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/
 import { HERO, perk } from '../world/heroPerks';
 import { charmMods } from '../battle/charms';
 const WAR = ['slash', 'drain', 'roll', 'counter', 'whirl'];
-import { BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
+import { hitEnergy, BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
 import { elMod, weather } from '../world/weather';
@@ -42,6 +42,8 @@ interface Fence { name: string; deg: number; x: number; z: number; hp: number; g
 interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
+/** a beast's night state: energy, skill wind-up and the day's status effects (seconds) */
+type NightM = Member & { nmana?: number; ncharge?: number; ntgt?: Foe; nteam?: boolean; nslow?: number; nweak?: number; nstun?: number };
 
 const markGeo = new THREE.RingGeometry(0.7, 0.95, 32).rotateX(-Math.PI / 2);
 const zoneGeo = new THREE.RingGeometry(DETECT - 0.12, DETECT, 96).rotateX(-Math.PI / 2);
@@ -258,7 +260,7 @@ export class Defense {
     this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false;
     this.fireHp = this.fireMax; this.fireOut = false;
     // charms: an opening shield (roll) and a fresh 苔丘之印 budget for the night
-    for (const m of this.battle.party) { const cm = charmMods(m); if (cm.shield) m.shield = Math.max(m.shield ?? 0, memberStats(m).max * cm.shield); (m as Member & { regenUsed?: number }).regenUsed = 0; (m as Member & { nmana?: number }).nmana = cm.manaStart; }
+    for (const m of this.battle.party) { const cm = charmMods(m); if (cm.shield) m.shield = Math.max(m.shield ?? 0, memberStats(m).max * cm.shield); (m as Member & { regenUsed?: number }).regenUsed = 0; const nm = m as NightM; nm.nmana = cm.manaStart; nm.ncharge = 0; nm.nslow = nm.nweak = nm.nstun = 0; }
     if (this.chiefNight) { this.drawFire(); document.body.appendChild(this.fireBar); } else this.fireBar.remove();
   }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
@@ -303,7 +305,7 @@ export class Defense {
     // your stone or sword during a wind-up cancels the skill (same as day)
     if (from === '主角' && f.charge && f.charge > 0) { f.charge = 0; f.mana = 0; this.float(f.c.root.position, f.c.height + 0.5, '打斷！', '#9ff0ff'); }
     if (f.shield && f.shield > 0) { const a = Math.min(f.shield, dmg); f.shield -= a; dmg -= a; if (dmg <= 0) { this.float(f.c.root.position, f.c.height, '格擋', '#bfe6ff'); return; } }
-    f.hp -= dmg; f.hit = 1; f.c.flash(); sfx('hit'); f.mana = Math.min(100, (f.mana ?? 0) + 8);
+    f.hp -= dmg; f.hit = 1; f.c.flash(); sfx('hit'); f.mana = Math.min(100, (f.mana ?? 0) + hitEnergy(f as Foe & { hitWin?: number; hitE?: number }));
     if (by && cm && from !== '反彈' && !skill) {
       if (cm.drain && KIND[by.sp] !== 'drain' && by.hp > 0) by.hp = Math.min(memberStats(by).max, by.hp + dmg * cm.drain); // 螢傘之印
       if (cm.stun && f.hp > 0 && Math.random() < cm.stun) { f.stun = Math.max(f.stun ?? 0, f.boss || f.elite ? 0.5 : 1); this.float(f.c.root.position, f.c.height + 0.3, '麻痺', '#ffe66a'); } // 裂雷之印
@@ -446,26 +448,29 @@ export class Defense {
   private walk(m: Member, x: number, z: number, dt: number, stop: number) {
     const g = m.c.root.position, dx = x - g.x, dz = z - g.z, d = Math.hypot(dx, dz);
     m.c.lift = 0; g.y = 0;
-    if (d > stop) { const v = Math.min(d - stop, dt * BEAST_RUN); g.x += dx / d * v; g.z += dz / d * v; turnTo(m.c.root, Math.atan2(dx, dz), dt * 10); m.c.update(dt, this.time, 1.5); }
+    const nm = m as NightM; if ((nm.nstun ?? 0) > 0 || (nm.ncharge ?? 0) > 0) { m.c.update(dt, this.time, 0); return d; }
+    if (d > stop) { const v = Math.min(d - stop, dt * BEAST_RUN * ((nm.nslow ?? 0) > 0 ? 0.7 : 1)); g.x += dx / d * v; g.z += dz / d * v; turnTo(m.c.root, Math.atan2(dx, dz), dt * 10); m.c.update(dt, this.time, 1.5); }
     else { turnTo(m.c.root, Math.atan2(dx, dz), dt * 10); m.c.update(dt, this.time, 0); }
     return d;
   }
   /** a beast swings or shoots at a raider when its cooldown allows */
   private strike(m: Member, t: Foe, dt: number, reach: number, mul: number, team: boolean, high = false) {
-    const pos = m.c.root.position, st = memberStats(m), mm = m as Member & { cd?: number };
-    mm.cd = (mm.cd ?? 0.5) - dt * (this.battle.rally > 0 ? 1.3 : 1); // 號令
+    const pos = m.c.root.position, st = memberStats(m), mm = m as NightM & { cd?: number };
+    if ((mm.nstun ?? 0) > 0 || (mm.ncharge ?? 0) > 0) return; // stunned, or winding up a skill
+    mm.cd = (mm.cd ?? 0.5) - dt * (this.battle.rally > 0 ? 1.3 : 1) * ((mm.nslow ?? 0) > 0 ? 0.7 : 1); // 號令 / 減速
     if (mm.cd > 0 || Math.hypot(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z) > reach) return;
     mm.cd = 1 / st.rate;
     // energy full: the beast's own skill (same as day: +25 a normal hit, +8 when hit, 100 casts)
     const me = m as Member & { nmana?: number };
-    if ((me.nmana ?? 0) >= 100) { me.nmana = 0; this.memberCast(m, t, team); return; }
+    // full: a 0.3 s wind-up with the skill name, then the skill (tick)
+    if ((me.nmana ?? 0) >= 100) { const nm = m as NightM; nm.ncharge = 0.3; nm.ntgt = t; nm.nteam = team; this.float(m.c.root.position, m.c.height + 0.4, BASE[m.sp]?.skill ?? '技能', ELEMENT_INFO[spById(m.sp).element].color); sfx('charge'); return; }
     me.nmana = (me.nmana ?? 0) + 25 * charmMods(m).energy;
     // 爐芯獾 越打越熱 at night too: +5% per hit up to +30%, back to 0 after 5 s without attacking
     const hm = m as Member & { heat?: number; heatT?: number }; let hk = 1;
     if (KIND[m.sp] === 'kiln') { if (this.time - (hm.heatT ?? -99) > 5) hm.heat = 0; hk = 1 + Math.min(0.3, (hm.heat ?? 0) * 0.05); hm.heat = (hm.heat ?? 0) + 1; hm.heatT = this.time; }
     // charms at night too (same rules as day): vs boss/頭目, low-health fury, crits
     const cm = charmMods(m), crit = Math.random() < cm.crit;
-    const el = spById(m.sp).element, raw = st.atk * hk * (0.9 + Math.random() * 0.2) * mul * (t.boss || t.elite ? cm.boss : 1) * (m.hp < st.max * 0.3 ? cm.low : 1) * (crit ? 1.6 : 1), ranged = BASE[m.sp].range > 2;
+    const el = spById(m.sp).element, raw = st.atk * hk * (0.9 + Math.random() * 0.2) * mul * ((mm.nweak ?? 0) > 0 ? 0.65 : 1) * (t.boss || t.elite ? cm.boss : 1) * (m.hp < st.max * 0.3 ? cm.low : 1) * (crit ? 1.6 : 1), ranged = BASE[m.sp].range > 2;
     if (crit) this.float(t.c.root.position, t.c.height + 0.3, '暴擊', '#ff9a3a');
     if (!high) turnTo(m.c.root, Math.atan2(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z), 1);
     if (ranged) this.fire(pos, 0.6, this.foeAim(t), el, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m, team); });
@@ -506,7 +511,7 @@ export class Defense {
     const name = m.c.name, at = (o: Foe) => o.c.root.position, foes = this.foes.filter(o => o.alive), mates = this.duty();
     const hit = (o: Foe, k: number) => this.hurtFoe(o, st.atk * k * cm.skill, el, name, m, team, true), heal = (a: Member, amt: number) => this.healM(a, amt * cm.skill);
     const hurt = () => mates.slice().sort((x, y) => x.hp / memberStats(x).max - y.hp / memberStats(y).max)[0] ?? m;
-    this.float(m.c.root.position, m.c.height + 0.4, BASE[m.sp]?.skill ?? '技能', col); sfx('skill');
+    sfx('skill');
     if (kind === 'burst') for (const o of this.within(foes, at(t), 2)) hit(o, 1.8);
     else if (kind === 'heal') heal(hurt(), st.atk * 3.5);
     else if (kind === 'chain' || kind === 'cloudchain') foes.sort((x, y) => at(x).distanceTo(at(t)) - at(y).distanceTo(at(t))).slice(0, 3).forEach(o => hit(o, kind === 'chain' ? 1.4 : 1.3));
@@ -514,7 +519,7 @@ export class Defense {
     else if (kind === 'teamheal') { for (const a of mates) if (a.c.root.position.distanceTo(m.c.root.position) < 6) heal(a, st.atk * 1.2); hit(t, 1); }
     else if (kind === 'slow') { hit(t, 1.5); t.slow = 3; this.float(at(t), t.c.height, '減速', col); }
     else if (kind === 'multi') for (let i = 0; i < 3; i++) setTimeout(() => { if (t.alive) hit(t, 0.7); }, i * 140);
-    else if (kind === 'shell') { m.shield = (m.shield ?? 0) + st.max * 0.25; this.float(m.c.root.position, m.c.height, '護盾', '#bfe6ff'); }
+    else if (kind === 'shell') { m.shield = Math.max(m.shield ?? 0, st.max * 0.25); this.float(m.c.root.position, m.c.height, '護盾', '#bfe6ff'); }
     else if (kind === 'dust') for (const o of this.within(foes, at(t), 2.4)) { o.weak = 7.5; hit(o, 1.5); }
     else if (kind === 'blink') { const v = foes.sort((x, y) => x.hp / x.max - y.hp / y.max)[0] ?? t; hit(v, 2.5); }
     else if (kind === 'song') { for (const a of mates) heal(a, memberStats(a).max * 0.15); this.float(m.c.root.position, m.c.height + 0.3, '全隊回復', '#7cff8a'); }
@@ -539,30 +544,38 @@ export class Defense {
       const hd = Math.hypot(this.player.p.x - pos.x, this.player.p.z - pos.z);
       if (hd < 3 && !['heal', 'teamheal', 'song', 'shell'].includes(kind)) this.battle.hurtHero(f.atk * 1.8, pos, () => this.hurtFoe(f, stoneAtk(f.c.level) * 3 * HERO.atk, 'none', '主角', undefined, true));
       else if (kind === 'heal' || kind === 'song' || kind === 'teamheal') healF(hurtF(), kind === 'song' ? hurtF().max * 0.15 : f.atk * (kind === 'heal' ? 3.5 : 1.2));
-      else if (kind === 'shell') f.shield = (f.shield ?? 0) + f.max * 0.25;
+      else if (kind === 'shell') f.shield = Math.max(f.shield ?? 0, f.max * 0.25);
       return;
     }
-    if (kind === 'burst' || kind === 'boss') { for (const m of around(atT, 2)) hit(m, 1.8); if (kind === 'boss') { f.shield = (f.shield ?? 0) + f.max * 0.08; this.ring(pos); } }
+    if (kind === 'burst' || kind === 'boss') { for (const m of around(atT, 2)) hit(m, 1.8); if (kind === 'boss') { f.shield = Math.min(f.max * 0.25, (f.shield ?? 0) + f.max * 0.08); this.ring(pos); for (const m of mates) (m as NightM).nslow = 2; } }
     else if (kind === 'heal') healF(hurtF(), f.atk * 3.5);
     else if (kind === 'chain' || kind === 'cloudchain') mates.sort((x, y) => x.c.root.position.distanceTo(atT) - y.c.root.position.distanceTo(atT)).slice(0, 3).forEach(m => hit(m, kind === 'chain' ? 1.4 : 1.3));
     else if (kind === 'drain') { const h0 = t.hp; hit(t, 2); healF(f, Math.max(0, h0 - t.hp) * 0.3); }
     else if (kind === 'teamheal') { for (const o of foes) if (o.c.root.position.distanceTo(pos) < 6) healF(o, f.atk * 1.2); hit(t, 1); }
-    else if (kind === 'slow' || kind === 'dust') hit(t, 1.5);
+    else if (kind === 'slow') { hit(t, 1.5); (t as NightM).nslow = 3; this.float(t.c.root.position, t.c.height, '減速', col); }
+    else if (kind === 'dust') for (const m of around(atT, 2.4)) { (m as NightM).nweak = 7.5; hit(m, 1.5); this.float(m.c.root.position, m.c.height, '虛弱', col); } // night: ×1.5 long, as by day
     else if (kind === 'multi') for (let i = 0; i < 3; i++) setTimeout(() => { if (f.alive) hit(t, 0.7); }, i * 140);
-    else if (kind === 'shell') { f.shield = (f.shield ?? 0) + f.max * 0.25; this.float(pos, f.c.height, '護盾', '#bfe6ff'); }
+    else if (kind === 'shell') { f.shield = Math.max(f.shield ?? 0, f.max * 0.25); this.float(pos, f.c.height, '護盾', '#bfe6ff'); }
     else if (kind === 'blink') { const v = mates.sort((x, y) => x.hp / memberStats(x).max - y.hp / memberStats(y).max)[0]; hit(v, 2.5); }
     else if (kind === 'song') for (const o of foes) healF(o, o.max * 0.15);
-    else if (kind === 'flamewing' || kind === 'roar') for (const m of around(pos, kind === 'roar' ? 2.6 : 2.8)) hit(m, kind === 'roar' ? 1 : 2);
+    else if (kind === 'flamewing') for (const m of around(pos, 2.8)) hit(m, 2);
+    else if (kind === 'roar') { f.weak = 0; for (const m of around(pos, 2.6)) { (m as NightM).nstun = Math.max((m as NightM).nstun ?? 0, 1); this.float(m.c.root.position, m.c.height, '暈眩', col); } }
     else if (kind === 'kiln') for (const m of around(atT, 2)) hit(m, 2);
     else if (kind === 'vine') { healF(hurtF(), f.atk * 3); hit(t, 1); }
     else hit(t, 1.8);
     this.battle.renderParty();
-    void col;
   }
   private ring(at: THREE.Vector3) { this.float(at, 0.2, '◎', '#ffb45a'); }
   private reachOf(m: Member, high: boolean) { const st = memberStats(m); return BASE[m.sp].range > 2 ? st.range * (high ? 1.3 : 1) + 0.3 : 1.7; }
 
   private tick(dt: number) {
+    for (const m of this.battle.party as NightM[]) {
+      if (m.nslow) m.nslow -= dt; if (m.nweak) m.nweak -= dt; if (m.nstun) m.nstun -= dt;
+      if ((m.ncharge ?? 0) > 0) {
+        m.ncharge! -= dt; m.c.flash(0.5);
+        if (m.ncharge! <= 0) { m.ncharge = 0; m.nmana = 0; const t = m.ntgt?.alive ? m.ntgt : this.foes.find(o => o.alive); if (t && m.hp > 0) this.memberCast(m, t, !!m.nteam); m.ntgt = undefined; }
+      }
+    }
     // 苔丘之印 at night: 0.5% a second, at most 25% a night
     for (const m of this.battle.party) {
       const cm = charmMods(m), mr = m as Member & { regenUsed?: number }; if (!cm.regen || m.away || m.hp <= 0 || (mr.regenUsed ?? 0) >= 0.25) continue;
