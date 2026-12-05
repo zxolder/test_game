@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { hash2 } from '../core/rng';
 import { blocked, supportAt } from './collision';
 import { heightAt } from './height';
+import { perk } from './heroPerks';
 import { heroAtlas, HW, HH, HOX, HOY, HDIRS, HFR } from './heroSprite';
 const HPX = .023; // same pixel density as the beasts (art direction)
 function makeHeroSheet() {
@@ -105,11 +106,28 @@ export class Player {
   private shadow: THREE.Mesh;
   readonly swordLight = new THREE.PointLight(0xff6a2a, 2.5, 4, 1.5);
   readonly tip = new THREE.Vector3();
-  /** dodge roll (Q, emblem.ts): seconds left, its length, and the sprite's spin for worldView */
-  rollT = 0; private rollLen = 0.4; spin = 0;
+  /** dodge (Q, emblem.ts): a short dash shown with afterimages (no dodge frames). spin = sprite lean for worldView */
+  rollT = 0; private rollLen = 0.18; spin = 0;
+  private ghosts: { m: THREE.Mesh; t: number; a: number }[] = [];
+  private ghostAt = 0;
+  private flash: THREE.Mesh;
+  private lines: THREE.LineSegments;
+  private lineT = 0;
 
-  /** Roll 3 m along the way you are heading. */
-  roll(len = 0.4) { if (this.rollT > 0) return false; this.rollT = this.rollLen = len; return true; }
+  /** Dash 3 m along the way you are heading, fast then slowing. */
+  roll(len = 0.18) {
+    if (this.rollT > 0) return false;
+    this.rollT = this.rollLen = len; this.ghostAt = 0;
+    for (const g of this.ghosts) g.t = 0;
+    // speed lines behind, fading over 0.3 s
+    const pos = this.lines.geometry.attributes.position as THREE.BufferAttribute, sx = -this.hz, sz = this.hx;
+    for (let i = 0; i < 4; i++) {
+      const o = (i - 1.5) * 0.22, y = 0.35 + i * 0.28, x = this.p.x + sx * o, z = this.p.z + sz * o;
+      pos.setXYZ(i * 2, x - this.hx * 0.2, this.p.y + y, z - this.hz * 0.2); pos.setXYZ(i * 2 + 1, x - this.hx * (1.1 + (i % 2) * 0.4), this.p.y + y, z - this.hz * (1.1 + (i % 2) * 0.4));
+    }
+    pos.needsUpdate = true; this.lineT = 0.3;
+    return true;
+  }
 
   constructor(scene: THREE.Scene) {
     const mat = new THREE.MeshLambertMaterial({ map: this.sheet.map, emissiveMap: this.sheet.emi, emissive: 0xffffff, emissiveIntensity: 1.7, alphaTest: .5, side: THREE.DoubleSide });
@@ -126,6 +144,18 @@ export class Player {
     const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, .6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
     scene.add(this.shadow, this.swordLight);
+    // flat-colour silhouettes of the current frame: afterimages and the white flash while dashing
+    const sil = (col: string, op: number) => {
+      const m = new THREE.MeshBasicMaterial({ map: this.sheet.map, color: col, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide });
+      m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= step(0.5, texture2D(map, vMapUv).a);'); };
+      const mesh = new THREE.Mesh(geo, m); mesh.visible = false; mesh.renderOrder = 3; scene.add(mesh); return mesh;
+    };
+    for (let i = 0; i < 4; i++) this.ghosts.push({ m: sil(i % 2 ? '#aadcff' : '#ffffff', 0), t: 0, a: 0.58 - i * 0.12 });
+    this.flash = sil('#ffffff', 0.4);
+    Object.assign(this.flash.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); // sits on the sprite without striping
+    this.lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(24), 3)),
+      new THREE.LineBasicMaterial({ color: new THREE.Color(2, 2, 2), transparent: true, opacity: 0, depthWrite: false }));
+    this.lines.frustumCulled = false; scene.add(this.lines);
   }
 
   update(dt: number, time: number, keys: Record<string, boolean>, camYaw: number) {
@@ -140,8 +170,9 @@ export class Player {
     this.stamina = Math.max(0, Math.min(1, this.stamina + (this.running ? -dt / 8 : dt / 5)));
     const p = this.p;
     if (this.rollT > 0) {
-      // rolling: 3 m in a straight line, no steering (placeholder motion until the art line's roll frames)
-      const v = (3 / this.rollLen) * Math.min(dt, this.rollT); this.rollT -= dt;
+      // dodging: 3 m in a straight line, no steering, fast then slow (ease-out)
+      const k0 = 1 - this.rollT / this.rollLen; this.rollT = Math.max(0, this.rollT - dt);
+      const ease = (k: number) => 1 - (1 - k) * (1 - k), v = 3 * (ease(1 - this.rollT / this.rollLen) - ease(k0));
       const can = (x: number, z: number) => !blocked(x, z, p.y) && heightAt(x, z) <= p.y + 0.6;
       if (can(p.x + this.hx * v, p.z)) p.x += this.hx * v;
       if (can(p.x, p.z + this.hz * v)) p.z += this.hz * v;
@@ -175,14 +206,23 @@ export class Player {
     const a = Math.atan2(cx * this.hx + cz * this.hz, cx * -this.hz + cz * this.hx), dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
     for (const t of [this.sheet.map, this.sheet.emi]) t.offset.set(fr / HFR, 1 - (dir + 1) / HDIRS);
     this.sprite.position.copy(p); this.sprite.rotation.y = camYaw; this.sprite.scale.set(1, 1, 1); this.spin = 0;
-    if (this.rollT > 0) {
-      // crouch → tuck and turn 120°/240° → land crouched
-      const k = 1 - this.rollT / this.rollLen, f = Math.min(3, Math.floor(k * 4));
-      const s = [[1.08, 0.8], [0.8, 0.8], [0.8, 0.8], [1.08, 0.8]][f];
-      this.sprite.scale.set(s[0], s[1], 1);
-      this.spin = [0, 2.09, 4.19, 0][f] * (this.face >= 0 ? -1 : 1);
-      if (f === 1 || f === 2) this.sprite.position.y += HH * HPX * 0.3;
+    // dodge: lean 8° into the dash with a 40% white layer; drop an afterimage every quarter of the way
+    const dashing = this.rollT > 0;
+    if (dashing) this.spin = -0.14 * (this.face >= 0 ? 1 : -1);
+    this.flash.visible = dashing; if (dashing) { this.flash.position.copy(p); this.flash.rotation.set(0, camYaw, this.spin); }
+    const fire = perk('roll'); // 疾閃: red afterimages
+    if (dashing) {
+      const k = 1 - this.rollT / this.rollLen;
+      while (this.ghostAt < 4 && k >= this.ghostAt / 4) {
+        const g = this.ghosts[this.ghostAt++]; g.t = 0.3 + this.rollT; g.m.position.copy(p); g.m.rotation.set(0, camYaw, this.spin);
+        (g.m.material as THREE.MeshBasicMaterial).color.set(fire ? (this.ghostAt % 2 ? '#ff6a2a' : '#ffb040') : (this.ghostAt % 2 ? '#ffffff' : '#aadcff'));
+      }
     }
+    for (const g of this.ghosts) {
+      g.t -= dt; g.m.visible = g.t > 0;
+      if (g.t > 0) (g.m.material as THREE.MeshBasicMaterial).opacity = g.a * Math.min(1, g.t / 0.3);
+    }
+    this.lineT = Math.max(0, this.lineT - dt); (this.lines.material as THREE.LineBasicMaterial).opacity = this.lineT / 0.3;
     this.shadow.position.set(p.x, p.y + .03, p.z);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
     const tp = this.sheet.tips[dir][fr], tx = (tp[0] - HOX) * HPX, ty = (HOY - tp[1]) * HPX;

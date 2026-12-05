@@ -30,8 +30,8 @@ interface Cell { id: string; q: number; r: number; t: 'start' | 'big' | 'small' 
 const SKILL: Record<string, { i: number; name: string; desc: string }> = {
   slash: { i: 0, name: '焰劍斬', desc: '戰鬥中 2 公尺內按 Z 改成揮劍，主角攻擊 ×1.2' },
   drain: { i: 1, name: '吸焰', desc: '揮劍命中回復 3% 生命' },
-  roll: { i: 2, name: '疾滾', desc: '翻滾冷卻 −1 秒、無敵 0.6 秒' },
-  counter: { i: 3, name: '反擊', desc: '翻滾無敵時被攻擊，自動反擊 ×1.5' },
+  roll: { i: 2, name: '疾閃', desc: '閃躲冷卻 −1 秒、無敵 0.6 秒，殘影變成火紅色' },
+  counter: { i: 3, name: '反擊', desc: '閃躲無敵時被攻擊，自動反擊 ×1.5' },
   whirl: { i: 4, name: '焰劍旋斬', desc: '每第 3 次揮劍變成周圍 2.5 公尺範圍 ×1.5' },
   rally: { i: 5, name: '號令', desc: '按 1：全隊攻速 +30%，8 秒（冷卻 20 秒）' },
   banner: { i: 6, name: '鼓舞', desc: '全隊攻擊 +5%（常駐）' },
@@ -287,10 +287,9 @@ export class Emblem {
     const h = this.battle.hero;
     if (this.busy() || h.down > 0 || h.hp <= 0 || this.cd.roll > 0) return;
     const fast = perk('roll');
-    if (!this.player.roll(0.4)) return;
+    if (!this.player.roll(0.18)) return;
     h.roll = fast ? 0.6 : 0.4; this.cd.roll = fast ? 2 : 3;
-    this.fxAt(dustUrl, 32, 4, 0.1, 1, false, true);
-    setTimeout(() => this.fxAt(dustUrl, 32, 4, 0.1, 1, false, true), 380);
+    this.fxAt(dustUrl, 32, 4, 0.08, 1, false, true, this.player.p.clone()); // dust where the dash starts
   }
   private cmd(i: number) {
     const c = CMDS[i]; if (!perk(c.id) || this.cd[c.id] > 0) return;
@@ -323,14 +322,14 @@ export class Emblem {
     sfx('levelup');
   }
   /** A flipbook drawn over the hero (sword light, roll dust), placeholder until real frames. */
-  private fxAt(url: string, px: number, n: number, step: number, scale: number, spin: boolean, ground = false) {
+  private fxAt(url: string, px: number, n: number, step: number, scale: number, spin: boolean, ground = false, at?: THREE.Vector3) {
     const cam = this.battle.cam; if (!cam) return;
     const el = document.createElement('div'), sz = px * 2 * scale; el.className = 'herofx';
     Object.assign(el.style, { width: `${sz}px`, height: `${sz}px`, backgroundImage: `url(${url})`, backgroundSize: `${n * sz}px ${sz}px` });
     document.body.appendChild(el);
     let f = 0; const tick = () => {
       if (f >= n) { el.remove(); return; }
-      const v = this.player.p.clone(); v.y += ground ? 0.1 : 0.8; v.project(cam);
+      const v = (at ?? this.player.p).clone(); v.y += ground ? 0.1 : 0.8; v.project(cam);
       el.style.left = `${(v.x * 0.5 + 0.5) * innerWidth - sz / 2}px`; el.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight - sz / 2}px`;
       el.style.backgroundPosition = `-${f * sz}px 0`; el.style.transform = spin ? `rotate(${f * 90}deg)` : `scaleX(${this.player.face >= 0 ? 1 : -1})`;
       f++; setTimeout(tick, step * 1000);
