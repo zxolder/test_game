@@ -17,6 +17,7 @@ import { Wildlife } from './wildlife';
 import { Chapter } from '../story/chapter';
 import { Story } from '../story/story';
 import { Emblem } from './emblem';
+import { sunkEast, sunkWest } from './sink';
 
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
@@ -99,7 +100,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);
     player.update(dt, time, keys, cam.yaw);
     const p = player.p;
-    U.uPlayer.value.copy(p);
+    U.uPlayer.value.copy(p); U.uSink.value.set(sunkEast() ? 1 : 0, sunkWest() ? 1 : 0);
     chunkT -= dt; if (chunkT < 0) { chunkT = 0.25; terrain.update(p.x, p.z); }
     wild.update(dt, time, p);
     house.update(dt, p);

@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 /** Shared uniforms every custom shader can read. */
-export const U = { uTime: { value: 0 }, uPlayer: { value: new THREE.Vector3() }, uDay: { value: 1 } };
+export const U = { uTime: { value: 0 }, uPlayer: { value: new THREE.Vector3() }, uDay: { value: 1 }, /** 島心衰退: east / west half sunk (0/1) */ uSink: { value: new THREE.Vector2() } };
 /** Direction toward the sun (or the moon at night); moves with the time of day. */
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.62, 0.55).normalize();
 

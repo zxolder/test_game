@@ -506,6 +506,8 @@ export class Explore {
         if (k > 0.95) { dropNode(nd); this.nodes.delete(nd.id); }
         continue;
       }
+      // sunk with the outer ring: gone (no prompt)
+      nd.g.visible = !sunk(nd.x, nd.z); if (!nd.g.visible) continue;
       const gem = nd.g.getObjectByName('gem')!; gem.position.y = 0.95 + Math.sin(time * 2.5 + nd.x) * 0.06; gem.rotation.y = time * 1.5;
       const d = Math.hypot(nd.x - p.x, nd.z - p.z); if (d < (nd.rich ? 2.4 : bd)) { bd = d; best = nd; }
     }
