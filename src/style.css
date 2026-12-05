@@ -547,3 +547,32 @@ body.talking .qtrack { opacity: 0; }
 .firebar .hp { width: 220px; height: 10px; background: #2a1a12; border-radius: 4px; overflow: hidden; }
 .firebar .hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff6a2a, #ffc04a); transition: width .2s; }
 .firebar small { color: #ffe7c0; min-width: 52px; text-align: right; }
+.bcard .slot.full[style*="--cc"] { box-shadow: inset 0 0 0 2px var(--cc); }
+.bcard .slot.full[style*="--cc"] em { color: var(--cc); }
+.bcard .slot.rare small { display: block; line-height: 1.25; }
+.bcard .slot.rare small.own { color: #ffcf5a; }
+.bcard .slot.rare small.roll { color: #f4f0e8; }
+/* charms (art line spec, 2026-12-05) */
+.cimg { image-rendering: pixelated; vertical-align: middle; }
+.menu .cicons { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: 4px; }
+.menu .opt .tag { font-style: normal; font-size: 11px; color: #fff; background: #b8402e; border-radius: 3px; padding: 0 5px; margin-left: 6px; }
+.menu .opt .lack { color: #ff7a6a; }
+.menu .opt.lack { cursor: not-allowed; }
+.menu h4.sect { margin: 10px 0 2px; font-size: 13px; color: #e8c070; letter-spacing: 2px; }
+.menu .sealcard { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 4px; padding: 10px 12px; border: 2px solid #b8893a; border-radius: 6px; background: linear-gradient(#3a2818, #2a1c10); box-shadow: inset 0 0 0 1px #5a3c1c; }
+.menu .sealcard b { color: #ffe2a0; }
+.menu .sealcard ul { list-style: none; margin: 4px 0 6px; padding: 0; }
+.menu .sealcard li { padding: 2px 6px; margin: 2px 0; border: 1px dashed transparent; border-radius: 4px; color: #f4f0e8; font-size: 13px; }
+.menu .sealcard li.own { color: #ffcf5a; }
+.menu .sealcard li.own em { font-style: normal; font-size: 10px; border: 1px solid #ffcf5a; border-radius: 3px; padding: 0 4px; margin-right: 6px; }
+.menu .sealcard li.roll { cursor: pointer; }
+.menu .sealcard li.roll:hover { background: rgba(255,255,255,.06); }
+.menu .sealcard li.roll.sel { border-color: #ffcf5a; }
+.menu .sealcard li.flash { animation: sealflash .3s ease-out; }
+@keyframes sealflash { from { background: rgba(255,255,255,.85); color: #2a1c10; } to { background: transparent; } }
+.menu .sealcard button { font: inherit; font-size: 12px; background: #5a3c1c; color: #ffe7a0; border: 1px solid #c8963e; border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+.menu .sealcard button:disabled { opacity: .45; cursor: default; }
+.bcard .slot.ci { box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); background: rgba(0,0,0,.3); }
+.bcard .slot.rare { box-shadow: inset 0 0 0 2px #d8a840; }
+.bcard .slot.ci small { color: #f4e6c8; }
+.menu { max-height: 64vh; overflow-y: auto; }

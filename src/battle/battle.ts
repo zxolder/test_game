@@ -49,6 +49,8 @@ import { MissileFx, type Missile } from './missile';
 import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
 import { aptitude, GRADES, gradeOf } from './aptitude';
+import { charmMods, rareName, type CharmKind, type CharmMods, type RareCharm } from './charms';
+export type { RareCharm } from './charms';
 /** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
 /** Saved aptitudes outside today's C–S range (old rules) are pulled back into it. */
 const clampApt = (a: number) => Math.min(GRADES[3].hi, Math.max(GRADES[0].lo, a));
@@ -80,14 +82,20 @@ export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: 
   if (m.lv >= MAX_LV) m.xp = 0;
   return lines;
 }
-/** A member's stats including forged charms (+10% health and attack each). */
-export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; bond?: number; apt?: number; rare?: RareCharm; form?: number }) => {
-  const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed), m.form ?? 0), k = 1 + (m.charm ?? 0) * 0.1, h = 1 + hearts(m) * 0.02;
+/** Energy a raider/foe gets from being hit: +8 a hit but at most 16 a second (numbers line, day and night). */
+export function hitEnergy(o: { hitWin?: number; hitE?: number }, n = 8) {
+  const now = performance.now() / 1000;
+  if (o.hitWin === undefined || now - o.hitWin >= 1) { o.hitWin = now; o.hitE = 0; }
+  const a = Math.max(0, Math.min(n, 16 - (o.hitE ?? 0))); o.hitE = (o.hitE ?? 0) + a; return a;
+}
+/** A member's stats including its charms (charms.ts) and bond. */
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; charms?: CharmKind[]; bond?: number; apt?: number; rare?: RareCharm; form?: number }) => {
+  const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed), m.form ?? 0), c = charmMods(m), h = 1 + hearts(m) * 0.02;
   // 紋章盤: whole-party health / attack / attack speed
-  return { ...s, max: Math.round(s.max * k * h * (m.rare === 'heart' ? 1.2 : 1) * (1 + HERO.teamHp)), atk: s.atk * k * h * (1 + HERO.teamAtk), def: s.def * h, rate: s.rate * (1 + HERO.teamRate) };
+  return { ...s, max: Math.round(s.max * c.hp * h * (1 + HERO.teamHp)), atk: s.atk * c.atk * h * (1 + HERO.teamAtk), def: s.def * h, rate: s.rate * c.rate * (1 + HERO.teamRate), move: s.move * c.move };
 };
-export type RareCharm = 'stone' | 'heart';
-export const RARE_NAME: Record<RareCharm, string> = { stone: '石心', heart: '營火之心' };
+/** @deprecated name lookup kept for old callers */
+export const RARE_NAME = new Proxy({} as Record<string, string>, { get: (_, k: string) => rareName(k) });
 /** Bond: 0–5 hearts, 10 points each (15 for rare and up). Each heart is +2% to every stat. */
 export const heartCost = (sp: string) => (spById(sp).rarity ?? 0) >= 2 ? 15 : 10;
 export const hearts = (m: { sp: string; bond?: number }) => Math.min(5, Math.floor((m.bond ?? 0) / heartCost(m.sp)));
@@ -100,7 +108,7 @@ const store = {
 
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 −10% damage taken, 營火之心 +20% health */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** 守護 shield at night */ shield?: number; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
 // a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
@@ -119,6 +127,7 @@ interface Unit {
   member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** last unit that hit it (KO credit) */ by?: Unit;
   /** status timers (seconds) and shield points */
   slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
+  /** charm effects (your beasts) and how much 苔丘之印 has healed this fight */ cm?: CharmMods; regenUsed?: number;
   /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number; /** 殘火 burn, 投石標記 (x_mark) seconds */ burn?: number; mark?: number;
   /** skill wind-up left (foes 0.6 s, allies 0.3 s); a stone during a foe's wind-up cancels it */
   charge: number;
@@ -233,7 +242,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare, form }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, stay, job, bond, nick, log, rare, form }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -321,8 +330,8 @@ export class Battle {
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
     bar.innerHTML = `<b>${o.wild?.lord ? `👑 ${lordTitle(o.wild.lord)} <small>巢主・${c.species.name} Lv${c.level}</small>` : `${c.name} <small>Lv${c.level}</small>`}</b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
     this.layer.appendChild(bar);
-    const h0 = hp < 0 ? s.max : hp;
-    return { c, side, el: c.species.element, hp: h0, charge: 0, lag: h0, lagT: 0, ...s, mana: side ? 20 : perk('energy') ? 25 : 0, slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
+    const h0 = hp < 0 ? s.max : hp, cm = o.member ? charmMods(o.member) : undefined;
+    return { c, side, el: c.species.element, hp: h0, charge: 0, lag: h0, lagT: 0, ...s, cm, mana: side ? 20 : Math.min(99, (perk('energy') ? 25 : 0) + (cm?.manaStart ?? 0)), slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: cm ? s.max * cm.shield : 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
   }
 
   // ------------------------------------------------------------------ player actions
@@ -671,6 +680,8 @@ export class Battle {
       // 殘火: a stone leaves it burning (3 s, a fifth of the hero's stone a second)
       if (u.burn && u.burn > 0) { u.burn -= dt; u.hp -= stoneAtk(u.c.level) * HERO.atk * 0.2 * dt; if (u.hp <= 0) { this.ko(u); continue; } }
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
+      // 苔丘之印: 0.5% a second, at most 25% a fight
+      if (u.cm?.regen && (u.regenUsed ?? 0) < 0.25 && u.hp < u.max) { const a = Math.min(u.cm.regen * dt, 0.25 - (u.regenUsed ?? 0)); u.regenUsed = (u.regenUsed ?? 0) + a; u.hp = Math.min(u.max, u.hp + u.max * a); }
       // winding up a skill: stand still and glow, then cast
       if (u.charge > 0) {
         u.charge -= dt; u.c.flash(0.5);
@@ -776,7 +787,7 @@ export class Battle {
       this.ring(u.c.root.position, ELEMENT_INFO[u.el].color, 1.1); sfx('charge');
       return;
     }
-    u.mana += 25;
+    u.mana += 25 * (u.cm?.energy ?? 1);
     let dmg = u.atk * (u.weak > 0 ? 0.65 : 1) * (0.9 + Math.random() * 0.2);
     if (KIND[u.c.species.id] === 'kiln' && !u.boss) { dmg *= 1 + Math.min(0.3, (u.heat ?? 0) * 0.05); u.heat = (u.heat ?? 0) + 1; } // 越打越熱
     if (u.range > 2) {
@@ -785,7 +796,12 @@ export class Battle {
     } else { u.lunge = 1; this.damage(u, t, dmg); }
   }
 
+  private healMul = 1;
   private cast(u: Unit, t: Unit) {
+    this.healMul = u.cm?.skill ?? 1; // 共鳴: skill healing too
+    try { this.castInner(u, t); } finally { this.healMul = 1; }
+  }
+  private castInner(u: Unit, t: Unit) {
     const col = ELEMENT_INFO[u.el].color, allies = this.units.filter(o => o.side === u.side && o.alive);
     const foes = this.units.filter(o => o.side !== u.side && o.alive), at = (o: Unit) => o.c.root.position;
     sfx('skill');
@@ -793,7 +809,7 @@ export class Battle {
     if (kind === 'burst' || kind === 'boss') {
       this.ring(at(t), col, 2.2);
       for (const o of foes) if (at(o).distanceTo(at(t)) < 2) this.damage(u, o, u.atk * 1.8, true);
-      if (kind === 'boss') { u.shield += u.max * 0.08; for (const o of foes) o.slow = 2; }
+      if (kind === 'boss') { u.shield = Math.min(u.max * 0.25, u.shield + u.max * 0.08); for (const o of foes) o.slow = 2; } // shield capped at 25% (numbers line)
     } else if (kind === 'heal') {
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
       this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3.5);
@@ -863,13 +879,24 @@ export class Battle {
   isNight?: () => boolean;
 
   private damage(u: Unit, t: Unit, raw: number, skill = false) {
-    const crit = Math.random() < (KIND[u.c.species.id] === 'cloudchain' && !u.boss ? 0.2 : 0.12); // 雲絮羊: 20% crits
+    // 疾鈴之印: a dodge
+    if (t.cm?.dodge && Math.random() < t.cm.dodge) { this.float(t, '閃避', '#bfe6ff'); return 0; }
+    const uc = u.cm, crit = Math.random() < (KIND[u.c.species.id] === 'cloudchain' && !u.boss ? 0.2 : 0.12) + (uc?.crit ?? 0); // 雲絮羊: 20% crits
     const m = mult(u.el, t.el);
+    // charms on the attacker: skill power, vs bosses/lords, element edge, low-health fury
+    if (uc) raw *= (skill ? uc.skill : 1) * (t.boss || t.wild?.lord ? uc.boss : 1) * (m > 1 ? uc.el : 1) * (u.hp < u.max * 0.3 ? uc.low : 1);
     let dmg = Math.max(1, Math.round(raw * elMod(u.el) * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
-    if (t.member?.rare === 'stone') dmg = Math.max(1, Math.round(dmg * 0.9)); // 石心
+    // charms on the target: damage cut (堅守/石心/roll), ranged cut (鏡沼之印)
+    if (t.cm) dmg = Math.max(1, Math.round(dmg * t.cm.hurt * (u.range > 2 ? t.cm.ranged : 1)));
     if (t.side === 0) dmg = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_cover') && t.c.root.position.distanceTo(this.player.p) < 5 ? 0.91 : 1) * (perk('n_lamp') && this.isNight?.() ? 0.92 : 1))); // 調和 / 掩護 / 夜燈
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
-    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + 8); sfx(crit ? 'crit' : 'hit');
+    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + (t.side === 1 ? hitEnergy(t as Unit & { hitWin?: number; hitE?: number }) : 8 * (t.cm?.energy ?? 1))); sfx(crit ? 'crit' : 'hit');
+    if (uc && !skill) {
+      if (uc.drain && KIND[u.c.species.id] !== 'drain') this.heal(u, dmg * uc.drain); // 螢傘之印 (not on top of 孢暗吸)
+      if (uc.stun && t.hp > 0 && Math.random() < uc.stun) { t.stun = Math.max(t.stun, t.boss || t.wild?.lord ? 0.5 : 1); this.float(t, '麻痺', '#ffe66a'); } // 裂雷之印
+    }
+    // 崖鉗之印: melee hits bounce back
+    if (t.cm?.reflect && u.range <= 2 && u.alive) { const r = Math.max(1, Math.round(dmg * t.cm.reflect)); u.hp -= r; this.float(u, `反彈 ${r}`, '#d8c8a8'); if (u.hp <= 0) { u.by = t; this.ko(u); } }
     t.c.flash(crit ? 1.4 : 1);
     // knockback, kept inside the ring
     const tp = t.c.root.position, up = u.c.root.position, dx = tp.x - up.x, dz = tp.z - up.z, d = Math.hypot(dx, dz) || 1;
@@ -889,12 +916,13 @@ export class Battle {
     // 不屈: the first of your beasts to fall each fight stays up at 20%
     if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
     t.hp = 0; t.alive = false; t.charge = 0; this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
+    if (t.by?.cm?.kill && t.by.alive && t.side !== t.by.side) this.heal(t.by, t.by.max * t.by.cm.kill); // roll: heal on a KO
     if (t.member) t.member.hp = 0;
     else if (t.by?.member?.log) t.by.member.log.ko++;
     else if (t.c.fogged) { t.c.unfog(); t.fled = true; } // the fog blows away and the little beast runs
   }
   private heal(t: Unit, amt: number) {
-    const a = Math.round(Math.min(t.max - t.hp, amt)); if (a <= 0) return;
+    const a = Math.round(Math.min(t.max - t.hp, amt * this.healMul)); if (a <= 0) return;
     t.hp += a; this.float(t, `+${a}`, '#7cff8a');
   }
 

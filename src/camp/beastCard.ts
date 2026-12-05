@@ -1,3 +1,5 @@
+import { CHARM, CHARM_ROLLS, ROLLS, charmList, charmMods, rareDesc, rareName } from '../battle/charms';
+import { charmImg, rareImg } from './charmIcons';
 import * as THREE from 'three';
 import { ELEMENT_INFO, RARITY, SPECIES, type Element } from '../creatures/species';
 import { PIXEL_IDS, beastSheet } from '../creatures/pixelBeast';
@@ -110,15 +112,15 @@ export class BeastCard {
   private render() {
     const m = this.m; if (!m) return this.close();
     const sp = spById(m.sp), el = sp.element, r = sp.rarity ?? 0, apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
-    const base = statsOf(sp, m.lv, apt, m.form ?? 0), ck = (m.charm ?? 0) * 0.1, hk = hearts(m) * 0.02, food = this.battle.atkBuff - 1;
+    const base = statsOf(sp, m.lv, apt, m.form ?? 0), cmod = charmMods(m), ck = cmod.hp - 1, ka = cmod.atk - 1, hk = hearts(m) * 0.02, food = this.battle.atkBuff - 1;
     const next = m.lv < MAX_LV ? statsOf(sp, m.lv + 1, apt, m.form ?? 0) : base, M = maxAt(m.lv);
     // stat bar segments: own value, then charm, bond and today's food, in that order
     const rows: [string, string, number[], number, string][] = [
       ['生命', 'hp', [base.max, base.max * ck, base.max * (1 + ck) * hk, 0], M.hp, `${Math.round(next.max - base.max)}`],
-      ['攻擊', 'atk', [base.atk, base.atk * ck, base.atk * (1 + ck) * hk, base.atk * (1 + ck) * (1 + hk) * food], M.atk, `${Math.round(next.atk - base.atk)}`],
+      ['攻擊', 'atk', [base.atk, base.atk * ka, base.atk * (1 + ka) * hk, base.atk * (1 + ka) * (1 + hk) * food], M.atk, `${Math.round(next.atk - base.atk)}`],
       ['防禦', 'def', [base.def, 0, base.def * hk, 0], M.def, `${Math.round(next.def - base.def)}`],
-      ['攻速', 'spd', [base.rate, 0, 0, 0], M.spd, ''],
-      ['移速', 'mv', [base.move, 0, 0, 0], M.mv, ''],
+      ['攻速', 'spd', [base.rate, base.rate * (cmod.rate - 1), 0, 0], M.spd, ''],
+      ['移速', 'mv', [base.move, base.move * (cmod.move - 1), 0, 0], M.mv, ''],
       ['射程', 'rng', [base.range > 2 ? base.range : 0.4, 0, 0, 0], M.rng, ''],
     ];
     const fmt = (k: string, v: number) => k === 'spd' ? `每秒 ${v.toFixed(1)} 次` : k === 'mv' ? `${v.toFixed(1)} m/s` : k === 'rng' ? (base.range > 2 ? `${base.range.toFixed(1)} m` : '近身') : `${Math.round(v)}`;
@@ -128,9 +130,12 @@ export class BeastCard {
     }).join('');
     const beats = ELS.filter(e => mult(el, e) > 1), weak = ELS.filter(e => mult(e, el) > 1);
     const kind = KIND[m.sp] ?? 'burst';
-    const charms = [0, 1, 2].map(i => i < (m.charm ?? 0)
-      ? `<div class="slot full" title="護符：生命、攻擊 +10%"><em>◆</em>護符<br><small>生命攻擊 +10%</small></div>`
-      : `<div class="slot empty">${i === 0 ? '鍛造爐打造' : i === 1 ? '第 2 枚要純晶' : '最多 3 枚'}</div>`).join('');
+    const worn = charmList(m);
+    const charms = [0, 1, 2].map(i => { const k = worn[i], c = k && CHARM[k]; return c
+      ? `<div class="slot full ci" title="${c.name}護符：${c.desc}">${charmImg(k, 40)}<small>${c.name}</small></div>`
+      : `<div class="slot empty">${i === 0 ? '鍛造爐打造' : i === 1 ? '第 2 枚要純晶' : '最多 3 枚'}</div>`; }).join('')
+      + (m.rare ? `<div class="slot full ci rare" title="${rareName(m.rare)}：${[m.rare.startsWith('lord_') ? '' : '生命、攻擊各 +10%', `專屬 ${rareDesc(m.rare)}`, ...(CHARM_ROLLS[m.rare] ?? []).map(n => ROLLS[n])].filter(Boolean).join('、')}">${rareImg(m.rare, 40)}<small>${rareName(m.rare)}</small></div>`
+        : '<div class="slot empty rare">稀有</div>');
     const hh = hearts(m), core = this.lootCount?.(`core_${m.sp}`) ?? 0, cr = this.lootCount?.(`cr_${el}`) ?? 0;
     const pf = m.form ?? 0, pe = sp.partner?.evo[pf - 1];
     const reqs: [string, string, number][] = sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
