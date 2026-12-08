@@ -63,6 +63,9 @@ for i in range(0, len(px), 20000): ch = px[i:i + 20000]; qq[i:i + 20000] = P[((c
 strip[..., :3][op] = qq
 r, g, b = strip[..., 0], strip[..., 1], strip[..., 2]
 hot = op & (r > 220) & (g > 90) & (r - b > 110)
+# only solid patches glow (blade, flame arcs, the cast burst); the gold dots in hair and armour stay matte
+hot = hot & (ndimage.uniform_filter(hot.astype(np.float32), 5) > 0.55)
+hot = ndimage.binary_dilation(hot) & op & (r > 200)
 glow = np.zeros_like(strip); glow[..., 3] = 255; glow[..., :3][hot] = strip[..., :3][hot]
 A = os.path.join(H, '..', '..', 'src', 'world')
 Image.fromarray(strip.astype(np.uint8), 'RGBA').save(os.path.join(A, 'heroAction.png'), optimize=True)
