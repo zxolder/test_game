@@ -1,4 +1,5 @@
 import { drawFlankMark } from '../camp/fenceArt';
+import { drawRaidWarn, drawRaidFoe } from '../camp/raidArt';
 import { sunk, sunkEast, sunkWest, SINK_R } from './sink';
 import { heightAt } from './height';
 import * as THREE from 'three';
@@ -432,6 +433,10 @@ export class Explore {
   threats: [number, number][] = [];
   /** the flank wave's direction once its horn has blown */
   flank: [number, number] | null = null;
+  /** night raid: where the next raiders are about to appear (world x/z), drawn as「！」 */
+  warns: [number, number][] = [];
+  /** night raid: every raider on the field (world x/z), red dots */
+  foeDots: { x: number; z: number; big?: boolean }[] = [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -483,6 +488,15 @@ export class Explore {
         c.restore();
       }
       c.globalAlpha = 1;
+    }
+    // night raid: 「！」 where raiders are about to come out, then a red dot for each one (pinned to the rim when off the map)
+    for (const [wx, wz] of this.warns) {
+      let [x, z] = at(wx, wz); const d = Math.hypot(x, z); if (d > R - 8) { x *= (R - 8) / d; z *= (R - 8) / d; }
+      drawRaidWarn(c, x, z, performance.now(), yaw);
+    }
+    for (const f of this.foeDots) {
+      let [x, z] = at(f.x, f.z); const d = Math.hypot(x, z), out = d > R - 3; if (out) { x *= (R - 3) / d; z *= (R - 3) / d; }
+      drawRaidFoe(c, x, z, !!f.big, out, performance.now());
     }
     // 側襲: the horn badge on the rim where it comes from
     if (this.flank) drawFlankMark(c, this.flank[0], this.flank[1], R, performance.now());

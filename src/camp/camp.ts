@@ -161,7 +161,7 @@ export class Camp {
     this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire').map(o => ({ x: o.x, z: o.z }));
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
-      block: () => this.over ? '　' : this.day < 3 ? '營地擺放（防守點、柵欄）第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
+      block: () => this.over ? '　' : this.day < 3 ? '第 1–2 夜由你帶出營隊伍迎擊；防守點和柵欄第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
         : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '',
     });
     this.defense.onBoss = () => this.clearChapter();
@@ -395,6 +395,7 @@ export class Camp {
     this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0, this.bossReady() && !this.chapterClear);
     const w = this.worker('tower'), r = this.defense.bossRoute();
     if (w && r) this.planText += `，${w.c.name}看到頭目會從${r}來`;
+    if (this.day < 3) this.planText += '。今晚由你和隊伍迎擊，敵人從預告方向來';
   }
   /** Set by the chapter: the morning after (was there a night, was it held); returns extra report lines. */
   onMorning?: (night: boolean, held: boolean) => string[];

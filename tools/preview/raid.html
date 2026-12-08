@@ -1,0 +1,81 @@
+<!doctype html><meta charset=utf-8><title>Raid markers</title><style>body{width:620px}body{margin:0;background:#2d4a2a;width:420px;height:240px}/* night raid edge markers (art thread, official). The code puts each one at the screen edge and rotates its <i> toward
+   the target (0 = pointing right). Pulses use the `scale` property, never transform, because the code owns transform.
+   .raidwarn  : 「！」 badge where raiders are about to come out; its <i> is a gold pointer tab toward that direction,
+                hidden when the spot is on screen (.on). An expanding ring calls the eye to it.
+   .raidarrow : one raider off screen, a dark-edged red dart; .big (elite / boss) is larger with a gold rim. */
+.raidwarn, .raidarrow { position: fixed; left: 0; top: 0; z-index: 14; pointer-events: none; image-rendering: pixelated; }
+.raidwarn { width: 34px; height: 34px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Ccircle cx='17' cy='17' r='15.5' fill='%231a0806'/%3E%3Ccircle cx='17' cy='17' r='13' fill='%23ffcc33'/%3E%3Cpath d='M7 17a10 10 0 0 1 10-10v3a7 7 0 0 0-7 7z' fill='%23ffe58a'/%3E%3Cpath d='M17 30a13 13 0 0 0 13-13h-2.5a10.5 10.5 0 0 1-10.5 10.5z' fill='%23d99a12'/%3E%3Crect x='14.5' y='8' width='5' height='12' fill='%231a0806'/%3E%3Crect x='14.5' y='22' width='5' height='4.5' fill='%231a0806'/%3E%3C/svg%3E") center / 100% no-repeat;
+  filter: drop-shadow(0 0 6px rgba(255,190,40,.75)); animation: raidpulse .5s ease-in-out infinite alternate; }
+.raidwarn::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid #ffcc33; animation: raidring 1s ease-out infinite; }
+.raidwarn i { position: absolute; inset: 0; display: block; z-index: -1; }
+.raidwarn i::after { content: ''; position: absolute; left: 100%; top: 50%; margin: -8px 0 0 -6px; width: 0; height: 0;
+  border-left: 13px solid #1a0806; border-top: 8px solid transparent; border-bottom: 8px solid transparent; }
+.raidwarn i::before { content: ''; position: absolute; left: 100%; top: 50%; margin: -5px 0 0 -5px; width: 0; height: 0; z-index: 1;
+  border-left: 8px solid #ffcc33; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.raidwarn.on i { display: none; }
+.raidarrow i { display: block; width: 26px; height: 26px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpolygon points='25,13 4,1.5 9.5,13 4,24.5' fill='%231a0806'/%3E%3Cpolygon points='22,13 7,5 11.6,13 7,21' fill='%23ff3a2a'/%3E%3Cpolygon points='22,13 7,5 9.3,9' fill='%23ff8a6a'/%3E%3Cpolygon points='22,13 11.6,13 7,21' fill='%23b81c12'/%3E%3C/svg%3E") center / 100% no-repeat;
+  filter: drop-shadow(0 0 3px rgba(255,58,42,.7)); }
+.raidarrow.big i { width: 34px; height: 34px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpolygon points='25,13 4,1.5 9.5,13 4,24.5' fill='%231a0806'/%3E%3Cpolygon points='23,13 6,3.6 10.8,13 6,22.4' fill='%23ffd25a'/%3E%3Cpolygon points='20.6,13 8,6.4 12.2,13 8,19.6' fill='%23ff3a2a'/%3E%3Cpolygon points='20.6,13 8,6.4 9.9,9.6' fill='%23ff8a6a'/%3E%3Cpolygon points='20.6,13 12.2,13 8,19.6' fill='%23b81c12'/%3E%3C/svg%3E"); filter: drop-shadow(0 0 4px rgba(255,190,60,.8)) drop-shadow(0 0 2px #000); }
+.raidarrow.big { animation: raidpulse .6s ease-in-out infinite alternate; }
+@keyframes raidpulse { from { scale: 1; } to { scale: 1.15; } }
+@keyframes raidring { from { scale: 1; opacity: .9; } to { scale: 1.9; opacity: 0; } }
+</style>
+
+<div class='raidwarn' style='transform:translate(60px,60px) translate(-50%,-50%)'><i style='transform:rotate(-2.4rad)'></i></div>
+<div class='raidwarn' style='transform:translate(200px,60px) translate(-50%,-50%)'><i style='transform:rotate(0.6rad)'></i></div>
+<div class='raidwarn on' style='transform:translate(340px,60px) translate(-50%,-50%)'><i style='transform:rotate(0rad)'></i></div>
+<div class='raidarrow' style='transform:translate(60px,170px) translate(-50%,-50%)'><i style='transform:rotate(0rad)'></i></div>
+<div class='raidarrow' style='transform:translate(140px,170px) translate(-50%,-50%)'><i style='transform:rotate(1.2rad)'></i></div>
+<div class='raidarrow big' style='transform:translate(240px,170px) translate(-50%,-50%)'><i style='transform:rotate(-0.8rad)'></i></div>
+<div class='raidarrow big' style='transform:translate(340px,170px) translate(-50%,-50%)'><i style='transform:rotate(3.14rad)'></i></div><canvas id=c width=180 height=180 style='position:fixed;left:420px;top:20px'></canvas>
+<script type=module>
+// Night-raid markers on the minimap (art thread). Same palette as the screen-edge CSS (.raidwarn / .raidarrow):
+// ink #1a0806, warning gold #ffcc33 / #ffe58a, raider red #ff3a2a / #ff8a6a, elite rim #ffd25a.
+// Both are drawn in map space with the map already rotated; drawRaidWarn takes the map yaw to keep its 「！」 upright,
+// the raider dots are round so they need none.
+
+const INK = '#1a0806';
+
+/** 「！」 where raiders are about to come out: gold disc, pixel exclamation, a ring that keeps expanding outward. */
+function drawRaidWarn(c, x, z, t, yaw=0) {
+  const ph = (t / 700) % 1, k = 1 + Math.sin(t / 120) * 0.08;
+  c.save(); c.translate(x, z); c.rotate(-yaw);
+  c.globalAlpha = (1 - ph) * 0.9; c.strokeStyle = '#ffcc33'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 8 + ph * 9, 0, 7); c.stroke(); c.globalAlpha = 1;
+  c.scale(k, k);
+  c.fillStyle = INK; c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill();
+  c.fillStyle = '#ffcc33'; c.beginPath(); c.arc(0, 0, 6.5, 0, 7); c.fill();
+  c.fillStyle = '#ffe58a'; c.beginPath(); c.arc(-1.5, -2, 3, 0, 7); c.fill(); // top-left shine
+  c.fillStyle = INK; c.fillRect(-1.25, -4.5, 2.5, 6); c.fillRect(-1.25, 2.5, 2.5, 2.25); // pixel 「！」
+  c.restore();
+}
+
+/** One raider. `big` = elite / boss (bigger, gold rim). `out` = off the map: pinned to the rim, drawn as a small
+ *  dart pointing outward so it reads as "over there" rather than "here". */
+function drawRaidFoe(c, x, z, big, out, t) {
+  c.save(); c.translate(x, z);
+  if (out) {
+    const s = big ? 1.35 : 1;
+    c.rotate(Math.atan2(z, x)); c.scale(s, s);
+    c.fillStyle = INK; c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, -5.5); c.lineTo(-1.5, 0); c.lineTo(-4, 5.5); c.closePath(); c.fill();
+    c.fillStyle = big ? '#ffd25a' : '#ff8a6a'; c.beginPath(); c.moveTo(4.4, 0); c.lineTo(-2.6, -3.8); c.lineTo(-0.6, 0); c.lineTo(-2.6, 3.8); c.closePath(); c.fill();
+    c.restore(); return;
+  }
+  if (big) {
+    const p = 0.6 + Math.sin(t / 160) * 0.4;
+    c.globalAlpha = p * 0.6; c.fillStyle = '#ff3a2a'; c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill(); c.globalAlpha = 1;
+    c.fillStyle = INK; c.beginPath(); c.arc(0, 0, 5.5, 0, 7); c.fill();
+    c.fillStyle = '#ffd25a'; c.beginPath(); c.arc(0, 0, 4.5, 0, 7); c.fill();
+    c.fillStyle = '#ff3a2a'; c.beginPath(); c.arc(0, 0, 3.2, 0, 7); c.fill();
+    c.fillStyle = '#ffb0a0'; c.fillRect(-1.6, -2, 1.4, 1.4);
+  } else {
+    c.fillStyle = INK; c.beginPath(); c.arc(0, 0, 3.6, 0, 7); c.fill();
+    c.fillStyle = '#ff3a2a'; c.beginPath(); c.arc(0, 0, 2.5, 0, 7); c.fill();
+    c.fillStyle = '#ffb0a0'; c.fillRect(-1.2, -1.4, 1, 1);
+  }
+  c.restore();
+}
+
+const c=document.getElementById('c').getContext('2d');c.fillStyle='#0d1116';c.fillRect(0,0,180,180);c.translate(90,90);
+drawRaidWarn(c,-40,-30,300);drawRaidWarn(c,30,-50,500);drawRaidFoe(c,0,10,false,false,0);drawRaidFoe(c,12,18,false,false,0);drawRaidFoe(c,-20,25,true,false,200);
+drawRaidFoe(c,77,0,false,true,0);drawRaidFoe(c,0,77,true,true,0);drawRaidFoe(c,-60,48,false,true,0);
+</script>
