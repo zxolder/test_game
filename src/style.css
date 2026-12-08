@@ -582,7 +582,8 @@ body.talking .qtrack { opacity: 0; }
 .title-screen { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
   background: radial-gradient(ellipse at 50% 45%, transparent 35%, rgba(8,6,4,.55) 100%); }
 .title-screen .logo { width: calc(164px * var(--s, 4)); image-rendering: pixelated; filter: drop-shadow(0 6px 0 rgba(0,0,0,.35)); animation: logoin 1.2s ease-out both; }
-.title-screen .press { margin-top: 28px; text-align: center; color: var(--parch); font-weight: 700; letter-spacing: .3em; text-shadow: 0 2px 0 var(--wood-0); animation: blink 1.6s steps(2) infinite; }
+.title-screen .press { margin-top: 32px; text-align: center; color: var(--gold); font-size: 20px; font-weight: 700; letter-spacing: .3em;
+  text-shadow: 0 2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink), 0 -2px 0 var(--ink), 0 4px 0 rgba(0,0,0,.35); animation: blink 1.6s steps(2) infinite; }
 .title-screen .opts { pointer-events: auto; margin: 26px auto 0; width: 260px; display: flex; flex-direction: column; gap: 8px; }
 .title-screen .save { font-size: 12px; color: #b8a27e; display: flex; align-items: center; gap: 6px; justify-content: center; margin-top: 2px; }
 .title-screen .save img { width: 24px; height: 24px; image-rendering: pixelated; background: var(--wood-1); border-radius: 3px; box-shadow: 0 0 0 1px var(--wood-edge); }
