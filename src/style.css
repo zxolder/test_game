@@ -576,3 +576,85 @@ body.talking .qtrack { opacity: 0; }
 .bcard .slot.rare { box-shadow: inset 0 0 0 2px #d8a840; }
 .bcard .slot.ci small { color: #f4e6c8; }
 .menu { max-height: 64vh; overflow-y: auto; }
+/* ===================================================================== title, pause menu, settings, key help (music & menu spec v1)
+   Art line. Same wood tokens as above. Class names only: the menu code builds the markup.
+   Title logo: src/world/art/title-logo.png (164x65, draw at an integer scale with image-rendering: pixelated). */
+.title-screen { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, transparent 35%, rgba(8,6,4,.55) 100%); }
+.title-screen .logo { width: calc(164px * var(--s, 4)); image-rendering: pixelated; filter: drop-shadow(0 6px 0 rgba(0,0,0,.35)); animation: logoin 1.2s ease-out both; }
+.title-screen .press { margin-top: 28px; text-align: center; color: var(--parch); font-weight: 700; letter-spacing: .3em; text-shadow: 0 2px 0 var(--wood-0); animation: blink 1.6s steps(2) infinite; }
+.title-screen .opts { pointer-events: auto; margin: 26px auto 0; width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.title-screen .save { font-size: 12px; color: #b8a27e; display: flex; align-items: center; gap: 6px; justify-content: center; margin-top: 2px; }
+.title-screen .save img { width: 24px; height: 24px; image-rendering: pixelated; background: var(--wood-1); border-radius: 3px; box-shadow: 0 0 0 1px var(--wood-edge); }
+@keyframes logoin { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: none; } }
+@keyframes blink { 50% { opacity: .25; } }
+
+/* the pause veil and centred board (pause, settings, key help, confirm all use .pmenu) */
+.pveil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(8,6,4,.55); }
+.pmenu { background: var(--studs), var(--board); box-shadow: var(--frame); border-radius: 6px; color: var(--parch);
+  padding: 18px 22px 16px; width: 340px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; }
+.pmenu.wide { width: 640px; }
+.pmenu h2 { margin: 0 0 4px; text-align: center; font-size: 20px; color: var(--gold); text-shadow: 0 2px 0 var(--wood-0); letter-spacing: .2em; }
+.pmenu .sub { text-align: center; font-size: 12px; color: #b8a27e; margin-bottom: 12px; }
+.pmenu hr { border: 0; height: 1px; background: rgba(138,106,62,.45); box-shadow: 0 1px 0 rgba(0,0,0,.4); margin: 12px 0; }
+.pmenu .foot { margin-top: 12px; text-align: center; font-size: 12px; color: #b8a27e; }
+
+/* big plank buttons; the focused/hovered one gets a gold plate and a ▶ marker */
+.pbtn { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; font-weight: 700; letter-spacing: .12em; text-align: center;
+  padding: 8px 12px; color: var(--wood-text); cursor: pointer; position: relative;
+  background: linear-gradient(180deg, var(--wood-3), var(--wood-2)); border: 1px solid #1c140e; border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255,230,180,.18), 0 2px 0 rgba(0,0,0,.45); text-shadow: 0 1px 0 rgba(0,0,0,.5); }
+.pbtn + .pbtn { margin-top: 8px; }
+.pbtn:hover, .pbtn.focus { background: linear-gradient(180deg, var(--gold-2), #b87a26); color: var(--ink); border-color: #6a4416; text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255,240,200,.6), 0 0 0 1px rgba(255,210,122,.35), 0 2px 0 rgba(0,0,0,.45); }
+.pbtn:hover::before, .pbtn.focus::before { content: '▶'; position: absolute; left: 12px; font-size: 11px; top: 50%; transform: translateY(-50%); }
+.pbtn:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255,240,200,.4); }
+.pbtn.danger:hover, .pbtn.danger.focus { background: linear-gradient(180deg, #d0583a, #8a2a1a); color: #fff2e0; border-color: #4a140a; }
+.pbtn:disabled { opacity: .45; cursor: default; }
+.pbtn.small { display: inline-block; width: auto; font-size: 13px; padding: 4px 12px; letter-spacing: .05em; }
+
+/* settings rows: label | control | value */
+.prow { display: grid; grid-template-columns: 96px 1fr 40px; align-items: center; gap: 10px; padding: 6px 0; }
+.prow + .prow { border-top: 1px solid rgba(138,106,62,.25); }
+.prow label { font-size: 14px; color: var(--parch); }
+.prow output { text-align: right; font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 700; }
+.prow small { grid-column: 1 / -1; color: #b8a27e; font-size: 12px; margin-top: -2px; }
+
+/* slider: a dark groove, gold fill up to the value (set --v: 0..100 on the input), a square brass knob */
+.pslider { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; background: transparent; cursor: pointer; margin: 0; --v: 50; }
+.pslider::-webkit-slider-runnable-track { height: 8px; border-radius: 2px; box-shadow: inset 0 2px 0 rgba(0,0,0,.55), 0 1px 0 rgba(255,230,180,.12);
+  background: linear-gradient(90deg, #ffd27a, var(--gold-2) calc(var(--v) * 1%), var(--wood-0) calc(var(--v) * 1%)); }
+.pslider::-moz-range-track { height: 8px; border-radius: 2px; background: var(--wood-0); box-shadow: inset 0 2px 0 rgba(0,0,0,.55); }
+.pslider::-moz-range-progress { height: 8px; border-radius: 2px; background: linear-gradient(90deg, #ffd27a, var(--gold-2)); }
+.pslider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 18px; margin-top: -5px; border-radius: 2px;
+  background: linear-gradient(180deg, #ffe7a0, #c88a2a); border: 1px solid var(--ink); box-shadow: inset 0 1px 0 #fff6d0, inset 0 -2px 0 #8a5a1a, 0 2px 0 rgba(0,0,0,.45); }
+.pslider::-moz-range-thumb { width: 14px; height: 18px; border-radius: 2px; background: linear-gradient(180deg, #ffe7a0, #c88a2a); border: 1px solid var(--ink); }
+.pslider:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+/* on/off switch: <label class="ptoggle"><input type="checkbox"><span></span></label> */
+.ptoggle { position: relative; display: inline-block; width: 46px; height: 22px; cursor: pointer; justify-self: start; }
+.ptoggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+.ptoggle span { position: absolute; inset: 0; border-radius: 3px; background: var(--wood-0); box-shadow: inset 0 2px 0 rgba(0,0,0,.55), 0 0 0 1px #1c140e, 0 1px 0 rgba(255,230,180,.12); transition: background .15s; }
+.ptoggle span::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 2px;
+  background: linear-gradient(180deg, #d8c4a0, #8a7458); border: 1px solid var(--ink); box-sizing: border-box; box-shadow: inset 0 1px 0 rgba(255,255,255,.5); transition: left .15s; }
+.ptoggle input:checked + span { background: linear-gradient(180deg, #5a8a2a, #3a6a1a); }
+.ptoggle input:checked + span::after { left: 26px; background: linear-gradient(180deg, #ffe7a0, #c88a2a); }
+.ptoggle input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+/* keycaps for the key help (and anywhere a big key is shown): parchment cap with a dark base edge.
+   .wide for Esc/Tab/Shift/F1/F9, .off for systems not open yet (grey, with a note next to it) */
+kbd.key { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; margin: 0 2px 4px 0;
+  font: 700 12px/1 "Noto Sans TC", system-ui, sans-serif; color: var(--ink); vertical-align: middle;
+  background: linear-gradient(180deg, #fff6e4 0 60%, #e4d2b0); border: 1px solid var(--ink); border-radius: 3px;
+  box-shadow: inset 0 1px 0 #fff, 0 3px 0 #8a6a3e, 0 3px 0 1px var(--ink); }
+kbd.key.wide { min-width: 38px; font-size: 11px; letter-spacing: .02em; }
+kbd.key.mouse { min-width: 22px; padding: 0 3px; }
+kbd.key.off { color: #6a6258; background: linear-gradient(180deg, #a8a29a 0 60%, #8a847c); box-shadow: inset 0 1px 0 #c8c2ba, 0 3px 0 #4a4640, 0 3px 0 1px var(--ink); }
+.keyhelp { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; }
+.keyhelp section h3 { margin: 6px 0 6px; font-size: 13px; color: var(--gold-2); letter-spacing: .15em; border-bottom: 1px solid rgba(138,106,62,.45); padding-bottom: 3px; }
+.keyhelp .k { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; }
+.keyhelp .k .caps { flex: 0 0 auto; min-width: 104px; display: flex; flex-wrap: nowrap; align-items: center; }
+.keyhelp .k.off { color: #8a847c; }
+.keyhelp .k .when { margin-left: auto; font-size: 11px; color: #8a847c; white-space: nowrap; }
+.f1tip { position: fixed; right: 14px; bottom: 70px; z-index: 30; padding: 6px 12px; border-radius: 6px; background: var(--board); box-shadow: var(--frame); font-size: 13px; animation: toast 10s ease forwards; }
+@media (max-width: 640px) { .keyhelp { grid-template-columns: 1fr; } .prow { grid-template-columns: 80px 1fr 36px; } }
