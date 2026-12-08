@@ -680,11 +680,24 @@ body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !
 .placewhy { position: fixed; left: 0; top: 0; z-index: 26; pointer-events: none; font-size: 13px; font-weight: 700; white-space: nowrap;
   padding: 2px 8px; border-radius: 4px; background: rgba(20,14,10,.82); box-shadow: 0 0 0 1px rgba(138,106,62,.7); text-shadow: 0 1px 0 #000; }
 
-/* night raid edge markers (program placeholder): 「！」 where raiders are about to come out, red arrows for raiders off screen */
-.raidwarn, .raidarrow { position: fixed; left: 0; top: 0; z-index: 14; pointer-events: none; }
-.raidwarn { width: 34px; height: 34px; border-radius: 50%; background: #ffcc33; border: 3px solid #1a0806; box-shadow: 0 0 12px #ffb000; animation: raidpulse .5s ease-in-out infinite alternate; }
-.raidwarn::after { content: '!'; position: absolute; inset: 0; display: grid; place-items: center; font: 900 22px/1 sans-serif; color: #1a0806; }
-.raidwarn i { display: none; }
-.raidarrow i { display: block; width: 0; height: 0; border-left: 20px solid #ff3a2a; border-top: 11px solid transparent; border-bottom: 11px solid transparent; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 4px rgba(255,60,40,.6)); }
-.raidarrow.big i { border-left-width: 22px; border-top-width: 12px; border-bottom-width: 12px; }
-@keyframes raidpulse { from { transform-origin: center; scale: 1; } to { scale: 1.18; } }
+/* night raid edge markers (art thread, official). The code puts each one at the screen edge and rotates its <i> toward
+   the target (0 = pointing right). Pulses use the `scale` property, never transform, because the code owns transform.
+   .raidwarn  : 「！」 badge where raiders are about to come out; its <i> is a gold pointer tab toward that direction,
+                hidden when the spot is on screen (.on). An expanding ring calls the eye to it.
+   .raidarrow : one raider off screen, a dark-edged red dart; .big (elite / boss) is larger with a gold rim. */
+.raidwarn, .raidarrow { position: fixed; left: 0; top: 0; z-index: 14; pointer-events: none; image-rendering: pixelated; }
+.raidwarn { width: 34px; height: 34px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Ccircle cx='17' cy='17' r='15.5' fill='%231a0806'/%3E%3Ccircle cx='17' cy='17' r='13' fill='%23ffcc33'/%3E%3Cpath d='M7 17a10 10 0 0 1 10-10v3a7 7 0 0 0-7 7z' fill='%23ffe58a'/%3E%3Cpath d='M17 30a13 13 0 0 0 13-13h-2.5a10.5 10.5 0 0 1-10.5 10.5z' fill='%23d99a12'/%3E%3Crect x='14.5' y='8' width='5' height='12' fill='%231a0806'/%3E%3Crect x='14.5' y='22' width='5' height='4.5' fill='%231a0806'/%3E%3C/svg%3E") center / 100% no-repeat;
+  filter: drop-shadow(0 0 6px rgba(255,190,40,.75)); animation: raidpulse .5s ease-in-out infinite alternate; }
+.raidwarn::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid #ffcc33; animation: raidring 1s ease-out infinite; }
+.raidwarn i { position: absolute; inset: 0; display: block; z-index: -1; }
+.raidwarn i::after { content: ''; position: absolute; left: 100%; top: 50%; margin: -9px 0 0 -3px; width: 0; height: 0;
+  border-left: 15px solid #1a0806; border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
+.raidwarn i::before { content: ''; position: absolute; left: 100%; top: 50%; margin: -6px 0 0 -1px; width: 0; height: 0; z-index: 1;
+  border-left: 10px solid #ffcc33; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+.raidwarn.on i { display: none; }
+.raidarrow i { display: block; width: 26px; height: 26px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpolygon points='25,13 4,1.5 9.5,13 4,24.5' fill='%231a0806'/%3E%3Cpolygon points='22,13 7,5 11.6,13 7,21' fill='%23ff3a2a'/%3E%3Cpolygon points='22,13 7,5 9.3,9' fill='%23ff8a6a'/%3E%3Cpolygon points='22,13 11.6,13 7,21' fill='%23b81c12'/%3E%3C/svg%3E") center / 100% no-repeat;
+  filter: drop-shadow(0 0 3px rgba(255,58,42,.7)); }
+.raidarrow.big i { width: 34px; height: 34px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpolygon points='25,13 4,1.5 9.5,13 4,24.5' fill='%231a0806'/%3E%3Cpolygon points='23,13 6,3.6 10.8,13 6,22.4' fill='%23ffd25a'/%3E%3Cpolygon points='20.6,13 8,6.4 12.2,13 8,19.6' fill='%23ff3a2a'/%3E%3Cpolygon points='20.6,13 8,6.4 9.9,9.6' fill='%23ff8a6a'/%3E%3Cpolygon points='20.6,13 12.2,13 8,19.6' fill='%23b81c12'/%3E%3C/svg%3E"); filter: drop-shadow(0 0 4px rgba(255,190,60,.8)) drop-shadow(0 0 2px #000); }
+.raidarrow.big { animation: raidpulse .6s ease-in-out infinite alternate; }
+@keyframes raidpulse { from { scale: 1; } to { scale: 1.15; } }
+@keyframes raidring { from { scale: 1; opacity: .9; } to { scale: 1.9; opacity: 0; } }

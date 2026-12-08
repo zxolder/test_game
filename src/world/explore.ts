@@ -1,4 +1,5 @@
 import { drawFlankMark } from '../camp/fenceArt';
+import { drawRaidWarn, drawRaidFoe } from '../camp/raidArt';
 import { sunk, sunkEast, sunkWest, SINK_R } from './sink';
 import { heightAt } from './height';
 import * as THREE from 'three';
@@ -491,14 +492,11 @@ export class Explore {
     // night raid: 「！」 where raiders are about to come out, then a red dot for each one (pinned to the rim when off the map)
     for (const [wx, wz] of this.warns) {
       let [x, z] = at(wx, wz); const d = Math.hypot(x, z); if (d > R - 8) { x *= (R - 8) / d; z *= (R - 8) / d; }
-      const k = 0.75 + Math.sin(performance.now() / 120) * 0.25;
-      up(x, z, () => { c.globalAlpha = k; c.fillStyle = '#1a0806'; c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill(); c.fillStyle = '#ffcc33'; c.beginPath(); c.arc(0, 0, 6.5, 0, 7); c.fill();
-        c.fillStyle = '#1a0806'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', 0, 0.5); c.globalAlpha = 1; });
+      drawRaidWarn(c, x, z, performance.now(), yaw);
     }
     for (const f of this.foeDots) {
       let [x, z] = at(f.x, f.z); const d = Math.hypot(x, z), out = d > R - 3; if (out) { x *= (R - 3) / d; z *= (R - 3) / d; }
-      c.fillStyle = '#1a0806'; c.beginPath(); c.arc(x, z, f.big ? 5 : 3.4, 0, 7); c.fill();
-      c.fillStyle = out ? '#ff8a6a' : '#ff3a2a'; c.beginPath(); c.arc(x, z, f.big ? 3.8 : 2.4, 0, 7); c.fill();
+      drawRaidFoe(c, x, z, !!f.big, out, performance.now());
     }
     // 側襲: the horn badge on the rim where it comes from
     if (this.flank) drawFlankMark(c, this.flank[0], this.flank[1], R, performance.now());
