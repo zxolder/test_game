@@ -679,3 +679,12 @@ body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !
 /* reason next to the cursor: a small dark tag so it reads over grass, colour set by the code (GHOST_TEXT) */
 .placewhy { position: fixed; left: 0; top: 0; z-index: 26; pointer-events: none; font-size: 13px; font-weight: 700; white-space: nowrap;
   padding: 2px 8px; border-radius: 4px; background: rgba(20,14,10,.82); box-shadow: 0 0 0 1px rgba(138,106,62,.7); text-shadow: 0 1px 0 #000; }
+
+/* night raid edge markers (program placeholder): 「！」 where raiders are about to come out, red arrows for raiders off screen */
+.raidwarn, .raidarrow { position: fixed; left: 0; top: 0; z-index: 14; pointer-events: none; }
+.raidwarn { width: 34px; height: 34px; border-radius: 50%; background: #ffcc33; border: 3px solid #1a0806; box-shadow: 0 0 12px #ffb000; animation: raidpulse .5s ease-in-out infinite alternate; }
+.raidwarn::after { content: '!'; position: absolute; inset: 0; display: grid; place-items: center; font: 900 22px/1 sans-serif; color: #1a0806; }
+.raidwarn i { display: none; }
+.raidarrow i { display: block; width: 0; height: 0; border-left: 20px solid #ff3a2a; border-top: 11px solid transparent; border-bottom: 11px solid transparent; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 4px rgba(255,60,40,.6)); }
+.raidarrow.big i { border-left-width: 22px; border-top-width: 12px; border-bottom-width: 12px; }
+@keyframes raidpulse { from { transform-origin: center; scale: 1; } to { scale: 1.18; } }

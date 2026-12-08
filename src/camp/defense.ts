@@ -350,6 +350,7 @@ export class Defense {
   }
 
   private spawn(dir: Dir, lv: number, boss = false, els?: Element[], elite = false) {
+    this.cameOut.add(dir.deg);
     const all = WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2), fit = all.filter(s => els?.includes(s.element)), pool = fit.length ? fit : all, sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
     if (boss) {
@@ -478,8 +479,13 @@ export class Defense {
     // red arrows on the minimap: all of tonight's directions at dusk, the current (or next) wave at night
     const w = this.active ? this.plan[Math.max(0, this.queue.length || this.foes.some(f => f.alive) ? this.wave : this.wave + 1)] : undefined;
     const started = !!w && this.plan.indexOf(w) <= this.wave;
-    const dirs = !this.battle.posting ? [] : this.active ? (w && (!w.flank || started) ? w.dirs : []) : this.plan.filter(o => !o.flank).flatMap(o => o.dirs);
+    // dusk: tonight's directions as red arrows; at night 「！」 where the next raiders are about to come out, then each raider as a dot
+    const dirs = !this.battle.posting || this.active ? [] : this.plan.filter(o => !o.flank).flatMap(o => o.dirs);
     this.explore.threats = [...new Set(dirs.map(d => d.deg))].map(vec);
+    const warn = this.active ? this.warnDirs() : [];
+    this.explore.warns = warn.map(d => { const q = at(d.deg, START_R); return [q.x, q.z] as [number, number]; });
+    this.explore.foeDots = this.active ? this.foes.filter(f => f.alive).map(f => ({ x: f.c.root.position.x, z: f.c.root.position.z, big: f.boss || f.elite })) : [];
+    this.edgeMarks(cam, warn);
     this.explore.flank = w?.flank && started ? vec(w.dirs[0].deg) : null;
     // prompt for the nearest post or fence while preparing
     const p = this.player.p; this.near = null; let bd = 2.4;
@@ -670,7 +676,7 @@ export class Defense {
       const clear = !this.foes.some(f => f.alive);
       if (clear) this.waveT -= dt; this.waveAge += dt;
       if ((clear && this.waveT <= 0) || this.waveAge >= (this.rush ? 8 : 45)) {
-        this.waveAge = 0;
+        this.waveAge = 0; this.cameOut.clear();
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
         for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
@@ -798,6 +804,43 @@ export class Defense {
     }
   }
 
+  /** directions about to send raiders: the next wave in its last 5 s of waiting (not a flank before its horn), and the
+   *  current wave's directions until their first raider is out */
+  private cameOut = new Set<number>();
+  private warnDirs(): Dir[] {
+    const out: Dir[] = [];
+    for (const q of this.queue) if (!this.cameOut.has(q.dir.deg) && !out.some(d => d.deg === q.dir.deg)) out.push(q.dir);
+    if (!this.queue.length && this.wave < this.plan.length - 1) {
+      const nw = this.plan[this.wave + 1], clear = !this.foes.some(f => f.alive);
+      if (!nw.flank && ((clear && this.waveT <= 5) || this.waveAge >= (this.rush ? 3 : 40))) for (const d of nw.dirs) if (!out.some(o => o.deg === d.deg)) out.push(d);
+    }
+    return out;
+  }
+  private edgeEls: HTMLDivElement[] = [];
+  /** on screen: 「！」 toward where raiders will come out; a red arrow at the edge for each raider off screen */
+  private edgeMarks(cam: THREE.Camera, warn: Dir[]) {
+    const items: { x: number; z: number; cls: string }[] = this.active ? [
+      ...warn.map(d => ({ ...at(d.deg, START_R - 4), cls: 'raidwarn' })),
+      ...this.foes.filter(f => f.alive).map(f => ({ x: f.c.root.position.x, z: f.c.root.position.z, cls: f.boss || f.elite ? 'raidarrow big' : 'raidarrow' })),
+    ] : [];
+    const W = innerWidth, H = innerHeight, M = 44; let n = 0;
+    for (const it of items) {
+      const v = new THREE.Vector3(it.x, 1, it.z).project(cam);
+      let x = v.x, y = v.y; const behind = v.z > 1; if (behind) { x = -x; y = -y; }
+      const on = !behind && Math.abs(x) < 0.92 && Math.abs(y) < 0.88;
+      if (on && it.cls !== 'raidwarn') continue; // a raider in view already has its health bar
+      let sx = (x * 0.5 + 0.5) * W, sy = (-y * 0.5 + 0.5) * H, ang = 0;
+      if (!on) {
+        const cx = W / 2, cy = H / 2, dx = sx - cx, dy = sy - cy, k = Math.min((W / 2 - M) / Math.abs(dx || 1e-6), (H / 2 - M) / Math.abs(dy || 1e-6));
+        sx = cx + dx * k; sy = cy + dy * k; ang = Math.atan2(dy, dx);
+      }
+      const el = this.edgeEls[n] ?? (this.edgeEls[n] = Object.assign(document.createElement('div'), { innerHTML: '<i></i>' }));
+      if (!el.isConnected) document.body.appendChild(el);
+      el.className = it.cls + (on ? ' on' : ''); el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
+      (el.firstChild as HTMLElement).style.transform = `rotate(${ang}rad)`; n++;
+    }
+    for (let i = n; i < this.edgeEls.length; i++) this.edgeEls[i].remove();
+  }
   private float(at: THREE.Vector3, h: number, text: string, color: string) {
     const cam = this.battle.cam; if (!cam) return;
     const v = at.clone(); v.y += h + 0.2; v.project(cam);
