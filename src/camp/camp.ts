@@ -27,6 +27,7 @@ import { addBond, grantXp, spById, type Member } from '../battle/battle';
 import { CHARM, CHARM_KINDS, charmList, rareName } from '../battle/charms';
 import { charmImg, rareImg } from './charmIcons';
 import { Defense } from './defense';
+import { Placement } from './placement';
 import { music } from '../core/music';
 import { lordTitle } from '../world/lordTitle';
 import { perk } from '../world/heroPerks';
@@ -111,6 +112,7 @@ export class Camp {
   private watch = false; // the player pressed N: let the sun go down
   night: WildNight;
   defense: Defense;
+  placement?: Placement;
   private planDay = 0;
   private planText = '';
   private cheered = false;
@@ -140,7 +142,8 @@ export class Camp {
     this.clock.className = 'clock'; this.prompt.className = 'prompt'; this.fade.className = 'fade';
     document.body.append(this.clock, this.prompt, this.fade);
     addEventListener('keydown', e => {
-      if (e.code === 'KeyB') this.upgrade();
+      // B: upgrade the building you stand at, anywhere else in camp the layout mode (posts, fences)
+      if (e.code === 'KeyB' && !this.placement?.open) { if (this.near) this.upgrade(); else this.placement?.toggle(); }
       if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near?.id === 'den' && (this.lv.den ?? 0) > 0 && !this.roster.open) this.roster.toggle();
       else if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) { if (this.damaged.includes(this.near.id)) this.toast('受損了，先按 B 修理', '#ff8a7a'); else this.openMenu(this.near.id); }
       else if (this.menuEl.isConnected && e.code === 'Escape' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
@@ -153,6 +156,13 @@ export class Camp {
     this.defense = new Defense(stage.scene, terrain, battle, explore, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), breakIn: n => this.breakIn(n), recover: l => this.recover(l), lootTag: l => this.lootTag(l),
       buildings: () => this.plots.filter(o => o.id !== 'campfire' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
+    });
+    this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
+    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire').map(o => ({ x: o.x, z: o.z }));
+    this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
+      toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
+      block: () => this.over ? '　' : this.day < 3 ? '營地擺放（防守點、柵欄）第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
+        : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '',
     });
     this.defense.onBoss = () => this.clearChapter();
     this.defense.onFireOut = () => this.chiefFail();
@@ -608,6 +618,7 @@ export class Camp {
     }
     if (h >= 16 && !this.isNight && this.planDay !== this.day) this.makePlan();
     this.defense.playerHome = this.inCamp;
+    this.placement?.update();
     this.defense.update(dt, time, camera, !this.over && (h >= PREP_H || this.isNight));
     if (this.defense.done && !this.cheered) { this.cheered = true; music.sting('held'); this.toast('守住了！回營火按 R 睡覺', '#9ff0a0'); }
     for (const p of this.plots) for (const o of p.lights) o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1);

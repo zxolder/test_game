@@ -15,7 +15,8 @@ import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
 import { elMod, weather } from '../world/weather';
 import type { Terrain } from '../world/terrain';
-import { addCollider } from '../world/collision';
+import { addCollider, dropColliders } from '../world/collision';
+import { buildFenceSegment } from './fenceArt';
 import { CAMP } from '../world/zones';
 import { inHouse } from '../world/house';
 
@@ -35,11 +36,22 @@ const vec = (deg: number): [number, number] => [Math.sin(deg * Math.PI / 180), -
 const angOf = (x: number, z: number) => ((Math.atan2(x - CAMP.x, -(z - CAMP.z)) * 180 / Math.PI) + 360) % 360;
 const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CAMP.x + x * r, z: CAMP.z + z * r }; };
+export { angOf, at, vec };
 const START_R = 40, POST_R = 12, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
 const DETECT = 9.5, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
 interface Slot { /** the hero holds it (主戰 all five big cells) */ hero?: boolean; id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe; /** retarget timer */ rt?: number }
-interface Fence { name: string; deg: number; x: number; z: number; hp: number; g?: THREE.Group }
+/** a straight 6 m fence segment (camp layout spec v1): centre, rotation in degrees (15° steps) */
+interface Fence { x: number; z: number; rot: number; hp: number; strong?: boolean; broke?: boolean; g?: THREE.Group }
+/** camp layout rules (spec 營地自由擺放 v1, numbers line checked) */
+export const LAYOUT = { melee: [8, 16], high: [6, 14], fence: [10, 18], meleeGap: 6, highGap: 10, seg: 6, join: 1, baseSegs: 10, segWood: 2 } as const;
+const dirName = (deg: number) => COMPASS[Math.round(deg / 45) % 8];
+/** distance from a point to a fence segment */
+export function segDist(f: { x: number; z: number; rot: number }, x: number, z: number) {
+  const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2, t = Math.max(-h, Math.min(h, (x - f.x) * ux + (z - f.z) * uz));
+  return Math.hypot(x - (f.x + ux * t), z - (f.z + uz * t));
+}
+export const segEnds = (f: { x: number; z: number; rot: number }) => { const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2; return [{ x: f.x - ux * h, z: f.z - uz * h }, { x: f.x + ux * h, z: f.z + uz * h }]; };
 interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
@@ -54,7 +66,7 @@ export class Defense {
   fences: Fence[] = [];
   foes: Foe[] = [];
   /** tonight's plan, announced at dusk */
-  plan: { dirs: Dir[]; n: number; lv: number; boss: boolean; /** main elements of the wave (told at dusk unless foggy) */ els: Element[] }[] = [];
+  plan: { dirs: Dir[]; n: number; lv: number; boss: boolean; /** main elements of the wave (told at dusk unless foggy) */ els: Element[]; /** 側襲: from behind, not told at dusk */ flank?: boolean }[] = [];
   wave = -1;
   active = false;
   private waveT = 0;
@@ -90,9 +102,10 @@ export class Defense {
   private layer = document.createElement('div');
   private prompt = document.createElement('div');
   private sling = 0;
-  private near: Slot | Fence | null = null;
+  private near: Slot | null = null;
+  /** the layout mode is open (placement.ts): prompts and G stay quiet */
+  placing = false;
   playerHome = true;
-  private fenceHp = 150;
   /** Set by the camp: a knocked-out raider leaves a 霧晶 half the time. */
   fogShard?: () => void;
   private fleeing: { f: Foe; t: number }[] = [];
@@ -106,50 +119,29 @@ export class Defense {
     private ui: { toast(t: string, c: string): void; banner(t: string, s: string): void; breakIn(name: string): Partial<Record<Res, number>>; recover(loot: Partial<Record<Res, number>>): void; lootTag(loot: Partial<Record<Res, number>>): string; buildings(): { x: number; z: number }[] }) {
     this.layer.className = 'labels'; this.prompt.className = 'prompt';
     document.body.append(this.layer, this.prompt);
-    const vb = new VoxelBuilder(new Rng(21));
     const mark = (kind: 'melee' | 'high', x: number, y: number, z: number) => {
       const m = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(kind === 'high' ? 0x8ac8ff : 0xffb45a).multiplyScalar(1.6), transparent: true, opacity: 0.8, depthWrite: false }));
       m.position.set(x, y + 0.08, z); this.scene.add(m); return m;
     };
-    // four melee posts with a lamp post each
+    // four melee posts with a lamp post each, two high platforms: default places, or where the player moved them (bf.layout)
+    const lay = (() => { try { return JSON.parse(localStorage.getItem('bf.layout') ?? 'null') as { posts?: Record<string, [number, number]>; fences?: Fence[] } | null; } catch { return null; } })();
     for (let i = 0; i < 4; i++) {
       // nudge a post sideways if it would land in (or right against) the house
       let deg = i * 90; while (inHouse(at(deg, POST_R).x, at(deg, POST_R).z, 2.2)) deg -= 5;
-      const c = at(deg, POST_R), lp = at(deg + 7, POST_R + 1.2);
-      terrain.clearings.push({ x: c.x, z: c.z, r: 1.8 });
-      vb.add(lp.x, 1.0, lp.z, 0.14, 0x5a3a22, { sy: 2 });
-      vb.add(lp.x, 2.1, lp.z, 0.3, 0xffc070, { glow: 2.4 });
-      const l = new THREE.PointLight(0xffb060, 5, 9, 1.5); l.position.set(lp.x, 2.3, lp.z); scene.add(l);
+      const c = at(deg, POST_R);
       const zone = new THREE.Mesh(zoneGeo, new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.22, depthWrite: false }));
-      zone.position.set(c.x, 0.06, c.z); scene.add(zone);
-      this.slots.push({ id: `p${i}`, name: `${COMPASS[i * 2]}近戰點`, kind: 'melee', deg, x: c.x, z: c.z, y: 0, mark: mark('melee', c.x, 0, c.z), zone });
+      scene.add(zone);
+      this.slots.push({ id: `p${i}`, name: '', kind: 'melee', deg, x: c.x, z: c.z, y: 0, mark: mark('melee', c.x, 0, c.z), zone });
     }
-    // two high platforms (north-east, south-west)
-    for (const deg of [45, 225]) {
-      const h = at(deg, HIGH_R);
-      terrain.clearings.push({ x: h.x, z: h.z, r: 2 });
-      for (let i = 0; i < 9; i++) {
-        const ox = (i % 3 - 1) * 0.72, oz = (Math.floor(i / 3) - 1) * 0.72;
-        vb.add(h.x + ox, HIGH_Y / 2, h.z + oz, 0.74, i % 2 ? 0x8d8a84 : 0x7b7872, { sy: HIGH_Y, jitter: 0.15 });
-        vb.add(h.x + ox, HIGH_Y + 0.04, h.z + oz, 0.72, 0x6f9a4a, { sy: 0.1 });
-      }
-      const st = at(deg - 6, HIGH_R - 1.3); vb.add(st.x, 0.3, st.z, 0.5, 0x7b7872, { sy: 0.6 });
-      addCollider(`td-high-${deg}`, h.x - 1.05, h.x + 1.05, h.z - 1.05, h.z + 1.05);
-      this.slots.push({ id: `h${deg}`, name: `${COMPASS[deg / 45]}高台`, kind: 'high', deg, x: h.x, z: h.z, y: HIGH_Y, mark: mark('high', h.x, HIGH_Y, h.z) });
-    }
-    // eight fence gaps on the outer ring
-    for (let i = 0; i < 8; i++) {
-      const deg = i * 45, f = at(deg, FENCE_R);
-      for (let a = -20; a <= 20; a += 8) { const q = at(deg + a, FENCE_R); terrain.clearings.push({ x: q.x, z: q.z, r: 1.4 }); }
-      this.fences.push({ name: COMPASS[i], deg, x: f.x, z: f.z, hp: 0 });
-    }
-    vb.build(scene, { cast: false });
+    for (const deg of [45, 225]) { const h = at(deg, HIGH_R); this.slots.push({ id: `h${deg}`, name: '', kind: 'high', deg, x: h.x, z: h.z, y: HIGH_Y, mark: mark('high', h.x, HIGH_Y, h.z) }); }
+    for (const sl of this.slots) { const q = lay?.posts?.[sl.id]; if (q) { sl.x = q[0]; sl.z = q[1]; } this.placePost(sl, sl.x, sl.z); terrain.clearings.push({ x: sl.x, z: sl.z, r: 1.8 }); }
+    for (const f of lay?.fences ?? []) this.fences.push({ x: f.x, z: f.z, rot: f.rot, hp: f.hp, strong: f.strong, broke: f.broke });
+    this.redrawFences();
     // remembered posts from last night (beasts staying at camp only)
     const saved = (() => { try { return JSON.parse(localStorage.getItem('bf.posts') ?? '{}') as Record<string, number>; } catch { return {}; } })();
     for (const s of this.slots) { const m = battle.party[saved[s.id]]; if (saved[s.id] != null && m?.stay) this.assign(s, m, true); }
     addEventListener('keydown', e => {
       if (e.code === 'KeyG') this.cycle();
-      if (e.code === 'KeyB') this.buildFence();
       if (e.code === 'KeyZ') this.throwStone();
     });
   }
@@ -167,7 +159,7 @@ export class Defense {
     if (!quiet) this.savePosts();
   }
   private cycle() {
-    const s = this.near; if (!s || !('kind' in s) || this.battle.active) return;
+    const s = this.near; if (!s || this.battle.active || this.placing) return;
     if ((this.openDay?.() ?? 9) < 3) return this.ui.toast('防守點第 3 天開放（第 1–2 夜靠你和出營隊伍）', '#ffd27a');
     // next beast staying at camp that is not already guarding another post (wraps to "empty")
     const party = this.battle.party, i = s.member ? party.indexOf(s.member) : -1;
@@ -197,29 +189,102 @@ export class Defense {
   extra?: (day: number) => number;
   /** Set by the camp: spend one 紋石 if there is one. */
   useFineStone?: () => boolean;
-  private buildFence() {
-    const f = this.near; if (!f || 'kind' in f || f.hp > 0) return;
-    if ((this.openDay?.() ?? 9) < 3) return this.ui.toast('柵欄第 3 天開放', '#ffd27a');
-    if (this.explore.inv.wood < 4) return this.ui.toast('柵欄要 4 木材', '#ff8a7a');
-    this.explore.spend('wood', 4);
-    const strong = this.useFineStone?.() ?? false;
-    f.hp = this.fenceHp * (strong ? 2 : 1); (f as { strong?: boolean }).strong = strong; (f as { broke?: boolean }).broke = false; this.buildFenceMesh(f);
-    this.ui.toast(`${f.name}缺口立起柵欄（木材 -4${strong ? '、紋石 -1，耐久 ×2' : ''}）`, '#ffe7a0');
+  /** Set by the camp: the wall's level (fence budget +2 at Lv2 and Lv3) and every building plot (posts and fences keep off them). */
+  wallLv?: () => number;
+  plots?: () => { x: number; z: number }[];
+  /** fence segments allowed: 10, +2 at wall Lv2, +2 more at Lv3 */
+  segBudget() { const w = this.wallLv?.() ?? 0; return LAYOUT.baseSegs + (w >= 2 ? 2 : 0) + (w >= 3 ? 2 : 0); }
+  get fenceMax() { return (this.wallLv?.() ?? 0) >= 3 ? 225 : 150; }
+  saveLayout() {
+    const posts: Record<string, [number, number]> = {}; for (const sl of this.slots) posts[sl.id] = [+sl.x.toFixed(2), +sl.z.toFixed(2)];
+    const fences = this.fences.map(f => ({ x: +f.x.toFixed(2), z: +f.z.toFixed(2), rot: f.rot, hp: Math.round(f.hp), strong: f.strong, broke: f.broke }));
+    try { localStorage.setItem('bf.layout', JSON.stringify({ posts, fences })); } catch { /* ignore */ }
   }
-  /** a fence along the ring arc that fills the whole gap (±22° around its direction) */
-  private buildFenceMesh(f: Fence) {
-    const vb = new VoxelBuilder(new Rng(3));
-    for (let a = -21, k = 0; a <= 21.01; a += 1.8, k++) {
-      const q = at(f.deg + a, FENCE_R);
-      vb.add(q.x, 0.5, q.z, 0.16, 0x7a4e2c, { sy: 1 + (k % 2) * 0.2 });
-      vb.add(q.x, 1.08 + (k % 2) * 0.1, q.z, 0.1, 0xb08860, { sy: 0.16 });
+  private postG = new Map<string, { g: THREE.Group; light?: THREE.PointLight }>();
+  /** (re)build a post where it stands: a lamp for melee posts, a stone platform for high ones */
+  placePost(sl: Slot, x: number, z: number) {
+    sl.x = x; sl.z = z; sl.deg = angOf(x, z); sl.name = `${dirName(sl.deg)}${sl.kind === 'melee' ? '近戰點' : '高台'}`;
+    const old = this.postG.get(sl.id); if (old) { disposeGroup(old.g); old.light?.removeFromParent(); }
+    const vb = new VoxelBuilder(new Rng(21)); let light: THREE.PointLight | undefined;
+    if (sl.kind === 'melee') {
+      const lp = at(sl.deg + 7, Math.hypot(x - CAMP.x, z - CAMP.z) + 1.2);
+      vb.add(lp.x, 1.0, lp.z, 0.14, 0x5a3a22, { sy: 2 }); vb.add(lp.x, 2.1, lp.z, 0.3, 0xffc070, { glow: 2.4 });
+      light = new THREE.PointLight(0xffb060, 5, 9, 1.5); light.position.set(lp.x, 2.3, lp.z); this.scene.add(light);
+      sl.zone?.position.set(x, 0.06, z);
+    } else {
+      for (let i = 0; i < 9; i++) {
+        const ox = (i % 3 - 1) * 0.72, oz = (Math.floor(i / 3) - 1) * 0.72;
+        vb.add(x + ox, HIGH_Y / 2, z + oz, 0.74, i % 2 ? 0x8d8a84 : 0x7b7872, { sy: HIGH_Y, jitter: 0.15 });
+        vb.add(x + ox, HIGH_Y + 0.04, z + oz, 0.72, 0x6f9a4a, { sy: 0.1 });
+      }
+      const st = at(sl.deg - 6, Math.hypot(x - CAMP.x, z - CAMP.z) - 1.3); vb.add(st.x, 0.3, st.z, 0.5, 0x7b7872, { sy: 0.6 });
+      dropColliders(`td-${sl.id}`); addCollider(`td-${sl.id}`, x - 1.05, x + 1.05, z - 1.05, z + 1.05);
     }
-    for (let a = -21; a <= 21.01; a += 0.55) { const q = at(f.deg + a, FENCE_R); for (const y of [0.4, 0.8]) vb.add(q.x, y, q.z, 0.13, 0x8a5a34); }
-    f.g = vb.build(this.scene);
+    this.postG.set(sl.id, { g: vb.build(this.scene, { cast: false }), light });
+    sl.mark.position.set(x, sl.y + 0.08, z);
+    if (sl.member) sl.member.post = { x, y: sl.y, z };
   }
-  private fenceAt(x: number, z: number) {
-    const r = Math.hypot(x - CAMP.x, z - CAMP.z); if (r < FENCE_R - 0.3 || r > FENCE_R + 1.2) return undefined;
-    const a = angOf(x, z); return this.fences.find(o => o.hp > 0 && angDiff(a, o.deg) <= 22.5);
+  /** why a post can't stand at x,z ('' = it can) */
+  postWhy(sl: Slot, x: number, z: number) {
+    const r = Math.hypot(x - CAMP.x, z - CAMP.z), [lo, hi] = sl.kind === 'melee' ? LAYOUT.melee : LAYOUT.high;
+    if (r < lo) return `太靠近營火（${lo}–${hi} 公尺）`;
+    if (r > hi) return `離營火太遠（${lo}–${hi} 公尺）`;
+    if (inHouse(x, z, 1.6) || (this.plots?.() ?? []).some(b => Math.hypot(b.x - x, b.z - z) < 2.8)) return '壓到建築';
+    if (this.fences.some(f => segDist(f, x, z) < 1.4)) return '跟柵欄重疊';
+    for (const o of this.slots) {
+      if (o === sl) continue; const d = Math.hypot(o.x - x, o.z - z);
+      if (o.kind === sl.kind && d < (sl.kind === 'melee' ? LAYOUT.meleeGap : LAYOUT.highGap)) return `點距不夠（${sl.kind === 'melee' ? '近戰點' : '高台'}之間要 ${sl.kind === 'melee' ? LAYOUT.meleeGap : LAYOUT.highGap} 公尺）`;
+      if (d < 2.6) return '跟其他防守點重疊';
+    }
+    return '';
+  }
+  movePost(sl: Slot, x: number, z: number) { this.placePost(sl, x, z); this.saveLayout(); }
+  /** a segment whose end is within 1 m of another's end slides over to join it */
+  snapFence(x: number, z: number, rot: number) {
+    const ends = segEnds({ x, z, rot }); let best: { dx: number; dz: number } | null = null, bd: number = LAYOUT.join;
+    for (const f of this.fences) for (const e of segEnds(f)) for (const m of ends) { const d = Math.hypot(e.x - m.x, e.z - m.z); if (d > 0.01 && d < bd) { bd = d; best = { dx: e.x - m.x, dz: e.z - m.z }; } }
+    return best ? { x: x + best.dx, z: z + best.dz } : { x, z };
+  }
+  fenceWhy(x: number, z: number, rot: number) {
+    const r = Math.hypot(x - CAMP.x, z - CAMP.z), [lo, hi] = LAYOUT.fence;
+    if (r < lo) return `太靠近營火（中心 ${lo}–${hi} 公尺）`;
+    if (r > hi) return `離營火太遠（中心 ${lo}–${hi} 公尺）`;
+    if (this.fences.length >= this.segBudget()) return `段數用完了（${this.segBudget()} 段）`;
+    if (this.explore.inv.wood < LAYOUT.segWood) return `木材不夠（每段 ${LAYOUT.segWood}）`;
+    const seg = { x, z, rot }, pts = Array.from({ length: 13 }, (_, i) => { const [ux, uz] = vec(rot), t = (i / 12 - 0.5) * LAYOUT.seg; return { x: x + ux * t, z: z + uz * t }; });
+    if (pts.some(q => inHouse(q.x, q.z, 0.6) || (this.plots?.() ?? []).some(b => Math.hypot(b.x - q.x, b.z - q.z) < 2.2))) return '壓到建築';
+    if (this.slots.some(o => segDist(seg, o.x, o.z) < 1.4)) return '跟防守點重疊';
+    // overlapping another segment (touching at the ends is how they join)
+    for (const f of this.fences) { if (Math.hypot(f.x - x, f.z - z) < 0.5) return '跟柵欄重疊'; if (pts.slice(2, -2).some(q => segDist(f, q.x, q.z) < 0.35)) return '跟柵欄重疊'; }
+    return '';
+  }
+  addFence(x: number, z: number, rot: number) {
+    this.explore.spend('wood', LAYOUT.segWood);
+    const strong = this.useFineStone?.() ?? false;
+    const f: Fence = { x, z, rot, hp: this.fenceMax * (strong ? 2 : 1), strong };
+    this.fences.push(f); this.redrawFences(); this.saveLayout();
+    return strong;
+  }
+  /** take a segment down by day: its wood back unless it was broken */
+  removeFence(f: Fence) {
+    if (f.g) disposeGroup(f.g); this.fences.splice(this.fences.indexOf(f), 1);
+    if (!f.broke) this.explore.give('wood', LAYOUT.segWood);
+    this.redrawFences();
+    this.saveLayout(); return !f.broke;
+  }
+  /** a straight 6 m fence (art: fenceArt.ts): whole, damaged under half, broken stumps until mended; joined ends share a post */
+  private buildFenceMesh(f: Fence) {
+    if (f.g) disposeGroup(f.g);
+    const [a, b] = segEnds(f), near = (q: { x: number; z: number }) => this.fences.some(o => o !== f && segEnds(o).some(e => Math.hypot(e.x - q.x, e.z - q.z) < LAYOUT.join));
+    const max = this.fenceMax * (f.strong ? 2 : 1);
+    f.g = buildFenceSegment(this.scene, a, b, { state: f.broke ? 'broken' : f.hp < max * 0.5 ? 'damaged' : 'ok', strong: f.strong, joinA: near(a), joinB: near(b), y: heightAt(f.x, f.z), seed: Math.round(f.x * 7 + f.z * 13) });
+    (f as { look?: string }).look = f.broke ? 'broken' : f.hp < max * 0.5 ? 'damaged' : 'ok';
+  }
+  redrawFences() { for (const f of this.fences) this.buildFenceMesh(f); }
+  /** the standing segment a raider walking from (x,z) to (nx,nz) runs into (radius ~0.6 m) */
+  private fenceBlock(x: number, z: number, nx: number, nz: number, r: number) {
+    for (const f of this.fences) { if (f.hp <= 0) continue; const dn = segDist(f, nx, nz); if (dn < r + 0.12 && dn < segDist(f, x, z)) return f; }
+    return undefined;
   }
 
   // ------------------------------------------------------------------ night
@@ -231,7 +296,7 @@ export class Defense {
       if (fog) { const i = rng.pick([0, 1, 2, 3].filter(k => !not || HALF[k] !== not.name)); return { name: HALF[i], deg: i * 90, spread: 60 }; }
       const i = rng.pick([0, 1, 2, 3, 4, 5, 6, 7].filter(k => !not || angDiff(k * 45, not.deg) > 50)); return { name: COMPASS[i], deg: i * 45, spread: 30 };
     };
-    this.plan = []; this.fenceHp = wallLv >= 3 ? 225 : 150;
+    this.plan = [];
     for (let i = 0; i < waves; i++) {
       const two = i > 0 && (day >= 2 || i === waves - 1) && rng.next() < 0.6;
       const a = pickDir(), b = pickDir(a), last = i === waves - 1;
@@ -240,20 +305,28 @@ export class Defense {
       const pool = [...new Set(WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
       this.plan.push({ dirs: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
     }
+    // 側襲 (layout spec v1): from night 3 one wave (never the last) comes from the opposite side of the main attack ±30°,
+    // half a normal wave (rounded up); the dusk forecast only says it may happen
+    const main = (() => { const cnt = new Map<number, number>(); for (const w of this.plan) for (const d of w.dirs) cnt.set(d.deg, (cnt.get(d.deg) ?? 0) + 1); let best = this.plan[0].dirs[0]; for (const w of this.plan) for (const d of w.dirs) if ((cnt.get(d.deg) ?? 0) > (cnt.get(best.deg) ?? 0)) best = d; return best; })();
+    if (day >= 3 && waves >= 2) {
+      const k = rng.int(0, waves - 2), w = this.plan[k], deg = (main.deg + 180 + (rng.next() * 2 - 1) * 30 + 360) % 360;
+      w.dirs = [{ name: fog ? HALF[Math.round(deg / 90) % 4] : dirName(deg), deg, spread: fog ? 60 : 15 }]; w.n = Math.ceil(w.n / 2); w.flank = true;
+    }
     if (bossNight) { const last = this.plan[this.plan.length - 1]; last.dirs = [0, 1, 2, 3].map(k => ({ name: COMPASS[k * 2], deg: k * 90, spread: 40 })); last.n += 2; (last as { chief?: boolean }).chief = true; }
     // dusk forecast: directions and each wave's main elements (thick fog hides the elements and blurs the direction)
     const chip = (e: Element) => `<b class="elc" style="--c:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`;
-    const waveTxt = this.plan.map((w, i) => `${i + 1}.${(w as { chief?: boolean }).chief ? '四面' : w.dirs.map(d => d.name).join('+')}${fog ? '' : ' ' + w.els.map(chip).join('')}`).join(' ');
-    return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}${waves} 波：${waveTxt}${fog ? '（濃霧：只看得出大概哪半邊，也看不清屬性）' : ''}`;
+    const waveTxt = this.plan.map((w, i) => `${i + 1}.${(w as { chief?: boolean }).chief ? '四面' : w.flank ? '？' : w.dirs.map(d => d.name).join('+')}${fog || w.flank ? '' : ' ' + w.els.map(chip).join('')}`).join(' ');
+    const flank = this.plan.some(w => w.flank);
+    return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}主攻：${main.name}${flank ? '，可能有側襲' : ''}。${waves} 波：${waveTxt}${fog ? '（濃霧：只看得出大概哪半邊，也看不清屬性）' : ''}`;
   }
   /** Which way tonight's sub-boss comes (the watchtower beast spots it). */
   bossRoute() { const w = this.plan.find(o => o.boss); return w ? w.dirs.map(d => d.name).join('和') : ''; }
   /** A thunder beast on the wall mends one broken or damaged fence each night. */
   repairOne() {
-    const f = this.fences.find(o => (o as { broke?: boolean }).broke) ?? this.fences.find(o => o.hp > 0 && o.hp < this.fenceHp);
+    const f = this.fences.find(o => o.broke) ?? this.fences.find(o => o.hp > 0 && o.hp < this.fenceMax * (o.strong ? 2 : 1));
     if (!f) return '';
-    (f as { broke?: boolean }).broke = false; f.hp = this.fenceHp; if (f.g) disposeGroup(f.g); this.buildFenceMesh(f);
-    return f.name;
+    f.broke = false; f.hp = this.fenceMax * (f.strong ? 2 : 1); this.buildFenceMesh(f); this.saveLayout();
+    return `${dirName(angOf(f.x, f.z))}的柵欄`;
   }
   /** A released beast leaves its night post. */
   forget(m: Member) { for (const sl of this.slots) if (sl.member === m) sl.member = undefined; m.post = undefined; m.roam = false; this.savePosts(); }
@@ -398,26 +471,24 @@ export class Defense {
     for (const s of this.slots) {
       s.mark.visible = this.battle.posting && (this.openDay?.() ?? 9) >= 3;
       (s.mark.material as THREE.MeshBasicMaterial).opacity = s.member ? 0.35 : 0.6 + Math.sin(time * 4) * 0.25;
-      if (s.zone) s.zone.visible = s === ringSlot && s.mark.visible;
+      if (s.zone) s.zone.visible = (s === ringSlot || this.placing) && (s.mark.visible || this.placing);
+      if (this.placing) s.mark.visible = true;
     }
     // red arrows on the minimap: all of tonight's directions at dusk, the current (or next) wave at night
     const w = this.active ? this.plan[Math.max(0, this.queue.length || this.foes.some(f => f.alive) ? this.wave : this.wave + 1)] : undefined;
-    const dirs = !this.battle.posting ? [] : this.active ? (w?.dirs ?? []) : this.plan.flatMap(o => o.dirs);
+    const started = !!w && this.plan.indexOf(w) <= this.wave;
+    const dirs = !this.battle.posting ? [] : this.active ? (w && (!w.flank || started) ? w.dirs : []) : this.plan.filter(o => !o.flank).flatMap(o => o.dirs);
     this.explore.threats = [...new Set(dirs.map(d => d.deg))].map(vec);
+    this.explore.flank = w?.flank && started ? vec(w.dirs[0].deg) : null;
     // prompt for the nearest post or fence while preparing
     const p = this.player.p; this.near = null; let bd = 2.4;
-    if (this.battle.posting && !this.battle.active) {
+    if (this.battle.posting && !this.battle.active && !this.placing) {
       for (const s of this.slots) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; this.near = s; } }
-      for (const f of this.fences) { const q = at(angOf(p.x, p.z), FENCE_R), d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd && angDiff(angOf(p.x, p.z), f.deg) <= 22.5) { bd = d; this.near = f; } }
     }
     const n = this.near;
     if (n) {
-      const isSlot = 'kind' in n;
-      const lines = isSlot
-        ? [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}（換下一隻）` : '空'}`]
-        : [`<b>${n.name}缺口 · 柵欄</b>`, n.hp > 0 ? `<small>耐久 ${Math.ceil(n.hp)} / ${this.fenceHp * ((n as { strong?: boolean }).strong ? 2 : 1)}</small>` : `<kbd>B</kbd> 立起柵欄：木材 4<br><small>擋住這個缺口，把敵人導向防守點</small>`];
-      const y = isSlot ? n.y : 0, ax = isSlot ? n.x : p.x, az = isSlot ? n.z : p.z;
-      const v = new THREE.Vector3(ax, y + 2.2, az).project(cam);
+      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}（換下一隻）` : '空'}`]
+      const v = new THREE.Vector3(n.x, n.y + 2.2, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
       this.prompt.innerHTML = lines.join('<br>');
@@ -601,9 +672,10 @@ export class Defense {
         this.waveAge = 0;
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
-        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
+        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
+        if (w.flank) { sfx('horn'); this.ui.toast(`號角！側襲 10 秒後從${w.dirs[0].name}過來（小地圖）`, '#ffb45a'); }
         if (chief) { this.queue.push({ dir: w.dirs[0], lv: 8, t: 3, boss: true }); this.onChief?.(); }
-        this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，四面八方都有敵人！' : `${w.n} 隻從${w.dirs.map(d => d.name).join('和')}過來了`);
+        this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，四面八方都有敵人！' : w.flank ? `側襲！${w.n} 隻從${w.dirs[0].name}繞過來，快帶隊過去` : `${w.n} 隻從${w.dirs.map(d => d.name).join('和')}過來了`);
         this.waveT = 10;
       }
     }
@@ -684,13 +756,6 @@ export class Defense {
       // a beast in the way (melee: within 1.3 m and not up on a platform; ranged: anything in range)
       let target: Ally | undefined, bd = f.range > 2 ? f.range + 0.5 : 1.3;
       for (const a of allies) { if (a.m && a.m.hp <= 0) continue; if (f.range <= 2 && a.high) continue; const d = Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z); if (d < bd) { bd = d; target = a; } }
-      const fence = target ? undefined : this.fenceAt(pos.x, pos.z);
-      if (fence) {
-        if (f.cd <= 0) { f.cd = 1 / f.rate; f.mana = Math.min(99, (f.mana ?? 0) + 25); fence.hp -= f.atk; this.float(new THREE.Vector3(pos.x, 0, pos.z), 1, `${Math.round(f.atk)}`, '#ffb070');
-          if (fence.hp <= 0) { fence.hp = 0; (fence as { broke?: boolean }).broke = true; if (fence.g) disposeGroup(fence.g); fence.g = undefined; this.ui.toast(`${fence.name}缺口的柵欄被打壞了`, '#ff8a7a'); } }
-        f.c.root.rotation.y = Math.atan2(CAMP.x - pos.x, CAMP.z - pos.z);
-        continue;
-      }
       if (target?.m) {
         if (f.cd <= 0) {
           f.cd = 1 / f.rate;
@@ -713,9 +778,16 @@ export class Defense {
       if (f.goal && Math.hypot(f.goal.x - pos.x, f.goal.z - pos.z) < 1.8) f.goal = undefined;
       const gx = f.goal?.x ?? CAMP.x, gz = f.goal?.z ?? CAMP.z, dx = gx - pos.x, dz = gz - pos.z, dl = Math.hypot(dx, dz) || 1;
       const sw = f.slow && f.slow > 0 ? 0.7 : 1, nx = pos.x + dx / dl * dt * WALK * sw, nz = pos.z + dz / dl * dt * WALK * sw;
-      // don't walk through a standing fence
-      if (!this.fenceAt(nx, nz) || this.fenceAt(pos.x, pos.z)) { pos.x = nx; pos.z = nz; }
+      // no way round: a standing fence on the straight line gets hit until it breaks (ranged raiders still shoot over it above)
+      const fence = this.fenceBlock(pos.x, pos.z, nx, nz, f.boss ? 1.4 : 0.6);
       f.c.root.rotation.y = Math.atan2(dx, dz);
+      if (fence) {
+        if (f.cd <= 0) { f.cd = 1 / f.rate; f.mana = Math.min(99, (f.mana ?? 0) + 25); fence.hp -= f.atk; this.float(new THREE.Vector3(pos.x, 0, pos.z), 1, `${Math.round(f.atk)}`, '#ffb070');
+          if (fence.hp < this.fenceMax * (fence.strong ? 2 : 1) * 0.5 && (fence as { look?: string }).look === 'ok') this.buildFenceMesh(fence);
+          if (fence.hp <= 0) { fence.hp = 0; fence.broke = true; this.buildFenceMesh(fence); this.ui.toast(`${dirName(angOf(fence.x, fence.z))}的柵欄被打壞了`, '#ff8a7a'); this.saveLayout(); } }
+        continue;
+      }
+      pos.x = nx; pos.z = nz;
       f.cd = Math.max(f.cd, 0.6);
       if (!this.chiefNight && fireD(f) <= BREAK_R) {
         const loot = this.ui.breakIn(f.c.name);
