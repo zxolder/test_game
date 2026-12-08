@@ -17,6 +17,7 @@ import { elMod, weather } from '../world/weather';
 import type { Terrain } from '../world/terrain';
 import { addCollider, dropColliders } from '../world/collision';
 import { buildFenceSegment } from './fenceArt';
+import { iconURL } from './icons';
 import { CAMP } from '../world/zones';
 import { inHouse } from '../world/house';
 
@@ -673,7 +674,7 @@ export class Defense {
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
         for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
-        if (w.flank) { sfx('horn'); this.ui.toast(`號角！側襲 10 秒後從${w.dirs[0].name}過來（小地圖）`, '#ffb45a'); }
+        if (w.flank) { sfx('horn'); this.ui.toast(`號角！側襲 10 秒後從${w.dirs[0].name}過來（小地圖）`, '#ffb45a'); [...document.querySelectorAll('.toast')].pop()?.insertAdjacentHTML('afterbegin', `<img src="${iconURL('horn', 2)}" alt="" style="vertical-align:middle;margin-right:6px;image-rendering:pixelated">`); }
         if (chief) { this.queue.push({ dir: w.dirs[0], lv: 8, t: 3, boss: true }); this.onChief?.(); }
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，四面八方都有敵人！' : w.flank ? `側襲！${w.n} 隻從${w.dirs[0].name}繞過來，快帶隊過去` : `${w.n} 隻從${w.dirs.map(d => d.name).join('和')}過來了`);
         this.waveT = 10;
