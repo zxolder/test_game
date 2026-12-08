@@ -8,7 +8,7 @@ from scipy import ndimage
 import os
 H = os.path.dirname(__file__)
 SRC = {k: np.array(Image.open(os.path.join(H, 'src', f)).convert('RGB')).astype(np.float32) for k, f in
-       [('s1', 'sheet1_float_front.png'), ('s2', 'sheet2_float_back_hurt.png')]}
+       [('s1', 'sheet1_float_front.png'), ('s2', 'sheet2_float_back_hurt.png'), ('s3', 'sheet3_attack_skill_down.png')]}
 CELL, BOTTOM, TH = 128, 98, 90           # cell size, lowest pixel (ground is 108: she hovers ~10 px), tallest frame (px)
 
 def key(img):
@@ -32,7 +32,7 @@ def frames(sheet, row):
         res.append((img, al, ys.min() - oy, ys.max() - oy, xs.min() - ox, xs.max() - ox, oy, ox))
     return res
 
-def place(fr, scale, flip):
+def place(fr, scale, flip, bottom=None):
     """box-downscale each frame by one scale; the row keeps its own bob (shared offset)."""
     y0 = min(f[2] for f in fr); y1 = max(f[3] for f in fr); x0 = min(f[4] for f in fr); x1 = max(f[5] for f in fr)
     out = []
@@ -44,7 +44,7 @@ def place(fr, scale, flip):
         pc = np.stack([np.array(Image.fromarray(crop[..., k].astype(np.float32)).resize((W, Hh), Image.BOX)) for k in range(3)], -1)
         rgb = np.where(pa[..., None] > 1e-3, pc / np.maximum(pa[..., None], 1e-3), 0)
         cell = np.zeros((CELL, CELL, 4), np.float32)
-        top = BOTTOM - Hh + 1; left = (CELL - W) // 2
+        top = (bottom or BOTTOM) - Hh + 1; left = (CELL - W) // 2
         sy0, sx0 = max(0, -top), max(0, -left); ty0, tx0 = max(0, top), max(0, left)
         hh, ww = min(Hh - sy0, CELL - ty0), min(W - sx0, CELL - tx0)
         cell[ty0:ty0 + hh, tx0:tx0 + ww, :3] = rgb[sy0:sy0 + hh, sx0:sx0 + ww]
@@ -81,6 +81,16 @@ glow = np.zeros_like(atlas); glow[..., 3] = 255; glow[..., :3][hot] = atlas[...,
 A = os.path.join(H, '..', '..', 'src', 'creatures', 'art')
 Image.fromarray(atlas.astype(np.uint8), 'RGBA').save(os.path.join(A, 'seraphAtlas.png'), optimize=True)
 Image.fromarray(glow.astype(np.uint8), 'RGBA').save(os.path.join(A, 'seraphGlow.png'), optimize=True)
-hs = np.concatenate(hurt, 1); hs[..., :3][hs[..., 3] > 0] = q(hs[hs[..., 3] > 0][:, :3])
-Image.fromarray(hs.astype(np.uint8), 'RGBA').save(os.path.join(H, 'seraphHurt.png'))  # not used in game yet (hit reaction row)
+# action strip (side view facing left; mirror for right): rows attack, skill, hurt, down; 6 frames each, 128 px cells.
+# The knock-down row sits on the ground line (108) instead of hovering.
+act = [place(frames('s3', 0), scale, False), place(frames('s3', 1), scale, False), hurt, place(frames('s3', 2), scale, False, 108)]
+strip = np.zeros((CELL * 4, CELL * 6, 4), np.float32)
+for r, cells in enumerate(act):
+    for f, c in enumerate(cells): strip[r * CELL:(r + 1) * CELL, f * CELL:(f + 1) * CELL] = c
+so = strip[..., 3] > 0; strip[..., :3][so] = q(strip[so][:, :3])
+r, g, b = strip[..., 0], strip[..., 1], strip[..., 2]
+hot = so & (r > 220) & (b < 140) & (g > 90) & (r - b > 120)
+sg = np.zeros_like(strip); sg[..., 3] = 255; sg[..., :3][hot] = strip[..., :3][hot]
+Image.fromarray(strip.astype(np.uint8), 'RGBA').save(os.path.join(A, 'seraphAction.png'), optimize=True)
+Image.fromarray(sg.astype(np.uint8), 'RGBA').save(os.path.join(A, 'seraphActionGlow.png'), optimize=True)
 print('scale', round(scale, 3), 'tallest', tall)
