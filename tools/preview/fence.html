@@ -1,0 +1,22 @@
+<!doctype html><html><body style="margin:0;background:#6a9a4a"><script type="module">
+import * as THREE from 'three';
+import { buildFenceSegment, fenceGhost, postGhost, drawFlankMark } from '/src/camp/fenceArt.ts';
+import { iconURL } from '/src/camp/icons.ts';
+const W=1200,H=700,r=new THREE.WebGLRenderer({antialias:true});r.setSize(W,H);document.body.appendChild(r.domElement);
+const s=new THREE.Scene();s.background=new THREE.Color(0x9cc8e0);
+s.add(new THREE.HemisphereLight(0xffffff,0x557744,1.2));const d=new THREE.DirectionalLight(0xfff0d0,1.6);d.position.set(5,10,6);s.add(d);
+const gr=new THREE.Mesh(new THREE.PlaneGeometry(80,80),new THREE.MeshLambertMaterial({color:0x6a9a4a}));gr.rotation.x=-Math.PI/2;s.add(gr);
+// row 1: ok, joined corner, damaged, broken, strong
+buildFenceSegment(s,{x:-16,z:0},{x:-10,z:0},{});
+buildFenceSegment(s,{x:-9,z:0},{x:-3,z:0},{joinB:true});buildFenceSegment(s,{x:-3,z:0},{x:1.2,z:-4.2},{joinA:true});
+buildFenceSegment(s,{x:3,z:0},{x:9,z:0},{state:'damaged'});
+buildFenceSegment(s,{x:10,z:0},{x:16,z:0},{state:'broken'});
+buildFenceSegment(s,{x:-6,z:6},{x:0,z:6},{strong:true,joinA:true,joinB:true});
+fenceGhost(s,{x:2,z:6},{x:8,z:6},true);fenceGhost(s,{x:9.5,z:6},{x:15.5,z:6},false);
+postGhost(s,-12,7,2.2,true);
+const cam=new THREE.PerspectiveCamera(32,W/H,.1,200);cam.position.set(0,14,26);cam.lookAt(0,0,2);r.render(s,cam);
+const c=document.createElement('canvas');c.width=c.height=180;const g=c.getContext('2d');g.fillStyle='#0d1116';g.beginPath();g.arc(90,90,88,0,7);g.fill();g.translate(90,90);drawFlankMark(g,-1,0.4,88,300);
+c.style.cssText='position:absolute;right:10px;top:10px';document.body.appendChild(c);
+const im=new Image();im.src=iconURL('horn',6);im.style.cssText='position:absolute;right:200px;top:20px;image-rendering:pixelated';document.body.appendChild(im);
+window.__ok=1;
+</script></body></html>
