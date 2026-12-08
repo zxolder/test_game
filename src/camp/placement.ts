@@ -6,7 +6,7 @@ import { CAMP } from '../world/zones';
 import { heightAt } from '../world/height';
 import { disposeGroup } from '../core/voxel';
 import { fenceGhost, postGhost, tintGhost, GHOST_TEXT } from './fenceArt';
-import { LAYOUT, segDist, type Defense } from './defense';
+import { LAYOUT, segDist, angOf, type Defense } from './defense';
 
 type Slot = Defense['slots'][number];
 type Fence = Defense['fences'][number];
@@ -14,7 +14,10 @@ type Fence = Defense['fences'][number];
 export class Placement {
   open = false;
   private tab: 'post' | 'fence' = 'post';
+  /** your turn on top of the automatic direction (along the camp circle), in 15° steps */
   private rot = 0;
+  /** the direction the fence under the cursor actually takes */
+  private dir = 0;
   private held: Slot | null = null;
   private ghost: THREE.Group | null = null; private ghostKey = ''; private ok = false; private why = '';
   private bar = Object.assign(document.createElement('div'), { className: 'placebar' });
@@ -34,7 +37,8 @@ export class Placement {
       if (e.button === 0) this.confirm(); else if (e.button === 2) this.cancel();
     });
     canvas.addEventListener('contextmenu', e => { if (this.open) e.preventDefault(); });
-    canvas.addEventListener('wheel', e => { if (this.open && this.tab === 'fence') this.turn(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+    // on window: the canvas sits under the HUD layers, so a wheel over them never reached it
+    addEventListener('wheel', e => { if (this.open && this.tab === 'fence' && Math.abs(e.deltaY) > 0) this.turn(e.deltaY > 0 ? 1 : -1); }, { passive: true });
     addEventListener('keydown', e => {
       if (!this.open) return;
       const c = e.code; let used = true;
@@ -59,7 +63,7 @@ export class Placement {
   private paintBar() {
     const used = this.d.fences.length, max = this.d.segBudget();
     this.bar.innerHTML = `<b>營地擺放</b><span class="${this.tab === 'post' ? 'on' : ''}"><kbd>1</kbd> 防守點</span><span class="${this.tab === 'fence' ? 'on' : ''}"><kbd>2</kbd> 柵欄</span>`
-      + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 X 拆除（退木材，壞的不退）· 滾輪或 R 轉 15° · Esc 離開</small>`
+      + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 X 拆除（退木材，壞的不退）· 自動沿營火圓弧擺，滾輪或 R 再轉 15°（Shift+R 反轉）· Esc 離開</small>`
         : `<span>${this.held ? `移動中：${this.held.name}` : '點一個防守點拿起來'}</span><small>左鍵拿起／放下 · 右鍵取消 · 近戰點離營火 ${LAYOUT.melee[0]}–${LAYOUT.melee[1]} m、互隔 ${LAYOUT.meleeGap} m；高台 ${LAYOUT.high[0]}–${LAYOUT.high[1]} m、互隔 ${LAYOUT.highGap} m · Esc 離開</small>`);
   }
 
@@ -75,7 +79,7 @@ export class Placement {
       this.ui.toast(`${s.name}移好了`, '#ffe7a0'); return;
     }
     if (!this.ok) return this.ui.toast(this.why, '#ff8a7a');
-    const strong = this.d.addFence(a.x, a.z, this.rot); this.paintBar();
+    const strong = this.d.addFence(a.x, a.z, this.dir); this.paintBar();
     this.ui.toast(`柵欄 +1 段（木材 -${LAYOUT.segWood}${strong ? '、紋石 -1，耐久 ×2' : ''}）`, '#ffe7a0');
   }
   private cancel() {
@@ -100,8 +104,10 @@ export class Placement {
       else { let bd = 2.2; for (const s of this.d.slots) { const dd = Math.hypot(s.x - x, s.z - z); if (dd < bd) { bd = dd; this.hover = s; } } }
     } else {
       for (const f of this.d.fences) if (segDist(f, x, z) < 1) { this.hover = f; break; }
-      const sn = this.d.snapFence(x, z, this.rot); x = sn.x; z = sn.z;
-      ok = !(why2 = this.d.fenceWhy(x, z, this.rot)); key = 'f';
+      // by default a segment lies along the circle around the fire (15° steps); R / the wheel turn it from there
+      const tang = Math.round(((angOf(x, z) + 90) % 180) / 15) * 15; this.dir = (tang + this.rot + 360) % 180;
+      const sn = this.d.snapFence(x, z, this.dir); x = sn.x; z = sn.z;
+      ok = !(why2 = this.d.fenceWhy(x, z, this.dir)); key = 'f';
     }
     this.at = { x, z }; this.ok = ok; this.why = why2;
     if (!key) this.clearGhost();
@@ -112,7 +118,7 @@ export class Placement {
         (this.ghost as THREE.Group & { ok?: boolean }).ok = ok;
       }
       const g = this.ghost as THREE.Group & { ok?: boolean };
-      g.position.set(x, heightAt(x, z) + (this.held?.kind === 'high' ? 0 : 0), z); g.rotation.y = key === 'f' ? (90 - this.rot) * Math.PI / 180 : 0;
+      g.position.set(x, heightAt(x, z) + (this.held?.kind === 'high' ? 0 : 0), z); g.rotation.y = key === 'f' ? (90 - this.dir) * Math.PI / 180 : 0;
       if (g.ok !== ok) { tintGhost(g, ok); g.ok = ok; }
     }
     // the reason (or what a click does) next to the cursor
