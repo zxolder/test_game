@@ -754,7 +754,7 @@ body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !
 .bpanel .tabs { display: flex; gap: 4px; border-bottom: 2px solid rgba(138,106,62,.55); }
 .bpanel .tabs button { font: inherit; font-weight: 700; letter-spacing: .1em; padding: 5px 16px 4px; border: 1px solid #1c140e; border-bottom: 0; border-radius: 5px 5px 0 0; cursor: pointer; color: var(--wood-text); background: linear-gradient(180deg, var(--wood-3), var(--wood-2)); }
 .bpanel .tabs button.on { color: var(--ink); background: linear-gradient(180deg, var(--gold-2), #b87a26); }
-.bpanel .tabs kbd { margin-right: 4px; }
+.bpanel .tabs > kbd { align-self: center; margin: 0 4px 2px; height: 17px; } /* Q / E caps beside the tabs: keep them keycap-sized, not stretched to the tab height */
 .bpanel .blist { margin-top: 6px; }
 .bpanel .brow { display: grid; grid-template-columns: 40px 1fr auto 84px; gap: 10px; align-items: center; padding: 6px; border-radius: 4px; cursor: pointer; }
 .bpanel .brow + .brow { border-top: 1px solid rgba(138,106,62,.22); }
