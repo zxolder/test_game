@@ -28,7 +28,7 @@ function maxAt(lv: number) {
   const all = SPECIES.filter(s => BASE[s.id]).map(s => statsOf(s, lv, 1.12));
   return { hp: Math.max(...all.map(s => s.max)), atk: Math.max(...all.map(s => s.atk)), def: Math.max(...all.map(s => s.def)), spd: 1.5, mv: 4, rng: 6 };
 }
-function drawSprite(cv: HTMLCanvasElement, id: string, shiny: boolean, dir: number, evo = false, tries = 0) {
+export function drawSprite(cv: HTMLCanvasElement, id: string, shiny: boolean, dir: number, evo = false, tries = 0) {
   const g = cv.getContext('2d')!; g.imageSmoothingEnabled = false; g.clearRect(0, 0, 64, 64);
   if (!PIXEL_IDS.includes(id)) return false;
   const sp = spById(id), a = beastSheet(id, shiny ? sp.shiny : sp.palette, 0, evo);

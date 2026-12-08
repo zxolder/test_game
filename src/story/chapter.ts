@@ -4,6 +4,7 @@
 // (a night held, +1 more for 「無人受傷」) that buy the 營火之心 at the forge; and the chapter rating that replaces
 // the old 「五天過去了」 score screen.
 import * as THREE from 'three';
+import { music } from '../core/music';
 import { VoxelBuilder } from '../core/voxel';
 import { Rng } from '../core/rng';
 import { heightAt } from '../world/height';
@@ -464,7 +465,7 @@ export class Chapter {
     ];
     const n = rows.filter(r => r[2]).length, grade = n >= 5 ? 'S' : n === 4 ? 'A' : n === 3 ? 'B' : 'C', dust = n * 10 + (n === 5 ? 10 : 0);
     try { localStorage.setItem('bf.stardust', String(dust)); localStorage.setItem('bf.ch1rating', JSON.stringify({ stars: n, grade, dust })); } catch { /* ignore */ }
-    this.s.rated = true; this.save();
+    this.s.rated = true; this.save(); music.sting('rating', n);
     const el = document.createElement('div'); el.className = 'rating';
     el.innerHTML = `<div class="rate"><div class="t">第 1 章 · 始源島</div><div class="sub">森冠巨龜醒過來了</div>
       <div class="stars">${rows.map((r, i) => `<span class="${r[2] ? 'on' : ''}" style="animation-delay:${0.2 + i * 0.25}s">★</span>`).join('')}</div>
