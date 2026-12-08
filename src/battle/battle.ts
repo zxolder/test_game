@@ -330,6 +330,7 @@ export class Battle {
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
     bar.innerHTML = `<b>${o.wild?.lord ? `👑 ${lordTitle(o.wild.lord)} <small>巢主・${c.species.name} Lv${c.level}</small>` : `${c.name} <small>Lv${c.level}</small>`}</b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
     this.layer.appendChild(bar);
+    c.stand(); // back up from a held 倒下 frame
     const h0 = hp < 0 ? s.max : hp, cm = o.member ? charmMods(o.member) : undefined;
     return { c, side, el: c.species.element, hp: h0, charge: 0, lag: h0, lagT: 0, ...s, cm, mana: side ? 20 : Math.min(99, (perk('energy') ? 25 : 0) + (cm?.manaStart ?? 0)), slow: 0, stun: 0, guard: 0, weak: 0, regen: 0, shield: cm ? s.max * cm.shield : 0, cd: 0.4 + Math.random() * 0.6, alive: true, speed: 0, lunge: 0, hit: 0, base: c.root.scale.x, bar, dead: 0, ...o };
   }
@@ -685,7 +686,7 @@ export class Battle {
       // winding up a skill: stand still and glow, then cast
       if (u.charge > 0) {
         u.charge -= dt; u.c.flash(0.5);
-        if (u.charge <= 0) { u.charge = 0; u.mana = 0; const t = u.target?.alive ? u.target : this.pick(u); if (t) this.cast(u, t); }
+        if (u.charge <= 0) { u.charge = 0; u.mana = 0; const t = u.target?.alive ? u.target : this.pick(u); if (t) { const dl = u.c.act('skill'); if (dl > 0) setTimeout(() => { if (this.active && u.alive && !this.outcome) this.cast(u, t.alive ? t : this.pick(u) ?? t); }, dl * 1000); else this.cast(u, t); } }
         u.c.update(dt, time, 0); this.place(u); continue;
       }
       const sk = u.slow > 0 ? 0.7 : 1;
@@ -793,7 +794,12 @@ export class Battle {
     if (u.range > 2) {
       const m = this.mfx.make(u.el, u.c.root.position.clone().setY(u.c.root.position.y + u.c.height * 0.5));
       this.shots.push({ m, from: u, to: t, t: 0, dmg, skill: false });
-    } else { u.lunge = 1; this.damage(u, t, dmg); }
+    } else {
+      // drawn action art: swing now, the blow lands on its hit frame
+      const dl = u.c.act('attack');
+      if (dl > 0) setTimeout(() => { if (this.active && u.alive && t.alive && !this.outcome) this.damage(u, t, dmg); }, dl * 1000);
+      else { u.lunge = 1; this.damage(u, t, dmg); }
+    }
   }
 
   private healMul = 1;
@@ -897,7 +903,7 @@ export class Battle {
     }
     // 崖鉗之印: melee hits bounce back
     if (t.cm?.reflect && u.range <= 2 && u.alive) { const r = Math.max(1, Math.round(dmg * t.cm.reflect)); u.hp -= r; this.float(u, `反彈 ${r}`, '#d8c8a8'); if (u.hp <= 0) { u.by = t; this.ko(u); } }
-    t.c.flash(crit ? 1.4 : 1);
+    t.c.flash(crit ? 1.4 : 1); if (t.hp > 0) t.c.act('hurt');
     // knockback, kept inside the ring
     const tp = t.c.root.position, up = u.c.root.position, dx = tp.x - up.x, dz = tp.z - up.z, d = Math.hypot(dx, dz) || 1;
     const kb = crit ? 0.5 : skill ? 0.45 : 0.22;
@@ -914,8 +920,8 @@ export class Battle {
   }
   private ko(t: Unit) {
     // 不屈: the first of your beasts to fall each fight stays up at 20%
-    if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
-    t.hp = 0; t.alive = false; t.charge = 0; this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
+    if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.c.stand(); t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
+    t.hp = 0; t.alive = false; t.charge = 0; t.c.act('down'); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
     if (t.by?.cm?.kill && t.by.alive && t.side !== t.by.side) this.heal(t.by, t.by.max * t.by.cm.kill); // roll: heal on a KO
     if (t.member) t.member.hp = 0;
     else if (t.by?.member?.log) t.by.member.log.ko++;
@@ -988,7 +994,7 @@ export class Battle {
 
   /** Morning at camp: everyone gets back a share of their health (fainted ones too). */
   healAll(frac: number) {
-    for (const m of this.party) { const max = memberStats(m).max; m.hp = Math.min(max, Math.max(m.hp, 0) + max * frac); }
+    for (const m of this.party) { const max = memberStats(m).max; m.hp = Math.min(max, Math.max(m.hp, 0) + max * frac); if (m.hp > 0) m.c.stand(); }
     this.hero.hp = this.hero.max; this.hero.down = 0;
     this.renderParty(); this.save();
   }
