@@ -65,7 +65,7 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
   tower: l => [['小地圖視野', `半徑 ${(7 + 2 * l) * 2} m`], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
   farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—']],
-  wall: l => [['可擺柵欄', `${LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`], ['夜襲敵數', l >= 2 ? '每波 −1 隻' : '—']],
+  wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`], ['夜襲敵數', l >= 2 ? '每波 −1 隻' : '—']],
 };
 const WHAT: Record<string, string> = {
   campfire: '睡覺回復、料理，夜裡要守住它', den: '決定能帶幾隻出營、幾隻留守', storage: '背包每樣能裝多少、每次採集多拿多少',
@@ -182,6 +182,8 @@ export class Camp {
     this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
     this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire').map(o => ({ x: o.x, z: o.z }));
     this.defense.towerLv = () => this.lv.tower ?? 0;
+    this.defense.wallBuilt = () => this.lv.wall ?? 0;
+    { const back = this.defense.trimFences(); if (back) setTimeout(() => this.toast(`沒有圍牆工坊只能擺 6 段柵欄：多的收起來了，木材 +${back}`, '#ffd27a'), 4000); }
     this.defense.syncHigh();
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
@@ -422,8 +424,8 @@ export class Camp {
         : k === up && k < allowed ? { name: `高台 ${k + 1}`, who: '', state: 'build' as const }
         : { name: `高台 ${k + 1}`, who: '', state: 'lock' as const, need: k < allowed ? '先蓋前一座' : `瞭望塔 Lv${k + 1}${k ? '後可蓋' : ''}` }),
       platCost: { ...Defense.PLAT_COST },
-      fence: { used: d.fences.length, max: d.segBudget(), hp: d.fenceMax, wood: LAYOUT.segWood, wallLv: wl,
-        next: wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25、每波夜襲少 1 隻' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
+      fence: { used: d.fences.length, max: d.segBudget(), hp: d.fenceMax, wood: LAYOUT.segWood, wallLv: this.lv.wall ?? 0,
+        next: (this.lv.wall ?? 0) < 1 ? '圍牆工坊 Lv1：可擺 10 段（現在 6 段），開放雷屬性契獸每晚修柵欄' : wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25、每波夜襲少 1 隻' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
     };
   }
 

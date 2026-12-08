@@ -210,8 +210,16 @@ export class Defense {
   /** Set by the camp: the wall's level (fence budget +2 at Lv2 and Lv3) and every building plot (posts and fences keep off them). */
   wallLv?: () => number;
   plots?: () => { x: number; z: number }[];
-  /** fence segments allowed: 10, +2 at wall Lv2, +2 more at Lv3 */
-  segBudget() { const w = this.wallLv?.() ?? 0; return LAYOUT.baseSegs + (w >= 2 ? 2 : 0) + (w >= 3 ? 2 : 0); }
+  /** fence segments allowed: 6 without the 圍牆工坊, 10 at Lv1, +2 at Lv2, +2 more at Lv3 */
+  segBudget() { const w = this.wallBuilt?.() ?? this.wallLv?.() ?? 0; return w < 1 ? 6 : LAYOUT.baseSegs + (w >= 2 ? 2 : 0) + (w >= 3 ? 2 : 0); }
+  /** Set by the camp: the wall workshop's level even while damaged (the segment budget doesn't drop on a break-in). */
+  wallBuilt?: () => number;
+  /** an old save with more segments than allowed (no 圍牆工坊: 6): the extra ones are put away and their wood comes back */
+  trimFences() {
+    let back = 0;
+    while (this.fences.length > this.segBudget()) { const f = this.fences[this.fences.length - 1]; if (this.removeFence(f)) back += LAYOUT.segWood; }
+    return back;
+  }
   /** each fence's durability: 150, ×1.25 at 圍牆工坊 Lv2, ×1.5 at Lv3 */
   get fenceMax() { const w = this.wallLv?.() ?? 0; return w >= 3 ? 225 : w >= 2 ? 188 : 150; }
   /** the wall workshop changed level: fences keep their share of durability */
