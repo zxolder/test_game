@@ -508,7 +508,7 @@ export const BUILDINGS: BuildingDef[] = [
   { id: 'forge', name: '鍛造爐', desc: '用晶石打造契約道具與裝備。三級會冒出晶石紫火。', levels: ['簡易爐', '鍛造棚', '晶石熔爐'], make: forge },
   { id: 'tower', name: '瞭望塔', desc: '擴大小地圖的視野，夜晚提早發現來襲的契獸。', levels: ['木架台', '瞭望塔', '烽火塔'], make: tower },
   { id: 'farm', name: '漿果田', desc: '每天早上收成漿果，締約和料理都用得到。', levels: ['小菜圃', '圍籬果田', '大農園'], make: farm },
-  { id: 'wall', name: '圍牆', desc: '擋住夜晚來襲的野生契獸。', levels: ['木樁', '木柵與走道', '石牆'], make: wall },
+  { id: 'wall', name: '圍牆工坊', desc: '管營地全部柵欄：能擺幾段、每段多耐打。', levels: ['木樁', '木柵與走道', '石牆'], make: wall },
 ];
 
 export function buildInto(vb: VoxelBuilder, b: BuildingDef, lv: number, style: Style, seed = 7): Built {

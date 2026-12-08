@@ -11,6 +11,7 @@ const PAL: Record<string, string> = {
   F: '#c89a6a', f: '#8a6040', q: '#f0dcc0', x: '#5a8a6a', X: '#9ad0a8', z: '#e8e0f0', Z: '#b8b0c8', u: '#c8b8ff', U: '#ffffff',
   e: '#3a6a5a', E: '#6aa88a', a: '#b8e0c8', h: '#e8e0d0', // tea
   L: '#b8f08a', d: '#2a5aa8', D: '#4a9af0', i: '#a8e0ff', T: '#6ff0e0', N: '#3a3230', // charms
+  1: '#ff8a2a', 2: '#ffd25a', 3: '#c08a20', // building icons (flame, lock)
 };
 const MAPS: Record<string, string[]> = {
   wood: [
@@ -98,6 +99,15 @@ MAPS.seal_rim = [
 MAPS.horn = [
   '............', '..........kk', '.........kyk', '........kYyk', '..kk...kYyok', '.kRk..kYyook',
   'kRRkkkYyyok.', '.kkYYyyyok..', '..kyyyook...', '...kooook...', '....kkkk....', '............'];
+// camp buildings and the lock (camp UI spec, art mockup camp-ui.html)
+MAPS.b_campfire = ['.....1......', '....1Y1.....', '...1YyY1..1.', '...1yYy1.1Y1', '..1MyYyM1y1.', '..1M1yy1M1..', '...M1111M...', '.kkbkkkkbkk.', 'kbBlbBBblBbk', 'kbbbkbbkbbbk', '.kkkkkkkkkk.', '............'];
+MAPS.b_den = ['.....kk.....', '....kMMk....', '...kMMMMk...', '..kMMmmMMk..', '.kMMMMMMMMk.', 'kkkkkkkkkkkk', '.kBlBBBBlBk.', '.kBBBkkBBBk.', '.kBlkNNkBBk.', '.kBBkNNNkBk.', '.kBBkNNNkBk.', '.kkkkkkkkkk.'];
+MAPS.b_storage = ['............', '.kkkkk......', '.kBBBlk.....', '.kBkkBk.....', '.kBBBlkkkkk.', '.kkkkkkBBBlk', 'kbBBBlkBkkBk', 'kBkkkBkBBBlk', 'kBBBBlkkkkkk', 'kBkkkBkbbbk.', 'kbBBBlkkkkk.', 'kkkkkkk.....'];
+MAPS.b_forge = ['....1...1...', '...1Y1.1Y1..', '....y1..y...', '.kkkkkkkkkk.', 'kSSttttttSSk', '.kkSSSSSSkk.', '...kSSSSk...', '...kSsSSk...', '..kSSSSSSk..', '.kssssssssk.', '.kkkkkkkkkk.', '............'];
+MAPS.b_tower = ['...kkkkkk...', '..kMMMMMMk..', '.kMMmmmmMMk.', '..kkkkkkkk..', '...kBkkBk...', '...kBNNBk...', '...kBBBBk...', '...kBlBBk...', '..kBkBBkBk..', '..kBBkkBBk..', '.kBk....kBk.', '.kk......kk.'];
+MAPS.b_farm = ['............', '..kkk..kkk..', '.kGGGkkGGGk.', 'kGRGGGGGRGGk', 'kGGGRGGGGRGk', '.kGGGkkGRGk.', '..kkk..kkk..', '.kbbbbbbbbk.', 'kbBbBbBbBbBk', 'kBbBbBbBbBbk', '.kkkkkkkkkk.', '............'];
+MAPS.b_wall = ['.k...k...k..', 'kBk.kBk.kBk.', 'kBk.kBk.kBk.', 'kBkkkBkkkBkk', 'klbbblbbblbk', 'kBkkkBkkkBkk', 'kBk.kBk.kBk.', 'kBk.kBk.kBk.', 'kBkkkBkkkBkk', 'klbbblbbblbk', 'kBk.kBk.kBk.', 'kkk.kkk.kkk.'];
+MAPS.b_lock = ['............', '....kkkk....', '...kShhSk...', '...kS..Sk...', '..kkkkkkkk..', '..k222222k..', '..k23kk32k..', '..k23kk32k..', '..k223322k..', '..kkkkkkkk..', '............', '............'];
 const cache = new Map<string, string>();
 /** Data URL of a pixel icon, scaled up with hard edges. */
 export function iconURL(id: string, scale = 4, tint?: string): string {

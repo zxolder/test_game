@@ -1,5 +1,5 @@
 // 營地擺放 (camp layout spec v1, step 1): move the defence posts and lay straight fence segments, by day and at dusk.
-// B in camp (away from a building's upgrade prompt) opens it; 1 / 2 pick 防守點 / 柵欄. A see-through ghost follows the
+// Opened from the 營地建設 panel (B → 防守點 / 柵欄 → Enter); 1 / 2 pick 防守點 / 柵欄. A see-through ghost follows the
 // mouse, green where it can go, red with the reason where it can't. Locked once the night raid starts.
 import * as THREE from 'three';
 import { CAMP } from '../world/zones';
@@ -55,6 +55,8 @@ export class Placement {
   get wheelBusy() { return this.open && this.tab === 'fence'; }
 
   toggle() { if (this.open) this.close(); else { const why = this.ui.block(); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip); this.paintBar(); } }
+  /** from the 營地建設 panel: open straight on 防守點 or 柵欄 */
+  openTab(t: 'post' | 'fence') { if (!this.open) this.toggle(); if (this.open) this.setTab(t); }
   close() { this.open = false; this.d.placing = false; this.held = null; this.clearGhost(); this.bar.remove(); this.tip.remove(); }
   private setTab(t: 'post' | 'fence') { this.tab = t; this.held = null; this.clearGhost(); this.paintBar(); }
   private turn(k: number) { this.rot = (this.rot + 15 * k + 360) % 360; }
