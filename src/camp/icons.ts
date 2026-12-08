@@ -94,6 +94,10 @@ MAPS.seal_thunder = [
 MAPS.seal_rim = [
   '.....kk.....', '....kyyk....', '...kkkkkk...', '..kYYYYYYk..', '.kYCvSSvCok.', '.kYCCSSCCok.',
   '.kYCCCCCCok.', '.kySCCCCSok.', '.kySScCSSok.', '.kySccSSSok.', '..kooooook..', '...kkkkkk...'];
+// flank-raid horn (toast / dusk banner): a brass war horn with a red cord
+MAPS.horn = [
+  '............', '..........kk', '.........kyk', '........kYyk', '..kk...kYyok', '.kRk..kYyook',
+  'kRRkkkYyyok.', '.kkYYyyyok..', '..kyyyook...', '...kooook...', '....kkkk....', '............'];
 const cache = new Map<string, string>();
 /** Data URL of a pixel icon, scaled up with hard edges. */
 export function iconURL(id: string, scale = 4, tint?: string): string {
