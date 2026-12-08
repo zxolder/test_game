@@ -107,7 +107,10 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     wild.update(dt, time, p);
     house.update(dt, p);
     // knocked out at night: lie on the ground by the fire until the countdown ends
-    player.sprite.rotation.z = battle.hero.down > 0 ? Math.PI / 2 : player.spin; if (battle.hero.down > 0) player.sprite.position.y += 0.12;
+    // knocked out: the drawn 倒下 action, held until you wake up
+    player.sprite.rotation.z = player.spin; if (battle.hero.down > 0) player.play('down'); else player.standUp();
+    player.channel = battle.chanting;
+    battle.heroAct ??= k => player.play(k);
     explore.update(dt, time, p, cam.yaw, camera);
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);

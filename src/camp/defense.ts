@@ -8,6 +8,7 @@ import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/species';
 import { HERO, perk } from '../world/heroPerks';
 import { charmMods } from '../battle/charms';
+import { heroHit } from '../world/heroActs';
 const WAR = ['slash', 'drain', 'roll', 'counter', 'whirl'];
 import { hitEnergy, BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
 import { sfx } from '../core/sfx';
@@ -348,8 +349,8 @@ export class Defense {
     // 焰劍斬 at night too: within 2 m it is a sword swing (same rules as the day fight)
     if (perk('slash') && bd < 2 + best.c.height * 0.25) return this.swing(best);
     if (auto) return;
-    this.sling = 1.2; const t = best; sfx('throw');
-    this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) { this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * this.battle.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); if (perk('n_ember')) { t.burn = 3; t.burnT = 1; } } });
+    this.sling = 1.2; const t = best; sfx('throw'); this.battle.heroAct?.('throw');
+    setTimeout(() => { if (t.alive && this.active) this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) { this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * this.battle.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); if (perk('n_ember')) { t.burn = 3; t.burnT = 1; } } }); }, heroHit('throw') * 1000);
   }
 
   private swings = 0;
@@ -358,7 +359,11 @@ export class Defense {
     this.sling = 0.9; this.swings++;
     const p = this.player.p, whirl = perk('whirl') && this.swings % 3 === 0;
     const hit = whirl ? this.foes.filter(f => f.alive && f.c.root.position.distanceTo(p) < 2.5 + f.c.height * 0.25) : [t];
-    sfx(whirl ? 'crit' : 'throw'); this.battle.onSwing?.(whirl);
+    sfx(whirl ? 'crit' : 'throw'); this.battle.onSwing?.(whirl); this.battle.heroAct?.(whirl ? 'whirl' : 'swing');
+    setTimeout(() => this.swingHit(whirl, hit), heroHit(whirl ? 'whirl' : 'swing') * 1000);
+  }
+  private swingHit(whirl: boolean, hit: Foe[]) {
+    const p = this.player.p; if (!this.active) return;
     if (whirl) this.float(p, 1.9, '旋斬！', '#ffb040');
     const gust = HERO.gust; HERO.gust = false; // 疾風身法
     for (const f of hit) this.hurtFoe(f, stoneAtk(f.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (gust ? 2 : 1) * this.battle.heroMul(f.hp / f.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true);

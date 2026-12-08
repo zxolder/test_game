@@ -5,6 +5,15 @@ import { heightAt } from './height';
 import { perk } from './heroPerks';
 import { heroAtlas, HW, HH, HOX, HOY, HDIRS, HFR } from './heroSprite';
 const HPX = .023; // same pixel density as the beasts (art direction)
+import actUrl from './heroAction.png';
+import actGlowUrl from './heroActionGlow.png';
+/**
+ * Hero action sheet (art line, 2026-12-08): 6×6 cells of 112×88, feet at y=84, side view facing left (mirrored when
+ * facing right on screen). While one plays it replaces the 8-way walk sheet whatever the camera angle.
+ */
+import { HACT, type HeroAct } from './heroActs';
+export type { HeroAct } from './heroActs';
+const AW = 112, AH = 88, AOY = 84, ACOLS = 6, AROWS = 6;
 function makeHeroSheet() {
   const a = heroAtlas();
   const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / HFR, 1 / HDIRS); return t; };
@@ -113,6 +122,19 @@ export class Player {
   private flash: THREE.Mesh;
   private lines: THREE.LineSegments;
   private lineT = 0;
+  private actMesh: THREE.Mesh; private actMap: THREE.Texture; private actEmi: THREE.Texture;
+  private act?: { k: HeroAct; t: number };
+  /** set each frame by the world: the contract chant is going on (cast loops on its 3rd–4th frames) */
+  channel = false;
+  /** Play a hero action (swing / whirl / throw / hurt / down / cast). */
+  play(k: HeroAct) {
+    if (this.act?.k === 'down' && k !== 'down') return;
+    if (k === 'down' && this.act?.k === 'down') return;
+    if (k === 'hurt' && this.act && this.act.k !== 'hurt' && this.act.k !== 'cast') return; // a hurt never cuts off a swing
+    this.act = { k, t: 0 };
+  }
+  /** back on your feet after 倒下 */
+  standUp() { if (this.act?.k === 'down') this.act = undefined; }
 
   /** Dash 3 m along the way you are heading, fast then slowing. */
   roll(len = 0.18) {
@@ -156,6 +178,12 @@ export class Player {
     this.lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(24), 3)),
       new THREE.LineBasicMaterial({ color: new THREE.Color(2, 2, 2), transparent: true, opacity: 0, depthWrite: false }));
     this.lines.frustumCulled = false; scene.add(this.lines);
+    const lt = (url: string) => { const t = new THREE.TextureLoader().load(url); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; return t; };
+    this.actMap = lt(actUrl); this.actEmi = lt(actGlowUrl);
+    const amat = mat.clone(); amat.map = this.actMap; amat.emissiveMap = this.actEmi; amat.onBeforeCompile = mat.onBeforeCompile;
+    const ageo = new THREE.PlaneGeometry(AW * HPX, AH * HPX); ageo.translate(0, (AOY - AH / 2) * HPX, 0);
+    const an = ageo.attributes.normal; for (let i = 0; i < an.count; i++) an.setXYZ(i, 0, 1, 0);
+    this.actMesh = new THREE.Mesh(ageo, amat); this.actMesh.castShadow = true; this.actMesh.visible = false; scene.add(this.actMesh);
   }
 
   update(dt: number, time: number, keys: Record<string, boolean>, camYaw: number) {
@@ -206,6 +234,20 @@ export class Player {
     const a = Math.atan2(cx * this.hx + cz * this.hz, cx * -this.hz + cz * this.hx), dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
     for (const t of [this.sheet.map, this.sheet.emi]) t.offset.set(fr / HFR, 1 - (dir + 1) / HDIRS);
     this.sprite.position.copy(p); this.sprite.rotation.y = camYaw; this.sprite.scale.set(1, 1, 1); this.spin = 0;
+    // action sheet: side view, mirrored when heading right on screen
+    if (this.act) {
+      const A = HACT[this.act.k]; this.act.t += dt;
+      if (this.act.t >= A.dur) { if (A.hold) this.act.t = A.dur * 0.999; else if (this.act.k === 'cast' && this.channel) this.act.t = A.dur * 2 / ACOLS; else this.act = undefined; }
+      // the contract chant loops between the 3rd and 4th frames
+      if (this.act?.k === 'cast' && this.channel && this.act.t >= A.dur * 4 / ACOLS) this.act.t = A.dur * 2 / ACOLS;
+    } else if (this.channel) this.act = { k: 'cast', t: 0 };
+    this.sprite.visible = !this.act; this.actMesh.visible = !!this.act;
+    if (this.act) {
+      const A = HACT[this.act.k], col = Math.min(ACOLS - 1, Math.floor(this.act.t / A.dur * ACOLS));
+      const sr = this.hx * Math.cos(camYaw) - this.hz * Math.sin(camYaw), right = Math.abs(sr) > 0.2 ? sr > 0 : this.face >= 0;
+      for (const t of [this.actMap, this.actEmi]) { t.repeat.set((right ? -1 : 1) / ACOLS, 1 / AROWS); t.offset.set((col + (right ? 1 : 0)) / ACOLS, 1 - (A.row + 1) / AROWS); }
+      this.actMesh.position.copy(p); this.actMesh.rotation.set(0, camYaw, 0);
+    }
     // dodge: lean 8° into the dash with a 40% white layer; drop an afterimage every quarter of the way
     const dashing = this.rollT > 0;
     if (dashing) this.spin = -0.14 * (this.face >= 0 ? 1 : -1);

@@ -49,6 +49,7 @@ import { MissileFx, type Missile } from './missile';
 import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
 import { aptitude, GRADES, gradeOf } from './aptitude';
+import { heroHit } from '../world/heroActs';
 import { charmMods, rareName, type CharmKind, type CharmMods, type RareCharm } from './charms';
 export type { RareCharm } from './charms';
 /** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
@@ -197,6 +198,9 @@ export class Battle {
   readonly mfx: MissileFx;
   private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number }[] = [];
   /** contract being cast (1 s, broken if you are hit or walk away) */
+  /** Set by the world: play a hero action-sheet animation (player.ts HeroAct). */
+  heroAct?: (k: 'swing' | 'whirl' | 'throw' | 'hurt' | 'down' | 'cast') => void;
+  get chanting() { return !!this.casting; }
   private casting: { u: Unit; t: number; T: number; at: THREE.Vector3; line: THREE.Line } | null = null;
 
   constructor(private scene: THREE.Scene, private wild: Wildlife, private explore: Explore, private player: { p: THREE.Vector3 }) {
@@ -401,17 +405,26 @@ export class Battle {
     if (!t) return this.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
     // 焰劍斬: within 2 m it is a sword swing instead (hero attack x1.2; 焰劍旋斬 makes every 3rd one a 2.5 m sweep x1.5)
     if (perk('slash') && bd < 2 + t.c.height * 0.25) return this.swing(t);
-    this.sling = 1.2; sfx('throw');
-    const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make('none', a);
-    // hero attack x0.5 = half the attack of an ordinary beast of the target's level
-    this.stones.push({ m, to: t, t: 0, a, raw: stoneAtk(t.c.level) * HERO.atk });
+    this.sling = 1.2; sfx('throw'); this.heroAct?.('throw');
+    // the stone leaves the hand on the throw's 4th frame
+    const tt = t; setTimeout(() => {
+      if (!this.active || this.outcome || !tt.alive) return;
+      const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make('none', a);
+      // hero attack x0.5 = half the attack of an ordinary beast of the target's level
+      this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * HERO.atk });
+    }, heroHit('throw') * 1000);
     HERO.gust = HERO.gust && false; // a stone spends nothing
   }
   private swing(t: Unit) {
     this.sling = 0.9; this.swings++;
     const p = this.player.p, whirl = perk('whirl') && this.swings % 3 === 0;
     const hit = whirl ? this.units.filter(u => u.side === 1 && u.alive && u.c.root.position.distanceTo(p) < 2.5 + u.c.height * 0.25) : [t];
-    sfx(whirl ? 'crit' : 'throw'); this.onSwing?.(whirl);
+    sfx(whirl ? 'crit' : 'throw'); this.onSwing?.(whirl); this.heroAct?.(whirl ? 'whirl' : 'swing');
+    setTimeout(() => { if (this.active && !this.outcome) this.swingHit(t, whirl, hit); }, heroHit(whirl ? 'whirl' : 'swing') * 1000);
+  }
+  /** the swing's hit frame */
+  private swingHit(t: Unit, whirl: boolean, hit: Unit[]) {
+    const p = this.player.p; void t;
     if (whirl) this.ring(p, '#ffb040', 2.5);
     if (whirl) this.floatAt(p, 1.9, '旋斬！', '#ffb040', true);
     const gust = HERO.gust; HERO.gust = false; // 疾風身法: the swing after a dodge crits x2
@@ -473,6 +486,7 @@ export class Battle {
     // rolling: untouchable (反擊: hit back x1.5)
     if (h.roll > 0) { this.floatAt(this.player.p, 1.7, perk('counter') && counter ? '反擊！' : '閃過', '#bfe6ff'); if (perk('counter') && counter) counter(); return; }
     if (h.inv > 0) return;
+    this.heroAct?.('hurt');
     let dmg = Math.max(1, Math.round(raw * (1 - HERO.dr) * HERO.hurt));
     h.inv = 0.8; h.calm = 0; this.onHeroHit?.();
     // 不動壁壘: 40% goes to the healthiest beast with you
@@ -590,7 +604,7 @@ export class Battle {
         const max = memberStats(m).max, before = m.hp;
         m.hp = Math.min(max, m.hp + dt * (atCamp && !this.posting ? max * 0.25 : this.posting ? 0 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
         if (Math.round(m.hp) !== Math.round(before)) changed = true;
-        m.c.root.rotation.z = m.hp > 0 ? 0 : 1.4;
+        m.c.root.rotation.z = m.hp > 0 || m.c.hasAct('down') ? 0 : 1.4;
       }
       const hb = this.hero.hp;
       // field: 2% a second once 5 s pass without being hit
@@ -666,7 +680,7 @@ export class Battle {
       const g = u.c.root;
       if (!u.alive && u.side === 1 && !u.wild) continue; // contracted: it fights for you now
       if (!u.alive) {
-        u.dead += dt; g.rotation.z = Math.min(1.4, u.dead * 5);
+        u.dead += dt; g.rotation.z = u.c.hasAct('down') ? 0 : Math.min(1.4, u.dead * 5);
         if (u.side === 1 && u.fled) {
           // a cleared 霧蝕獸 runs off
           g.rotation.z = 0; const gp = g.position, ox = gp.x - this.center.x, oz = gp.z - this.center.z, ol = Math.hypot(ox, oz) || 1;
