@@ -19,6 +19,13 @@ import { Story } from '../story/story';
 import { Emblem } from './emblem';
 import { sunkEast, sunkWest } from './sink';
 import { SinkChunks } from './sinkChunks';
+import { GameMenu } from '../core/menu';
+import { music } from '../core/music';
+import { ambient } from '../core/ambient';
+import { mouseSens } from '../core/settings';
+import { inside } from './island';
+import { CAMP } from './zones';
+import { SINK_R } from './sink';
 
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
@@ -29,8 +36,10 @@ const dotTex = (() => {
 /** The explorable world: chunked meadow, the camp house, the swordswoman and wild creatures. */
 export function startWorld(stage: Stage, hud: HTMLElement) {
   const { scene, camera, renderer } = stage;
+  // first, so its key listener runs before every game window's (title, Esc pause, F1)
+  const menu = new GameMenu();
   // only the keys you always need; everything else shows up as a prompt where it applies
-  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · K 紋章盤 · Q 閃躲 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放　（其他按鍵走到附近會提示）';
+  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · K 紋章盤 · Q 閃躲 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放 · F1 按鍵說明 · Esc 暫停　（其他按鍵走到附近會提示）';
 
   const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
@@ -89,15 +98,41 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   addEventListener('pointerup', () => { drag = null; });
   addEventListener('pointermove', e => {
     if (!drag) return;
-    cam.yawT -= (e.clientX - drag.x) * 0.005; cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
+    cam.yawT -= (e.clientX - drag.x) * mouseSens(); cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
     drag = { x: e.clientX, y: e.clientY };
   });
   addEventListener('wheel', e => { cam.dist = Math.max(6, Math.min(24, cam.dist * (1 + Math.sign(e.deltaY) * 0.08))); }, { passive: true });
 
   const clock = new THREE.Clock(), tmp = new THREE.Vector3();
+  let orbit = 0.6;
+  menu.deps = {
+    anyWindow: () => story.dialog.open,
+    day: () => camp.day, hour: () => camp.hour,
+    quitBlock: () => battle.active ? '戰鬥中不能回標題' : camp.defense.active ? '夜襲中不能回標題（守完再存）' : '',
+    save: () => { (camp as unknown as { save(): void }).save(); battle.save(); },
+  };
+  // music follows what is going on: day / dusk fire / raid (low between waves) / boss night and nest lords;
+  // field fights by day only add a drum layer. Ambience by distance: shore, fire.
+  const DUSK_H = 17;
+  let lastTrack = '';
+  const tune = (dt: number) => {
+    const d = camp.defense, h = camp.hour, p = player.p;
+    if (!menu.title) {
+      const tr = d.chiefNight ? 'boss' : battle.lordFight ? 'boss' : d.active ? 'raid' : (h >= DUSK_H || h < 6) ? 'camp' : 'day';
+      music.play(tr, lastTrack === 'day' && tr === 'camp' ? 8 : 2); lastTrack = tr;
+      const fireLow = d.chiefNight && d.fireHp <= d.fireMax * 0.3;
+      music.set({ perc: tr === 'day' && battle.active, hi: tr === 'raid' && d.foes.some(f => f.alive), alarm: fireLow }, tr === 'boss' ? (fireLow ? 140 : 132) : undefined);
+    }
+    // distance to the shore: the island edge, or the 80 m cliff of a sunk half
+    let shore = inside(p.x, p.z); const rc = Math.hypot(p.x - CAMP.x, p.z - CAMP.z);
+    if ((p.x >= CAMP.x ? sunkEast() : sunkWest())) shore = Math.min(shore, SINK_R - rc);
+    ambient(dt, { night: h >= 19.5 || h < 5.5, coast: Math.max(0, Math.min(1, 1 - shore / 45)), fire: Math.max(0, 1 - rc / 15) ** 1.5, fog: weather.now === 'fog', wet: weather.now === 'rain' || weather.now === 'storm', storm: weather.now === 'storm' });
+  };
   let time = 0, chunkT = 0;
   function frame() {
-    const rdt = Math.min(0.05, clock.getDelta()), dt = story.dialog.open ? 0 : rdt; time += dt; U.uTime.value = time;
+    // paused (title or a menu page): all game time stops, only the camera keeps drawing
+    const real = Math.min(0.05, clock.getDelta()), rdt = menu.paused ? 0 : real, dt = story.dialog.open ? 0 : rdt; time += dt; U.uTime.value = time;
+    tune(real);
     // keyboard camera turn: E one way, Shift+E the other (Q is the dodge)
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);
     player.update(dt, time, keys, cam.yaw);
@@ -148,11 +183,13 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     });
     embGeo.attributes.position.needsUpdate = embGeo.attributes.color.needsUpdate = true;
 
+    // title: the camera circles slowly over the camp and the island
+    if (menu.title) { orbit += real * 0.05; camera.position.set(CAMP.x + Math.sin(orbit) * 46, 30, CAMP.z + Math.cos(orbit) * 46); camera.lookAt(CAMP.x, 2, CAMP.z); }
     stage.focusOn(tmp.copy(p).setY(p.y + 0.9));
     lightBudget(stage.scene, p, rdt);
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter, emblem }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
+  (window as any).__game = { music, menu, player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter, emblem }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
   frame();
 }

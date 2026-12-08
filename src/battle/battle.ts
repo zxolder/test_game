@@ -201,6 +201,8 @@ export class Battle {
   /** Set by the world: play a hero action-sheet animation (player.ts HeroAct). */
   heroAct?: (k: 'swing' | 'whirl' | 'throw' | 'hurt' | 'down' | 'cast') => void;
   get chanting() { return !!this.casting; }
+  /** a nest lord is among the foes (music: the boss theme without the warning figure) */
+  get lordFight() { return this.active && this.units.some(u => u.side === 1 && u.alive && !!u.wild?.lord); }
   private casting: { u: Unit; t: number; T: number; at: THREE.Vector3; line: THREE.Line } | null = null;
 
   constructor(private scene: THREE.Scene, private wild: Wildlife, private explore: Explore, private player: { p: THREE.Vector3 }) {

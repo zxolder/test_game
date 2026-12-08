@@ -50,10 +50,9 @@ export function initSafeGfx(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     show(log ? `：${log.slice(0, 80)}` : '');
     safeGfxScan(scene);
   };
-  addEventListener('keydown', e => {
-    if (e.key !== 'F9') return;
-    e.preventDefault();
-    on = !on; try { localStorage.setItem('bf.safegfx', on ? '1' : '0'); } catch { /* ignore */ }
-    if (on) { show(); safeGfxScan(scene); } else location.reload();
-  });
+  toggle = () => { on = !on; try { localStorage.setItem('bf.safegfx', on ? '1' : '0'); } catch { /* ignore */ } if (on) { show(); safeGfxScan(scene); } else location.reload(); };
+  addEventListener('keydown', e => { if (e.key !== 'F9') return; e.preventDefault(); toggle(); });
 }
+let toggle = () => {};
+/** 相容畫面 (same as F9; turning it off reloads the page) */
+export const safeGfx = { get on() { return on; }, toggle: () => toggle() };

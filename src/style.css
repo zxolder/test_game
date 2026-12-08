@@ -658,3 +658,8 @@ kbd.key.off { color: #6a6258; background: linear-gradient(180deg, #a8a29a 0 60%,
 .keyhelp .k .when { margin-left: auto; font-size: 11px; color: #8a847c; white-space: nowrap; }
 .f1tip { position: fixed; right: 14px; bottom: 70px; z-index: 30; padding: 6px 12px; border-radius: 6px; background: var(--board); box-shadow: var(--frame); font-size: 13px; animation: toast 10s ease forwards; }
 @media (max-width: 640px) { .keyhelp { grid-template-columns: 1fr; } .prow { grid-template-columns: 80px 1fr 36px; } }
+
+/* title screen (program side): hide the game HUD under it; party heads are canvases */
+body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !important; }
+.title-screen .save canvas { width: 24px; height: 24px; image-rendering: pixelated; background: var(--wood-1); border-radius: 3px; box-shadow: 0 0 0 1px var(--wood-edge); }
+.title-screen .opts .save { margin: 0 0 4px; }

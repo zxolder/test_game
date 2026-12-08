@@ -27,6 +27,7 @@ import { addBond, grantXp, spById, type Member } from '../battle/battle';
 import { CHARM, CHARM_KINDS, charmList, rareName } from '../battle/charms';
 import { charmImg, rareImg } from './charmIcons';
 import { Defense } from './defense';
+import { music } from '../core/music';
 import { lordTitle } from '../world/lordTitle';
 import { perk } from '../world/heroPerks';
 
@@ -64,6 +65,8 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const MENUS = ['campfire', 'forge'];
+/** not part of the save: the snapshot and its restore leave these alone */
+const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
 /** Chapter 1 opens one system a day (planning spec 「第1章 委託與收尾」): the day each building can first be built. */
 const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 2, tower: 2, farm: 2, wall: 2, forge: 4 };
 /** Morning report: what opens today, and who brings it up. */
@@ -345,7 +348,7 @@ export class Camp {
   private snapshot(morning = true) {
     try {
       const data: Record<string, string> = {};
-      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (k.startsWith('bf.') && k !== 'bf.snap') data[k] = localStorage.getItem(k)!; }
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (k.startsWith('bf.') && !KEEP.includes(k)) data[k] = localStorage.getItem(k)!; }
       // taken at dusk: put the clock back to the morning so a retry still has the day to prepare
       if (!morning && data['bf.camp']) { const c = JSON.parse(data['bf.camp']); c.hour = 6; data['bf.camp'] = JSON.stringify(c); }
       localStorage.setItem('bf.snap', JSON.stringify({ day: this.day, data }));
@@ -357,13 +360,14 @@ export class Camp {
     this.over = true;
     let day = this.day;
     try { day = JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day ?? day; } catch { /* keep */ }
+    music.stop(1); music.sting('fireout');
     this.banner('首領夜失敗', `營火被撲滅了……${'4 秒後回到第 ' + day + ' 天早上重來'}`, true);
     setTimeout(() => {
       try {
         const snap = JSON.parse(localStorage.getItem('bf.snap') ?? 'null');
         if (snap?.data) {
-          for (const k of Object.keys(localStorage)) if (k.startsWith('bf.') && k !== 'bf.snap') localStorage.removeItem(k);
-          for (const [k, v] of Object.entries(snap.data as Record<string, string>)) localStorage.setItem(k, v);
+          for (const k of Object.keys(localStorage)) if (k.startsWith('bf.') && !KEEP.includes(k)) localStorage.removeItem(k);
+          for (const [k, v] of Object.entries(snap.data as Record<string, string>)) if (!KEEP.includes(k)) localStorage.setItem(k, v);
         }
       } catch { /* nothing to restore */ }
       location.reload();
@@ -605,7 +609,7 @@ export class Camp {
     if (h >= 16 && !this.isNight && this.planDay !== this.day) this.makePlan();
     this.defense.playerHome = this.inCamp;
     this.defense.update(dt, time, camera, !this.over && (h >= PREP_H || this.isNight));
-    if (this.defense.done && !this.cheered) { this.cheered = true; this.toast('守住了！回營火按 R 睡覺', '#9ff0a0'); }
+    if (this.defense.done && !this.cheered) { this.cheered = true; music.sting('held'); this.toast('守住了！回營火按 R 睡覺', '#9ff0a0'); }
     for (const p of this.plots) for (const o of p.lights) o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1);
 
     this.tickThieves(dt);

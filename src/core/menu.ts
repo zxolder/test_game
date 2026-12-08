@@ -1,0 +1,211 @@
+// Title screen, Esc pause menu, settings and the F1 key help (music & menu spec v1).
+// One capture listener sees every key first: while the title or a menu page is up it takes all keys, so the game
+// never moves behind it; otherwise Esc opens the pause menu only when no game window is open.
+import logoUrl from '../world/art/title-logo.png';
+import { ac } from './sfx';
+import { music } from './music';
+import { settings, saveSettings } from './settings';
+import { safeGfx } from './safeGfx';
+import { drawSprite } from '../camp/beastCard';
+
+export interface MenuDeps {
+  /** a game window (dialogue, building menu, bag, map...) is open: Esc belongs to it */
+  anyWindow(): boolean;
+  day(): number; hour(): number;
+  /** why 存檔並回標題 is not allowed right now ('' = allowed) */
+  quitBlock(): string;
+  save(): void;
+}
+type Page = 'pause' | 'settings' | 'help' | 'confirm';
+/** saves outside the game data: a new game keeps them */
+const KEEP = ['bf.settings', 'bf.safegfx'];
+const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating';
+const clock = (h: number) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+
+const k = (s: string, cls = '') => `<kbd class="key${cls}">${s}</kbd>`;
+const W = (s: string) => k(s, ' wide'), MOUSE = k('🖱', ' mouse');
+/** [caps, what, day it opens] — taken from the key handlers in the code */
+const HELP: [string, [string, string, number?][]][] = [
+  ['移動與視角', [
+    [k('W') + k('A') + k('S') + k('D'), '移動'], [W('Shift'), '跑步（耗體力）'], [W('Space'), '跳躍'],
+    [MOUSE + k('E'), '拖曳滑鼠或 E／Shift+E 轉視角，滾輪縮放'], [k('F'), '互動：採集、對話、建築、點亮遺跡'], [k('Q'), '閃躲'],
+  ]],
+  ['戰鬥', [
+    [k('Z'), '投石（點了焰劍斬：2 公尺內改揮劍）'], [k('C'), '締約（戰鬥外是收養）'], [k('X'), '逃跑'],
+    [k('1') + k('2') + k('3'), '紋章指令（點亮紋章盤大格才有）'], [k('Z'), '戰鬥外：向附近野生契獸挑戰'],
+  ]],
+  ['探索', [
+    [k('M'), '大地圖'], [W('Tab'), '契獸總覽'], [k('I'), '背包'], [k('J'), '委託'], [k('K'), '紋章盤'], [k('V'), '派駐信標', 3],
+  ]],
+  ['營地與夜晚', [
+    [k('B'), '升級建築', 2], [k('B'), '夜裡：築柵欄', 3], [k('G'), '切換防守點', 3], [k('N'), '18:00 後提前入夜'],
+    [k('R'), '營火旁睡覺'], [k('Z'), '夜襲時丟石頭'], [k('T') + k('H'), '野外過夜：T 插火把、H 用歸巢羽毛'],
+  ]],
+  ['系統', [[W('Esc'), '暫停（有視窗開著時先關視窗）'], [W('F1'), '按鍵說明'], [W('F9'), '相容畫面']]],
+];
+
+export class GameMenu {
+  title = false;
+  private stack: Page[] = [];
+  private veil = Object.assign(document.createElement('div'), { className: 'pveil' });
+  private ts = Object.assign(document.createElement('div'), { className: 'title-screen' });
+  private pressed = false;
+  private focus = 0;
+  deps?: MenuDeps;
+  /** the game is frozen: title or any menu page */
+  get paused() { return this.title || this.stack.length > 0; }
+
+  constructor() {
+    let skip = false; try { skip = sessionStorage.getItem('bf.notitle') === '1'; sessionStorage.removeItem('bf.notitle'); } catch { /* ignore */ }
+    if (!skip) this.showTitle(); else setTimeout(() => this.enterGame(), 0);
+    // any key or click unlocks the sound (browser rule)
+    const unlock = () => { ac(); };
+    addEventListener('pointerdown', unlock, { capture: true });
+    addEventListener('keydown', e => this.key(e), { capture: true });
+    this.veil.addEventListener('click', e => {
+      const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null; if (b && !(b as HTMLButtonElement).disabled) this.act(b.dataset.act!);
+    });
+    this.ts.addEventListener('click', e => {
+      const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (!this.pressed) return this.press();
+      if (b) this.act(b.dataset.act!);
+    });
+  }
+
+  // ------------------------------------------------------------------ keys
+  private key(e: KeyboardEvent) {
+    ac();
+    if (e.code === 'F1') e.preventDefault();
+    if (this.title && !this.stack.length) {
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (!this.pressed) { if (!e.repeat) this.press(); return; }
+      this.nav(e, this.ts); return;
+    }
+    if (this.stack.length) {
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape' || (e.code === 'F1' && this.top === 'help')) { if (!e.repeat) this.back(); e.preventDefault(); return; }
+      if (e.code === 'F1') { this.go('help'); return; }
+      this.nav(e, this.veil); return;
+    }
+    if (e.code === 'F1') { e.stopImmediatePropagation(); this.open('help'); return; }
+    if (e.code !== 'Escape' || e.repeat) return;
+    // Esc: the open window closes first (each window handles its own Esc); the commission list has none, close it here
+    const q = document.querySelector('.qpanel'); if (q) { q.remove(); e.stopImmediatePropagation(); return; }
+    if (this.deps?.anyWindow() || document.querySelector(WIN)) return;
+    e.stopImmediatePropagation(); this.open('pause');
+  }
+  /** arrows move the gold focus, Enter/Space/F press it, left/right move a slider */
+  private nav(e: KeyboardEvent, root: HTMLElement) {
+    const items = [...root.querySelectorAll<HTMLElement>('.pbtn:not(:disabled), .pslider, .ptoggle')];
+    if (!items.length) return;
+    const up = e.code === 'ArrowUp' || e.code === 'KeyW', down = e.code === 'ArrowDown' || e.code === 'KeyS';
+    if (up || down) { e.preventDefault(); this.focus = (this.focus + (down ? 1 : -1) + items.length) % items.length; return this.paintFocus(root); }
+    const it = items[Math.min(this.focus, items.length - 1)];
+    if (it.classList.contains('pslider') && /^(ArrowLeft|ArrowRight|KeyA|KeyD)$/.test(e.code)) {
+      e.preventDefault(); const s = it as HTMLInputElement; s.value = String(Math.max(0, Math.min(100, +s.value + (/Right|KeyD/.test(e.code) ? 5 : -5)))); s.dispatchEvent(new Event('input')); return;
+    }
+    if (/^(Enter|Space|KeyF|NumpadEnter)$/.test(e.code) && !e.repeat) {
+      e.preventDefault();
+      if (it.classList.contains('ptoggle')) { const c = it.querySelector('input')!; c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
+      else it.click();
+    }
+  }
+  private paintFocus(root: HTMLElement) {
+    const items = [...root.querySelectorAll<HTMLElement>('.pbtn:not(:disabled), .pslider, .ptoggle')];
+    items.forEach((el, i) => el.classList.toggle('focus', i === this.focus));
+    const f = items[this.focus]; if (f?.matches('.pslider')) f.focus({ preventScroll: true }); else (document.activeElement as HTMLElement | null)?.blur?.();
+  }
+
+  // ------------------------------------------------------------------ pages
+  private get top() { return this.stack[this.stack.length - 1]; }
+  private open(p: Page) { this.stack = [p]; music.duck(true); this.render(); }
+  private go(p: Page) { this.stack.push(p); this.focus = 0; this.render(); }
+  private back() {
+    const was = this.stack.pop(); this.focus = 0;
+    if (!this.stack.length) { this.veil.remove(); if (!this.title) music.duck(false); if (this.title) { this.focus = was === 'settings' ? 2 : was === 'help' ? 3 : 0; this.paintTitle(); } return; }
+    this.render();
+  }
+  private close() { this.stack = []; this.veil.remove(); music.duck(false); }
+  private act(a: string) {
+    switch (a) {
+      case 'resume': return this.close();
+      case 'settings': case 'help': case 'confirm': return this.go(a);
+      case 'back': return this.back();
+      case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
+      case 'continue': return this.enterGame();
+      case 'new': return this.hasSave() ? this.go('confirm') : this.newGame();
+      case 'wipe': return this.newGame();
+    }
+  }
+  private render() {
+    const p = this.top, d = this.deps;
+    let h = '';
+    if (p === 'pause') {
+      const why = d?.quitBlock() ?? '';
+      h = `<div class="pmenu"><h2>暫停</h2><div class="sub">第 ${d?.day() ?? 1} 天 · ${clock(d?.hour() ?? 7)}　遊戲時間已停止</div>
+        <button class="pbtn" data-act="resume">繼續</button><button class="pbtn" data-act="help">按鍵說明</button><button class="pbtn" data-act="settings">設定</button>
+        <button class="pbtn danger" data-act="quit" ${why ? 'disabled' : ''}>存檔並回標題</button>${why ? `<div class="sub" style="margin:6px 0 0">${why}</div>` : ''}
+        <div class="foot">Esc 繼續</div></div>`;
+    } else if (p === 'settings') {
+      const sl = (id: keyof typeof settings, name: string) => `<div class="prow"><label for="s_${id}">${name}</label><input id="s_${id}" class="pslider" type="range" min="0" max="100" step="1" value="${settings[id]}" data-k="${id}" style="--v:${settings[id]}"><output>${settings[id]}</output></div>`;
+      h = `<div class="pmenu"><h2>設定</h2><div class="sub">存在這台電腦上，開新遊戲也會保留</div>
+        ${sl('master', '主音量')}${sl('music', '音樂')}${sl('amb', '環境音')}${sl('sfx', '音效')}
+        <hr>${sl('sens', '視角靈敏度')}
+        <div class="prow"><label>相容畫面</label><label class="ptoggle"><input type="checkbox" ${safeGfx.on ? 'checked' : ''}><span></span></label><output></output><small>同 F9。畫面破圖或全黑時打開；關掉會重新載入。</small></div>
+        <hr><button class="pbtn" data-act="back">返回</button><div class="foot">↑↓ 選擇 · ←→ 調整 · Esc 返回</div></div>`;
+    } else if (p === 'help') {
+      const day = d?.day() ?? 1;
+      h = `<div class="pmenu wide"><h2>按鍵說明</h2><div class="sub">走到東西旁邊時，畫面下方也會提示能按什麼</div><div class="keyhelp">${HELP.map(([g, rows]) => `<section><h3>${g}</h3>${rows.map(([caps, what, open]) => {
+        const off = open !== undefined && day < open && !this.title;
+        return `<div class="k${off ? ' off' : ''}"><span class="caps">${off ? caps.replace(/class="key/g, 'class="key off') : caps}</span><span>${what}</span>${open !== undefined && (off || this.title) ? `<span class="when">第 ${open} 天開放</span>` : ''}</div>`;
+      }).join('')}</section>`).join('')}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
+    } else if (p === 'confirm') {
+      h = `<div class="pmenu"><h2>新遊戲</h2><div class="sub">會覆蓋現有存檔（設定會保留）</div>
+        <button class="pbtn" data-act="back">取消</button><button class="pbtn danger" data-act="wipe">覆蓋並開始</button><div class="foot">Esc 取消</div></div>`;
+    }
+    this.veil.innerHTML = h;
+    if (!this.veil.isConnected) document.body.appendChild(this.veil);
+    this.veil.querySelectorAll<HTMLInputElement>('.pslider').forEach(s => s.addEventListener('input', () => {
+      const v = +s.value; (settings as unknown as Record<string, number>)[s.dataset.k!] = v; s.style.setProperty('--v', String(v)); s.nextElementSibling!.textContent = String(v); saveSettings();
+    }));
+    this.veil.querySelector<HTMLInputElement>('.ptoggle input')?.addEventListener('change', () => safeGfx.toggle());
+    this.paintFocus(this.veil);
+  }
+
+  // ------------------------------------------------------------------ title
+  private hasSave() { try { return !!(localStorage.getItem('bf.camp') || localStorage.getItem('bf.party')); } catch { return false; } }
+  private showTitle() {
+    this.title = true; document.body.classList.add('titling');
+    const s = Math.max(2, Math.min(4, Math.floor(Math.min(innerWidth / 260, innerHeight / 220))));
+    this.ts.style.setProperty('--s', String(s));
+    this.ts.innerHTML = `<div><img class="logo" src="${logoUrl}" alt="契獸邊境 碎空群島"><div class="press">按任意鍵開始</div></div>`;
+    document.body.appendChild(this.ts);
+  }
+  private press() { this.pressed = true; ac(); music.play('title', 1.5); this.focus = 0; this.paintTitle(); }
+  private paintTitle() {
+    const save = this.hasSave(); let info = '';
+    if (save) try {
+      const c = JSON.parse(localStorage.getItem('bf.camp') ?? '{}'), party = (JSON.parse(localStorage.getItem('bf.party') ?? '[]') as { sp: string; shiny: boolean; stay?: boolean }[]).filter(m => !m.stay).slice(0, 3);
+      info = `<div class="save">第 ${c.day ?? 1} 天 · ${clock(c.hour ?? 7)}${party.map((m, i) => `<canvas width="64" height="64" data-i="${i}" data-sp="${m.sp}" data-sh="${m.shiny ? 1 : 0}"></canvas>`).join('')}</div>`;
+    } catch { /* no info */ }
+    this.ts.innerHTML = `<div><img class="logo" src="${logoUrl}" alt="契獸邊境 碎空群島"><div class="opts">
+      ${save ? `<button class="pbtn" data-act="continue">繼續</button>${info}` : ''}
+      <button class="pbtn" data-act="new">新遊戲</button><button class="pbtn" data-act="settings">設定</button><button class="pbtn" data-act="help">按鍵說明</button></div></div>`;
+    // the logo already dropped in once
+    (this.ts.querySelector('.logo') as HTMLElement).style.animation = 'none';
+    this.ts.querySelectorAll<HTMLCanvasElement>('.save canvas').forEach(cv => { try { drawSprite(cv, cv.dataset.sp!, cv.dataset.sh === '1', 0); } catch { /* no sprite */ } });
+    this.paintFocus(this.ts);
+  }
+  private enterGame() {
+    this.title = false; this.ts.remove(); document.body.classList.remove('titling'); this.close();
+    if (!settings.seenHelp) {
+      settings.seenHelp = true; saveSettings();
+      const t = Object.assign(document.createElement('div'), { className: 'f1tip' }); t.innerHTML = `<kbd class="key wide">F1</kbd> 按鍵說明`;
+      document.body.appendChild(t); setTimeout(() => t.remove(), 10000);
+    }
+  }
+  private newGame() {
+    try { for (const key of Object.keys(localStorage)) if (key.startsWith('bf.') && !KEEP.includes(key)) localStorage.removeItem(key); sessionStorage.setItem('bf.notitle', '1'); } catch { /* ignore */ }
+    location.reload();
+  }
+}
