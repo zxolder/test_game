@@ -11,7 +11,6 @@ import skillUrl from './art/crest/skill-icons.png';
 import smallUrl from './art/crest/crest-small.png';
 import emblemUrl from './art/crest/emblem.png';
 import starUrl from './art/crest/star.png';
-import slashUrl from './art/crest/slash.png';
 import dustUrl from './art/crest/dust.png';
 
 import notableUrl from './art/crest/notable.png';
@@ -120,7 +119,7 @@ export class Emblem {
     battle.heroTag = () => this.free() > 0 ? `<img class="crestdot" src="${emblemUrl}" title="有 ${this.free()} 點紋章沒用（按 K）">` : '';
     // 迎擊: being hit resets the dodge (once every 10 s)
     battle.onHeroHit = () => { if (perk('n_parry') && this.parryT <= 0 && this.cd.roll > 0) { this.cd.roll = 0; this.parryT = 10; } };
-    battle.onSwing = whirl => this.fxAt(slashUrl, 64, 4, 0.07, whirl ? 1.5 : 1, whirl);
+    // the sword's flame arc is drawn in the hero's action sheet now (no separate slash effect)
     // first run on an old save: everything already achieved counts (a 「補發」 toast)
     if (!this.s.seen) { const now = this.tally(), n = this.earned(now); this.s.seen = now; this.save(); if (n) setTimeout(() => this.toast(n, '補發：已完成的締約、遺跡、巢主與委託'), 1500); }
     // the board changed shape (v4): an old board's cells are gone, so every point goes back
@@ -342,6 +341,7 @@ export class Emblem {
   private cmd(i: number) {
     const c = CMDS[i]; if (!perk(c.id) || this.cd[c.id] > 0) return;
     if (!this.battle.command(c.id)) return;
+    this.battle.heroAct?.('cast');
     this.cd[c.id] = c.cd * HERO.cdMul;
   }
   private renderBar() {
