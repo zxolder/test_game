@@ -31,6 +31,10 @@ import { Placement } from './placement';
 import { music } from '../core/music';
 import { lordTitle } from '../world/lordTitle';
 import { perk } from '../world/heroPerks';
+import { BuildCard, BuildPanel, askNight, buildTip, diffLine, short, type BInfo, type UIHost } from './campUI';
+import { settings, saveSettings } from '../core/settings';
+import { ELEMENT_INFO } from '../creatures/species';
+import { LAYOUT } from './defense';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
 // fixed plots around the campfire, and every night wild creatures raid the camp. After night five the
@@ -51,15 +55,24 @@ const COSTS: Record<string, Cost[]> = {
   farm: [{ wood: 4, berry: 3 }, { wood: 10, berry: 5 }, { wood: 15, stone: 6, berry: 8 }],
   wall: [{ wood: 8 }, { wood: 18 }, { stone: 20, crystal: 2 }],
 };
-const EFFECT: Record<string, string[]> = {
-  campfire: ['睡覺回復隊伍 50% 體力', '睡覺回復 75%', '睡覺回復全部體力'],
-  den: [1, 2, 3, 4, 5, 6].map(l => `出營 ${DEN_OUT[l]} 隻 · 留守 ${DEN_STAY[l]} 隻`),
-  storage: ['每次採集 +1', '每次採集 +1', '每次採集 +2'],
-  forge: ['締約成功率 +8%', '締約成功率 +16%', '締約成功率 +24%'],
-  tower: ['小地圖視野變大', '視野再變大', '視野最大，夜襲提早預警'],
-  farm: ['每天早上收成 2 漿果', '每天 4 漿果', '每天 7 漿果'],
-  wall: ['營火旁多一道矮牆', '每波夜襲少 1 隻', '每波少 1 隻，柵欄耐久 +50%'],
+/** Building card rows (camp UI spec table D): label and value at a level, from the numbers the code really uses. */
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const charmsAt = (l: number) => { const n = CHARM_KINDS.filter(k => CHARM[k].forge <= l).map(k => CHARM[k].name); return !n.length ? '—' : n.length >= CHARM_KINDS.length ? `全部 ${n.length} 種` : n.join('・'); };
+const ROWS: Record<string, (l: number) => [string, string][]> = {
+  campfire: l => [['睡覺回復', l ? pct([0.5, 0.75, 1][l - 1]) : '—'], ['水屬性契獸工作', '回復 +25%']],
+  den: l => [['出營', `${DEN_OUT[l]} 隻`], ['留守', `${DEN_STAY[l]} 隻`]],
+  storage: l => [['背包上限', `每樣 ${[20, 40, 60, 99][l]}`], ['每次採集', l ? `+${[0, 1, 1, 2][l]}` : '—']],
+  forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
+  tower: l => [['小地圖視野', `半徑 ${(7 + 2 * l) * 2} m`], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
+  farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—']],
+  wall: l => [['可擺柵欄', `${LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`], ['夜襲敵數', l >= 2 ? '每波 −1 隻' : '—']],
 };
+const WHAT: Record<string, string> = {
+  campfire: '睡覺回復、料理，夜裡要守住它', den: '決定能帶幾隻出營、幾隻留守', storage: '背包每樣能裝多少、每次採集多拿多少',
+  forge: '提高締約成功率，用素材打護符', tower: '小地圖看得更遠，提供遠程高台和夜襲預警', farm: '每天早上自動收成漿果', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
+};
+/** how high each building's head mark floats */
+const HEAD: Record<string, number> = { campfire: 1.8, den: 3.2, storage: 2.5, forge: 2.6, tower: 5.2, farm: 1.5, wall: 2.4 };
 // plots around the campfire; buildings face the fire
 const PLOTS: Record<string, [number, number]> = {
   campfire: [CAMP.x, CAMP.z], den: [CAMP.x - 6, CAMP.z - 3], storage: [CAMP.x + 6, CAMP.z - 3],
@@ -108,6 +121,12 @@ export class Camp {
   private prompt = document.createElement('div');
   private fade = document.createElement('div');
   private near: Plot | null = null;
+  bldCard!: BuildCard;
+  panel!: BuildPanel;
+  private heads = Object.assign(document.createElement('div'), { className: 'bheads' });
+  private headEls = new Map<string, { el: HTMLDivElement; html: string }>();
+  private uiT = 0;
+  private tipDone = (() => { try { return localStorage.getItem('bf.tip.build') === '1'; } catch { return true; } })();
   stats = { raidsBeaten: 0, stolen: 0 };
   private watch = false; // the player pressed N: let the sun go down
   night: WildNight;
@@ -142,10 +161,13 @@ export class Camp {
     this.clock.className = 'clock'; this.prompt.className = 'prompt'; this.fade.className = 'fade';
     document.body.append(this.clock, this.prompt, this.fade);
     addEventListener('keydown', e => {
-      // B: upgrade the building you stand at, anywhere else in camp the layout mode (posts, fences)
-      if (e.code === 'KeyB' && !this.placement?.open) { if (this.near) this.upgrade(); else this.placement?.toggle(); }
-      if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near?.id === 'den' && (this.lv.den ?? 0) > 0 && !this.roster.open) this.roster.toggle();
-      else if (e.code === 'KeyF' && !this.menuEl.isConnected && this.near && MENUS.includes(this.near.id) && (this.lv[this.near.id] ?? 0) > 0) { if (this.damaged.includes(this.near.id)) this.toast('受損了，先按 B 修理', '#ff8a7a'); else this.openMenu(this.near.id); }
+      // B anywhere in camp: the 營地建設 panel (it closes itself on B / Esc); F at a building: its card
+      if (e.code === 'KeyB' && !this.placement?.open && !this.panel.open && !e.repeat) {
+        if (this.over || this.battle.active) return;
+        if (Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24) return this.toast('回營地才能開營地建設', '#ffd27a');
+        this.bldCard.close(); this.menuEl.remove(); this.panel.toggle();
+      }
+      if (e.code === 'KeyF' && !e.repeat && this.near && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) this.bldCard.show(this.near.id);
       else if (this.menuEl.isConnected && e.code === 'Escape' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
       else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
       else if (this.menuEl.isConnected && e.code === 'Backspace' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
@@ -159,11 +181,23 @@ export class Camp {
     });
     this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
     this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire').map(o => ({ x: o.x, z: o.z }));
+    this.defense.towerLv = () => this.lv.tower ?? 0;
+    this.defense.syncHigh();
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
-      block: () => this.over ? '　' : this.day < 3 ? '第 1–2 夜由你帶出營隊伍迎擊；防守點和柵欄第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
-        : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '',
+      block: () => this.placeWhy(),
     });
+    const host: UIHost = {
+      ids: ['campfire', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
+      info: id => this.binfo(id), inv: () => this.explore.inv,
+      upgrade: id => this.doUpgrade(id), repair: id => this.doRepair(id), func: id => this.func(id),
+      near: () => this.near?.id ?? null, placeBlock: () => this.placeWhy(),
+      openPlace: t => this.placement?.openTab(t), posts: () => this.postsInfo(),
+      buildPlat: () => { const w = this.placeWhy(); if (w.trim()) return w; const r = this.defense.buildPlatform(); if (!r) this.toast(`高台蓋好了（木材 -${Defense.PLAT_COST.wood}、石材 -${Defense.PLAT_COST.stone}）。進入擺放可以移動它`, '#ffe7a0'); return r; },
+      toast: (t, c) => this.toast(t, c),
+    };
+    this.bldCard = new BuildCard(host); this.panel = new BuildPanel(host, this.bldCard);
+    document.body.appendChild(this.heads);
     this.defense.onBoss = () => this.clearChapter();
     this.defense.onFireOut = () => this.chiefFail();
     // knocked down during the night raid: the fire burns low (posts fight at 70%) and you wake beside it 10 s later
@@ -254,14 +288,17 @@ export class Camp {
     for (const r of Object.keys(base) as Res[]) c[r] = Math.max(1, Math.ceil(base[r]! * 0.3));
     return c;
   }
-  private repair(p: Plot) {
-    if (this.isNight || this.hour >= PREP_H) return this.toast('白天才能修理', '#ffd27a');
-    const cost = this.repairCost(p.id);
-    for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return this.toast(`${RES_INFO[r].name} 不夠`, '#ff8a7a');
+  /** '' = repaired, otherwise why not */
+  private doRepair(id: string): string {
+    const p = this.plots.find(o => o.id === id); if (!p || !this.damaged.includes(id)) return '';
+    if (this.isNight || this.hour >= PREP_H) return '白天才能修理';
+    const cost = this.repairCost(id);
+    for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return `${RES_INFO[r].name}不夠（差 ${cost[r]! - this.explore.inv[r]}）`;
     for (const r of Object.keys(cost) as Res[]) this.explore.spend(r, cost[r]!);
-    this.damaged = this.damaged.filter(id => id !== p.id);
+    this.damaged = this.damaged.filter(o => o !== id);
     this.build(p); this.apply(); this.save();
-    this.toast(`${BUILDINGS.find(b => b.id === p.id)!.name} 修好了`, '#9ff0a0');
+    this.toast(`${BUILDINGS.find(b => b.id === id)!.name} 修好了`, '#9ff0a0');
+    return '';
   }
   private tickThieves(dt: number) {
     const cam = this.battle.cam;
@@ -321,22 +358,73 @@ export class Camp {
     return (Object.keys(c) as Res[]).map(r => `<span class="${this.explore.inv[r] >= c[r]! ? '' : 'short'}">${RES_INFO[r].name} ${c[r]}</span>`).join(' ') || '免費';
   }
 
-  private upgrade() {
-    const p = this.near; if (!p || this.over) return;
-    if (this.damaged.includes(p.id)) return this.repair(p);
-    const lv = this.lv[p.id] ?? 0; if (lv >= (MAX_LV[p.id] ?? 3)) return;
-    if (lv === 0 && this.day < (UNLOCK_DAY[p.id] ?? 1)) return this.toast(`${BUILDINGS.find(b => b.id === p.id)!.name}第 ${UNLOCK_DAY[p.id]} 天開放`, '#ffd27a');
-    const locked = lv === 0 ? this.lock(p.id) : null; if (locked) return this.toast(locked, '#ffd27a');
-    if (lv >= (CH1_LV[p.id] ?? 99)) return this.toast('需要第 2 章的素材才能再升級', '#ffd27a');
-    const cost = COSTS[p.id][lv];
-    const cap = this.explore.cap?.() ?? 99;
-    for (const r of Object.keys(cost) as Res[]) if (cost[r]! > cap) return this.toast(`${RES_INFO[r].name}要 ${cost[r]}，超過背包上限 ${cap}，先升級倉庫`, '#ff8a7a');
-    for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return this.toast(`${RES_INFO[r].name} 不夠`, '#ff8a7a');
+  /** Everything the building card and the panel show about one building. */
+  private binfo(id: string): BInfo {
+    const b = BUILDINGS.find(x => x.id === id)!, lv = this.lv[id] ?? 0, max = MAX_LV[id] ?? 3, cap = CH1_LV[id] ?? 99;
+    const nextLv = lv < max ? lv + 1 : null, now = ROWS[id](lv), nx = nextLv ? ROWS[id](nextLv) : null;
+    const rows = now.map(([k, v], n) => [k, v, nx ? nx[n][1] : null] as [string, string, string | null]);
+    let state: BInfo['state'] = 'ok', lock: string | undefined;
+    const story = lv === 0 ? this.lock(id) : null;
+    if (lv > 0 && this.damaged.includes(id)) state = 'hurt';
+    else if (lv >= max) state = 'max';
+    else if (lv >= cap) { state = 'cap'; lock = `第 1 章最高 Lv${cap}（Lv${lv + 1} 要第 2 章的素材）`; }
+    else if (lv === 0 && this.day < (UNLOCK_DAY[id] ?? 1)) { state = 'day'; lock = `第 ${UNLOCK_DAY[id]} 天開放`; }
+    else if (story) { state = 'story'; lock = story; }
+    else if (cap < max) lock = `第 1 章最高 Lv${cap}`;
+    const i: BInfo = { id, name: b.name, lv, max, what: WHAT[id], rows, nextLv, state, lock };
+    if (state === 'ok') i.cost = COSTS[id][lv];
+    if (state === 'hurt') { i.repair = this.repairCost(id); if (this.isNight || this.hour >= PREP_H) i.repairNote = '白天才能修'; }
+    const j = JOBS.find(o => o.id === id), w = this.worker(id);
+    if (w && j) i.work = `${w.nick ?? w.c.name} 工作中：${j.effect}`;
+    else if (j && lv > 0 && state !== 'hurt') i.workHint = `可派${j.els.map(e => ELEMENT_INFO[e].name).join('／')}屬性留守契獸：${j.effect}`;
+    if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
+    return i;
+  }
+  /** can be upgraded right now, resources included (the gold arrow) */
+  private upNow(i: BInfo) {
+    if (i.state !== 'ok' || short(i.cost, this.explore.inv)) return false;
+    const cap = this.explore.cap?.() ?? 99; return !Object.values(i.cost ?? {}).some(n => n! > cap);
+  }
+  /** '' = built or upgraded, otherwise why not */
+  private doUpgrade(id: string): string {
+    const p = this.plots.find(o => o.id === id), i = this.binfo(id); if (!p || this.over) return '　';
+    if (i.state !== 'ok') return i.lock ?? (i.state === 'max' ? '已經最高等級' : '還不能升級');
+    const cost = i.cost!, cap = this.explore.cap?.() ?? 99, lv = i.lv;
+    for (const r of Object.keys(cost) as Res[]) if (cost[r]! > cap) return `${RES_INFO[r].name}要 ${cost[r]}，超過背包上限 ${cap}，先升級倉庫`;
+    for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return `${RES_INFO[r].name}不夠（差 ${cost[r]! - this.explore.inv[r]}）`;
     for (const r of Object.keys(cost) as Res[]) this.explore.spend(r, cost[r]!);
-    this.lv[p.id] = lv + 1;
+    const oldMax = this.defense.fenceMax;
+    this.lv[id] = lv + 1;
     this.build(p); this.apply(); this.save();
-    const b = BUILDINGS.find(x => x.id === p.id)!;
-    this.toast(`${lv ? '升級' : '蓋好了'}：${b.name} Lv${lv + 1}（${EFFECT[p.id][lv]}）`, '#ffe7a0');
+    if (id === 'wall') this.defense.rescaleFences(oldMax);
+    if (id === 'tower') this.defense.syncHigh();
+    sfx('levelup');
+    this.toast(`${lv ? '升級' : '蓋好了'}：${i.name} Lv${lv + 1}（${diffLine(i, false).replace(/^[^：]*：/, '')}）`, '#ffe7a0');
+    if (id === 'tower' && this.defense.platBuildable) setTimeout(() => this.toast(`可以多蓋 1 座遠程高台（B → 防守點，木材 ${Defense.PLAT_COST.wood}、石材 ${Defense.PLAT_COST.stone}）`, '#bfe6ff'), 1200);
+    return '';
+  }
+  /** a building's own function from its card */
+  private func(id: string) {
+    if (id === 'den') { if (!this.roster.open) this.roster.toggle(); }
+    else if (MENUS.includes(id)) this.openMenu(id);
+  }
+  /** why posts and fences can't be placed now ('' = they can) */
+  private placeWhy() {
+    return this.over ? '　' : this.day < 3 ? '第 1–2 夜由你帶出營隊伍迎擊；防守點和柵欄第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
+      : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '';
+  }
+  private postsInfo() {
+    const d = this.defense, who = (s: Defense['slots'][number]) => s.hero ? '主角' : s.member ? (s.member.nick ?? s.member.c.name) : '空';
+    const up = d.platUp(), allowed = d.platAllowed(), wl = this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
+    return {
+      melee: d.slots.filter(s => s.kind === 'melee').map(s => ({ name: s.name, who: who(s) })),
+      high: d.highs.map((s, k) => d.slots.includes(s) ? { name: s.name, who: who(s), state: 'up' as const }
+        : k === up && k < allowed ? { name: `高台 ${k + 1}`, who: '', state: 'build' as const }
+        : { name: `高台 ${k + 1}`, who: '', state: 'lock' as const, need: k < allowed ? '先蓋前一座' : `瞭望塔 Lv${k + 1}${k ? '後可蓋' : ''}` }),
+      platCost: { ...Defense.PLAT_COST },
+      fence: { used: d.fences.length, max: d.segBudget(), hp: d.fenceMax, wood: LAYOUT.segWood, wallLv: wl,
+        next: wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25、每波夜襲少 1 隻' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
+    };
   }
 
   // ------------------------------------------------------------------ day and night
@@ -348,10 +436,14 @@ export class Camp {
   // the clock no longer waits at dusk: night falls on its own at 19:30 (N skips straight to it)
   private get holding() { return false; }
 
+  /** N: only by the campfire, from 18:00, after a confirm (unless 「不再詢問」 was ticked) */
   private beginWatch() {
-    if (this.over || !this.inCamp || this.hour < PREP_H - 0.01 || this.hour >= NIGHT_H || this.watch) return;
-    this.watch = true; this.hour = NIGHT_H - 0.01;
-    this.toast('太陽下山了，準備守夜', '#ffd27a');
+    if (this.over || !this.inCamp || this.hour >= NIGHT_H || this.hour < 6 || this.watch || this.battle.active) return;
+    if (this.near?.id !== 'campfire') return this.toast('走到營火旁按 N 才能提早入夜', '#ffd27a');
+    if (this.hour < PREP_H - 0.01) return this.toast('18:00 黃昏以後才能提早入夜', '#ffd27a');
+    const go = () => { if (this.watch || this.hour >= NIGHT_H) return; this.watch = true; this.hour = NIGHT_H - 0.01; this.toast('太陽下山了，準備守夜', '#ffd27a'); };
+    if (settings.skipNightAsk) return go();
+    askNight(never => { if (never) { settings.skipNightAsk = true; saveSettings(); } go(); });
   }
 
   /** Every morning a copy of the save, so a lost boss night can go back to that morning. */
@@ -498,7 +590,7 @@ export class Camp {
     if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
     this.battle.dayXp = 0;
     this.battle.save();
-    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天按 B 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save(); this.snapshot();
   }
 
@@ -645,31 +737,39 @@ export class Camp {
     for (const p of this.plots) { const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
     this.near = best;
     if (this.menuEl.isConnected && best?.id !== this.menuId) this.menuEl.remove();
-    if (best && !this.battle.active && !this.over && !this.quiet) {
-      const lv = this.lv[best.id] ?? 0, b = BUILDINGS.find(x => x.id === best!.id)!;
-      const lines = [`<b>${b.name}${lv ? ` Lv${lv}` : '（空地）'}</b>`];
-      if (lv > 0 && MENUS.includes(best.id) && !this.damaged.includes(best.id)) lines.push(`<kbd>F</kbd> ${MENU_NAME[best.id]}`);
-      if (lv > 0 && best.id === 'den') lines.push('<kbd>F</kbd> 契獸總覽（出營／留守／工作）');
-      if (this.damaged.includes(best.id)) lines.push(`<span style="color:#ff9a8a">⚠ 受損：效果失效</span><br><kbd>B</kbd> 修理：${this.costText(this.repairCost(best.id))}${this.isNight || this.hour >= PREP_H ? '<br><small>白天才能修</small>' : ''}`);
-      else if (lv === 0 && this.day < (UNLOCK_DAY[best.id] ?? 1)) lines.push(`<small>🔒 第 ${UNLOCK_DAY[best.id]} 天開放</small>`);
-      else if (lv >= (CH1_LV[best.id] ?? 99) && lv < (MAX_LV[best.id] ?? 3)) lines.push(`<small>🔒 Lv${lv + 1}：需要第 2 章的素材<br>${EFFECT[best.id][lv]}</small>`);
-      else if (lv < (MAX_LV[best.id] ?? 3)) lines.push(`<kbd>B</kbd> ${lv ? '升級' : '建造'}：${this.costText(COSTS[best.id][lv])}<br><small>${EFFECT[best.id][lv]}</small>`);
-      else lines.push('<small>已經是最高等級</small>');
-      if (best.id === 'campfire') lines.push(this.isNight ? (this.raiders().length || this.foesLeft ? '<small>夜襲者還沒清完，守住後才能睡</small>' : '<kbd>R</kbd> 睡覺到天亮') : this.hour >= PREP_H ? '<kbd>N</kbd> 不等了，馬上入夜' : '<small>19:30 自動入夜</small>');
-      const v = new THREE.Vector3(best.x, 2.4, best.z).project(camera);
-      this.prompt.style.display = '';
-      this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
-      this.prompt.innerHTML = lines.join('<br>');
-    } else this.prompt.style.display = 'none';
-    if (this.menuEl.isConnected || this.bag.open) this.prompt.style.display = 'none';
+    if (this.bldCard.open && ((!this.bldCard.remote && best?.id !== this.bldCard.id) || this.battle.active || this.over)) this.bldCard.close();
+    if (this.panel.open && (this.battle.active || this.over)) this.panel.close();
+    this.prompt.style.display = 'none';
+    // marks above buildings: a gold arrow when it can be upgraded now, a red 「！」 when damaged; up close the
+    // nameplate (name, level, F 查看) and, at the campfire, N / R
+    const busy = this.battle.active || this.over, ui = this.bldCard.open || this.panel.open || this.menuEl.isConnected || this.bag.open;
+    for (const p of this.plots) {
+      let o = this.headEls.get(p.id);
+      if (!o) { o = { el: Object.assign(document.createElement('div'), { className: 'bhead' }), html: '' }; this.heads.appendChild(o.el); this.headEls.set(p.id, o); }
+      const i = this.binfo(p.id), isNear = best === p && !ui && !this.quiet;
+      const mark = i.state === 'hurt' ? 'hurt' : this.upNow(i) ? 'up' : '';
+      const fire = p.id === 'campfire' ? (this.isNight ? (this.raiders().length || this.foesLeft ? '夜襲者還沒清完' : '<kbd>R</kbd>睡覺到天亮') : this.hour >= PREP_H ? '<kbd>N</kbd>提早入夜' : '') : '';
+      const html = busy || Math.hypot(p.x - pp.x, p.z - pp.z) > 45 ? '' : `${mark ? `<i class="bmark ${mark}"></i>` : ''}${isNear ? `<span class="hlabel near"><b>${i.name}</b> ${i.lv ? `Lv${i.lv}` : '空地'}<small><kbd>F</kbd>查看${fire ? ` · ${fire}` : ''}</small></span>` : ''}`;
+      if (html !== o.html) { o.html = html; o.el.innerHTML = html; }
+      if (!html) { o.el.style.display = 'none'; continue; }
+      const v = new THREE.Vector3(p.x, HEAD[p.id] ?? 3, p.z).project(camera);
+      o.el.style.display = v.z < 1 ? '' : 'none';
+      o.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+    }
+    this.uiT -= dt;
+    if (this.uiT <= 0) { this.uiT = 0.25; this.bldCard.render(); this.panel.render(); }
+    // day 2, the first build day: one small card on F and B
+    if (!this.tipDone && this.day >= 2 && this.inCamp && !this.isNight && !busy && !ui && !document.querySelector('.banner.show')) {
+      this.tipDone = true; try { localStorage.setItem('bf.tip.build', '1'); } catch { /* ignore */ } buildTip();
+    }
 
     const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10;
     const left = this.raiders().length + (this.defense.active ? this.defense.left : 0);
     const farM = Math.round(far);
     const goal = this.over ? '' : this.night.inWild ? '荒夜：T 點火把（木材 2）· H 歸巢羽回營（晶石 1）'
       : this.isNight ? (left ? `夜襲 ${left} 隻 · 守住營火` : '可以回營火按 R 睡覺')
-      : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），好了按 N`
-      : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、立柵欄（B），19:30 入夜（N 立刻開始）`
+      : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），好了到營火旁按 N`
+      : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），19:30 入夜（營火旁 N 提早）`
       : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
     this.clock.innerHTML = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>`;
   }

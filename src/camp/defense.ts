@@ -64,6 +64,13 @@ const zoneGeo = new THREE.RingGeometry(DETECT - 0.12, DETECT, 96).rotateX(-Math.
 
 export class Defense {
   slots: Slot[] = [];
+  /** all three high platforms, up or not (the ones up are also in `slots`) */
+  highs: Slot[] = [];
+  /** extra platforms built (the 2nd and 3rd, wood 6 + stone 3 each) */
+  plat = 0;
+  private savedPosts: Record<string, number> = {};
+  /** Set by the camp: the watchtower level (platforms allowed, Lv3 earlier raid warning). */
+  towerLv?: () => number;
   fences: Fence[] = [];
   foes: Foe[] = [];
   /** tonight's plan, announced at dusk */
@@ -125,7 +132,7 @@ export class Defense {
       m.position.set(x, y + 0.08, z); this.scene.add(m); return m;
     };
     // four melee posts with a lamp post each, two high platforms: default places, or where the player moved them (bf.layout)
-    const lay = (() => { try { return JSON.parse(localStorage.getItem('bf.layout') ?? 'null') as { posts?: Record<string, [number, number]>; fences?: Fence[] } | null; } catch { return null; } })();
+    const lay = (() => { try { return JSON.parse(localStorage.getItem('bf.layout') ?? 'null') as { posts?: Record<string, [number, number]>; fences?: Fence[]; plat?: number } | null; } catch { return null; } })();
     for (let i = 0; i < 4; i++) {
       // nudge a post sideways if it would land in (or right against) the house
       let deg = i * 90; while (inHouse(at(deg, POST_R).x, at(deg, POST_R).z, 2.2)) deg -= 5;
@@ -134,12 +141,22 @@ export class Defense {
       scene.add(zone);
       this.slots.push({ id: `p${i}`, name: '', kind: 'melee', deg, x: c.x, z: c.z, y: 0, mark: mark('melee', c.x, 0, c.z), zone });
     }
-    for (const deg of [45, 225]) { const h = at(deg, HIGH_R); this.slots.push({ id: `h${deg}`, name: '', kind: 'high', deg, x: h.x, z: h.z, y: HIGH_Y, mark: mark('high', h.x, HIGH_Y, h.z) }); }
-    for (const sl of this.slots) { const q = lay?.posts?.[sl.id]; if (q) { sl.x = q[0]; sl.z = q[1]; } this.placePost(sl, sl.x, sl.z); terrain.clearings.push({ x: sl.x, z: sl.z, r: 1.8 }); }
+    // high platforms: as many as the watchtower allows (Lv1/2/3 = 1/2/3); the ones not up yet wait in `highs`
+    for (const deg0 of [45, 225, 135]) {
+      let deg = deg0; while (inHouse(at(deg, HIGH_R).x, at(deg, HIGH_R).z, 2.2)) deg -= 5;
+      const h = at(deg, HIGH_R); this.highs.push({ id: `h${deg0}`, name: '', kind: 'high', deg, x: h.x, z: h.z, y: HIGH_Y, mark: mark('high', h.x, HIGH_Y, h.z) });
+    }
+    for (const sl of [...this.slots, ...this.highs]) { const q = lay?.posts?.[sl.id]; if (q) { sl.x = q[0]; sl.z = q[1]; } terrain.clearings.push({ x: sl.x, z: sl.z, r: 1.8 }); }
+    for (const sl of this.slots) this.placePost(sl, sl.x, sl.z);
+    for (const sl of this.highs) { sl.mark.visible = false; sl.name = `${dirName(angOf(sl.x, sl.z))}高台`; }
+    // platforms built beyond the first (paid); an old save had two free ones, so it keeps the second as built
+    const oldDay = (() => { try { return JSON.parse(localStorage.getItem('bf.camp') ?? '{}').day ?? 1; } catch { return 1; } })();
+    this.plat = lay?.plat ?? (lay || oldDay >= 3 ? 1 : 0);
     for (const f of lay?.fences ?? []) this.fences.push({ x: f.x, z: f.z, rot: f.rot, hp: f.hp, strong: f.strong, broke: f.broke });
     this.redrawFences();
     // remembered posts from last night (beasts staying at camp only)
     const saved = (() => { try { return JSON.parse(localStorage.getItem('bf.posts') ?? '{}') as Record<string, number>; } catch { return {}; } })();
+    this.savedPosts = saved;
     for (const s of this.slots) { const m = battle.party[saved[s.id]]; if (saved[s.id] != null && m?.stay) this.assign(s, m, true); }
     addEventListener('keydown', e => {
       if (e.code === 'KeyG') this.cycle();
@@ -195,11 +212,47 @@ export class Defense {
   plots?: () => { x: number; z: number }[];
   /** fence segments allowed: 10, +2 at wall Lv2, +2 more at Lv3 */
   segBudget() { const w = this.wallLv?.() ?? 0; return LAYOUT.baseSegs + (w >= 2 ? 2 : 0) + (w >= 3 ? 2 : 0); }
-  get fenceMax() { return (this.wallLv?.() ?? 0) >= 3 ? 225 : 150; }
+  /** each fence's durability: 150, ×1.25 at 圍牆工坊 Lv2, ×1.5 at Lv3 */
+  get fenceMax() { const w = this.wallLv?.() ?? 0; return w >= 3 ? 225 : w >= 2 ? 188 : 150; }
+  /** the wall workshop changed level: fences keep their share of durability */
+  rescaleFences(oldMax: number) {
+    if (oldMax === this.fenceMax) return;
+    for (const f of this.fences) if (!f.broke) f.hp = Math.round(f.hp * this.fenceMax / oldMax);
+    this.redrawFences(); this.saveLayout();
+  }
+  /** platforms the watchtower allows (0–3) and how many stand now */
+  platAllowed() { return Math.max(0, Math.min(3, this.towerLv?.() ?? 0)); }
+  platUp() { return Math.min(this.platAllowed(), this.platAllowed() ? 1 + this.plat : 0); }
+  /** the next platform can be built now (the tower allows more than stand) */
+  get platBuildable() { return this.platUp() < this.platAllowed(); }
+  static readonly PLAT_COST = { wood: 6, stone: 3 } as const;
+  buildPlatform(): string {
+    if (!this.platBuildable) return this.platAllowed() >= 3 ? '高台已經 3 座了' : `瞭望塔 Lv${this.platAllowed() + 1} 才能再蓋高台`;
+    const c = Defense.PLAT_COST;
+    if (this.explore.inv.wood < c.wood || this.explore.inv.stone < c.stone) return `要木材 ${c.wood}、石材 ${c.stone}`;
+    this.explore.spend('wood', c.wood); this.explore.spend('stone', c.stone); this.plat++; this.syncHigh(); this.saveLayout();
+    return '';
+  }
+  /** put up / take down platforms to match the watchtower: the ones beyond the count are put away (their beast steps off) */
+  syncHigh() {
+    const n = this.platUp();
+    this.highs.forEach((sl, i) => {
+      const up = this.slots.includes(sl);
+      if (i < n && !up) {
+        this.slots.push(sl); this.placePost(sl, sl.x, sl.z);
+        const m = this.battle.party[this.savedPosts[sl.id]]; if (this.savedPosts[sl.id] != null && m?.stay && !this.slots.some(o => o.member === m)) this.assign(sl, m, true);
+      } else if (i >= n && up) {
+        if (sl.member) { sl.member.post = undefined; sl.member.roam = false; sl.member = undefined; }
+        this.slots.splice(this.slots.indexOf(sl), 1); sl.mark.visible = false;
+        const g = this.postG.get(sl.id); if (g) { disposeGroup(g.g); g.light?.removeFromParent(); this.postG.delete(sl.id); }
+        dropColliders(`td-${sl.id}`);
+      }
+    });
+  }
   saveLayout() {
-    const posts: Record<string, [number, number]> = {}; for (const sl of this.slots) posts[sl.id] = [+sl.x.toFixed(2), +sl.z.toFixed(2)];
+    const posts: Record<string, [number, number]> = {}; for (const sl of [...this.slots.filter(o => o.kind === 'melee'), ...this.highs]) posts[sl.id] = [+sl.x.toFixed(2), +sl.z.toFixed(2)];
     const fences = this.fences.map(f => ({ x: +f.x.toFixed(2), z: +f.z.toFixed(2), rot: f.rot, hp: Math.round(f.hp), strong: f.strong, broke: f.broke }));
-    try { localStorage.setItem('bf.layout', JSON.stringify({ posts, fences })); } catch { /* ignore */ }
+    try { localStorage.setItem('bf.layout', JSON.stringify({ posts, fences, plat: this.plat })); } catch { /* ignore */ }
   }
   private postG = new Map<string, { g: THREE.Group; light?: THREE.PointLight }>();
   /** (re)build a post where it stands: a lamp for melee posts, a stone platform for high ones */
@@ -807,12 +860,15 @@ export class Defense {
   /** directions about to send raiders: the next wave in its last 5 s of waiting (not a flank before its horn), and the
    *  current wave's directions until their first raider is out */
   private cameOut = new Set<number>();
+  /** seconds of warning before the next wave comes out: 5, 10 with the watchtower at Lv3 */
+  get warnLead() { return (this.towerLv?.() ?? 0) >= 3 ? 10 : 5; }
   private warnDirs(): Dir[] {
     const out: Dir[] = [];
     for (const q of this.queue) if (!this.cameOut.has(q.dir.deg) && !out.some(d => d.deg === q.dir.deg)) out.push(q.dir);
     if (!this.queue.length && this.wave < this.plan.length - 1) {
       const nw = this.plan[this.wave + 1], clear = !this.foes.some(f => f.alive);
-      if (!nw.flank && ((clear && this.waveT <= 5) || this.waveAge >= (this.rush ? 3 : 40))) for (const d of nw.dirs) if (!out.some(o => o.deg === d.deg)) out.push(d);
+      const lead = this.warnLead; // 瞭望塔 Lv3: 10 s ahead instead of 5
+      if (!nw.flank && ((clear && this.waveT <= lead) || this.waveAge >= (this.rush ? 3 : 45 - lead))) for (const d of nw.dirs) if (!out.some(o => o.deg === d.deg)) out.push(d);
     }
     return out;
   }
