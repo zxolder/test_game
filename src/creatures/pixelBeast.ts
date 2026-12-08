@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import seraphAtlasUrl from './art/seraphAtlas.png';
 import seraphGlowUrl from './art/seraphGlow.png';
+import seraphActUrl from './art/seraphAction.png';
+import seraphActGlowUrl from './art/seraphActionGlow.png';
 const S = 64, OX = 32, OY = 54; let ZS = 1.3;
 /* ---------- utils ---------- */
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -617,6 +619,25 @@ function evoPal(pal: any) {
   if (o.accent != null) o.accent = adj(o.accent, .15, .04); return o;
 }
 export const PIXEL_IDS = Object.keys(SPECS);
+/**
+ * Action sheets (art line, 2026-12-08): side view facing left only (flipped when facing right), 6 columns, one row per
+ * action. While an action plays the billboard shows this sheet whatever the camera angle, then goes back to the 8-way
+ * sheet. Any species can get one: add it here with its rows and timings.
+ */
+export type ActKind = 'attack' | 'skill' | 'hurt' | 'down';
+export interface ActSpec { url: string; glow: string; cols: number; rows: number; act: Partial<Record<ActKind, { row: number; dur: number; hit?: number; hold?: boolean }>> }
+export const ACTIONS: Record<string, ActSpec> = {
+  seraph: { url: seraphActUrl, glow: seraphActGlowUrl, cols: 6, rows: 4, act: {
+    attack: { row: 0, dur: 0.4, hit: 2 }, skill: { row: 1, dur: 0.6, hit: 3 }, hurt: { row: 2, dur: 0.3 }, down: { row: 3, dur: 0.6, hold: true } } },
+};
+/** seconds from the start of an action to its hit frame (0 if the species has no such action) */
+export const actHitDelay = (id: string, k: ActKind) => { const a = ACTIONS[id]?.act[k]; return a?.hit !== undefined ? a.dur * a.hit / (ACTIONS[id].cols) : 0; };
+const actCache: Record<string, { map: THREE.Texture; emi: THREE.Texture }> = {};
+function actTex(id: string) {
+  if (actCache[id]) return actCache[id];
+  const A = ACTIONS[id], load = (url: string) => { const t = new THREE.TextureLoader().load(url); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; return t; };
+  return actCache[id] = { map: load(A.url), emi: load(A.glow) };
+}
 /** Hand-drawn sheets (the user's own art, keyed and downscaled offline) that replace the generator for a species. */
 const DRAWN: Record<string, [string, string]> = { seraph: [seraphAtlasUrl, seraphGlowUrl] };
 function drawnAtlas(id: string): Atlas {
@@ -697,6 +718,8 @@ export class PixelBeast {
   private map: THREE.Texture; private emi: THREE.Texture;
   private dir = 0; private frame = 0; private bob = 0;
   private mat: THREE.MeshLambertMaterial; private src: any; private atl: Atlas;
+  /** playing action (ACTIONS): its sheet textures (cloned per beast), kind, seconds played */
+  private act?: { k: ActKind; t: number; map: THREE.Texture; emi: THREE.Texture }; private actFog = false;
   constructor(root: THREE.Object3D, localHeight: number, shiny: boolean, id = 'emberfox', pal?: any, fog = 0, evo = false) {
     const a = atlas(id, shiny, pal, fog, evo); this.src = { id, shiny, pal, evo }; this.atl = a;
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true; follow(a, this.map, this.emi);
@@ -719,6 +742,16 @@ export class PixelBeast {
       this.dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
       this.mesh.rotation.y = Math.atan2(dx, dz) - ry;
       this.mesh.position.y = this.bob;
+      const act = this.act, A = act && ACTIONS[this.src.id], sp = act && A?.act[act.k];
+      if (act && A && sp) {
+        // side sheet, facing left; facing right on screen → mirror
+        const right = fx * cz - fz * cx > 0, col = Math.min(A.cols - 1, Math.floor(act.t / sp.dur * A.cols));
+        for (const t of [act.map, act.emi]) { t.repeat.set((right ? -1 : 1) / A.cols, 1 / A.rows); t.offset.set((col + (right ? 1 : 0)) / A.cols, 1 - (sp.row + 1) / A.rows); }
+        this.mesh.updateMatrixWorld();
+        this.mesh.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, this.mesh.matrixWorld);
+        this.mesh.normalMatrix.getNormalMatrix(this.mesh.modelViewMatrix);
+        return;
+      }
       // while the sheet is still being drawn, borrow the nearest finished cell so the beast is never invisible
       let d = this.dir, f = this.frame; const dr = this.atl.drawn;
       if (!this.atl.done && !dr[d * FR + f]) {
@@ -738,7 +771,24 @@ export class PixelBeast {
     this.map = a.map.clone(); this.emi = a.emi.clone(); this.map.needsUpdate = this.emi.needsUpdate = true; follow(a, this.map, this.emi);
     this.atl = a; this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
   }
-  update(time: number, moving: boolean) {
+  /** Play an action from the species' action sheet; returns false if it has none (or is fogged). */
+  play(k: ActKind) {
+    const A = ACTIONS[this.src.id], sp = A?.act[k]; if (!sp || this.atl !== atlas(this.src.id, this.src.shiny, this.src.pal, 0, this.src.evo)) return false;
+    if (this.act?.k === 'down') return false;
+    // a hurt never cuts off an attack or a skill
+    if (k === 'hurt' && this.act && (this.act.k === 'attack' || this.act.k === 'skill')) return false;
+    if (!this.act) { const T = actTex(this.src.id), map = T.map.clone(), emi = T.emi.clone(); map.needsUpdate = emi.needsUpdate = true; this.act = { k, t: 0, map, emi }; this.mat.map = map; this.mat.emissiveMap = emi; this.mat.needsUpdate = true; }
+    else { this.act.k = k; this.act.t = 0; }
+    return true;
+  }
+  /** back on its feet (revived): leave the held 倒下 frame */
+  stand() { if (this.act) this.endAct(); }
+  private endAct() {
+    if (!this.act) return; this.act.map.dispose(); this.act.emi.dispose(); this.act = undefined;
+    this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
+  }
+  update(time: number, moving: boolean, dt = 1 / 60) {
+    if (this.act) { const sp = ACTIONS[this.src.id].act[this.act.k]!; this.act.t += dt; if (this.act.t >= sp.dur) { if (sp.hold) this.act.t = sp.dur * 0.999; else this.endAct(); } }
     this.frame = moving ? 4 + Math.floor(time * 10) % 4 : Math.floor(time * 4) % 4;
     this.bob = 0;
   }

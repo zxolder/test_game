@@ -474,7 +474,7 @@ export class Defense {
     if (crit) this.float(t.c.root.position, t.c.height + 0.3, '暴擊', '#ff9a3a');
     if (!high) turnTo(m.c.root, Math.atan2(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z), 1);
     if (ranged) this.fire(pos, 0.6, this.foeAim(t), el, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m, team); });
-    else this.hurtFoe(t, raw, el, m.c.name, m, team);
+    else { const dl = m.c.act('attack'); if (dl > 0) setTimeout(() => { if (t.alive && m.hp > 0) this.hurtFoe(t, raw, el, m.c.name, m, team); }, dl * 1000); else this.hurtFoe(t, raw, el, m.c.name, m, team); }
   }
   /** A raider's blow (or skill, mul) lands on a beast: charms, team cuts, shield, 不屈. */
   private hitMember(f: Foe, m: Member, mul: number, ranged: boolean) {
@@ -487,8 +487,8 @@ export class Defense {
             if (cm.reflect && !ranged && f.alive) this.hurtFoe(f, dmg * cm.reflect / Math.max(0.2, defCut(f.c.level, f.def)), 'none', '反彈', m); // 崖鉗之印
             let d = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_lamp') ? 0.92 : 1) * (perk('n_cover') && Math.hypot(m.c.root.position.x - this.player.p.x, m.c.root.position.z - this.player.p.z) < 5 ? 0.91 : 1))); // 調和/夜燈/掩護; 守護 shield soaks it first
             if (m.shield) { const a = Math.min(m.shield, d); m.shield -= a; d -= a; if (d <= 0) { this.float(m.c.root.position, m.c.height, '格擋', '#bfe6ff'); return; } }
-            m.hp = Math.max(0, m.hp - d);
-            if (m.hp <= 0 && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; m.hp = memberStats(m).max * 0.2; this.float(m.c.root.position, m.c.height + 0.3, '不屈！', '#ffb070'); } // once a night this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
+            m.hp = Math.max(0, m.hp - d); m.c.act(m.hp > 0 ? 'hurt' : 'down');
+            if (m.hp <= 0 && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; m.hp = memberStats(m).max * 0.2; m.c.stand(); this.float(m.c.root.position, m.c.height + 0.3, '不屈！', '#ffb070'); } // once a night this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
             if (m.hp <= 0) { this.onBeastDown?.(m); if (!m.stay) { m.roam = false; this.ui.toast(`${m.c.name} 倒下了，今晚不能再戰`, '#ff8a7a'); } }
     }
   }
@@ -573,7 +573,8 @@ export class Defense {
       if (m.nslow) m.nslow -= dt; if (m.nweak) m.nweak -= dt; if (m.nstun) m.nstun -= dt;
       if ((m.ncharge ?? 0) > 0) {
         m.ncharge! -= dt; m.c.flash(0.5);
-        if (m.ncharge! <= 0) { m.ncharge = 0; m.nmana = 0; const t = m.ntgt?.alive ? m.ntgt : this.foes.find(o => o.alive); if (t && m.hp > 0) this.memberCast(m, t, !!m.nteam); m.ntgt = undefined; }
+        if (m.ncharge! <= 0) { m.ncharge = 0; m.nmana = 0; const t = m.ntgt?.alive ? m.ntgt : this.foes.find(o => o.alive), team = !!m.nteam; m.ntgt = undefined;
+          if (t && m.hp > 0) { const dl = m.c.act('skill'); if (dl > 0) setTimeout(() => { const tt = t.alive ? t : this.foes.find(o => o.alive); if (tt && m.hp > 0 && this.active) this.memberCast(m, tt, team); }, dl * 1000); else this.memberCast(m, t, team); } }
       }
     }
     // 苔丘之印 at night: 0.5% a second, at most 25% a night

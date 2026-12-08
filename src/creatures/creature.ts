@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng, hash2 } from '../core/rng';
 import { VoxelBuilder, boxGeo } from '../core/voxel';
-import { PixelBeast } from './pixelBeast';
+import { PixelBeast, ACTIONS, actHitDelay, type ActKind } from './pixelBeast';
 /** Art-direction test: species drawn as pixel-art billboards instead of voxels. */
 export const PIXEL_SPECIES = new Set(['emberfox', 'shadecat', 'mossshell', 'bubblefrog', 'mushkin', 'voltrhino', 'dawnwing', 'windweasel', 'shardcrab', 'glowmoth', 'mossdeer', 'stonehound', 'hearthbadger', 'sproutwing', 'cloudlamb', 'seraph']);
 import { LEVELS, Palette, Species, resolveForm, Form } from './species';
@@ -87,6 +87,11 @@ export class Creature {
   /** 霧蝕獸 knocked out: the fog clears and the beast's own colours show. */
   get fogged() { return this.fog > 0; }
   unfog() { this.fog = 0; this.pix?.unfog(); }
+  /** Play an action-sheet animation (pixelBeast ACTIONS); seconds to its hit frame, 0 when there is no such art. */
+  act(k: ActKind) { return this.pix?.play(k) ? actHitDelay(this.species.id, k) : 0; }
+  /** has drawn action art for this action (and isn't fogged) */
+  hasAct(k: ActKind) { return !this.fog && !!ACTIONS[this.species.id]?.act[k]; }
+  stand() { this.pix?.stand(); }
 
   /** Fixed per beast; also sets its individual aptitude. */
   seed = 1;
@@ -505,7 +510,7 @@ export class Creature {
   }
   update(dt: number, time: number, speed: number) {
     if (this.pixelHeight && !this.pix) { this.pix = new PixelBeast(this.root, this.pixelHeight, this.shiny, this.species.id, this.shiny ? this.species.shiny : this.species.palette, this.fog, this.evolved); this.root.children.forEach(o => { if (o !== this.pix!.mesh) o.visible = false; }); }
-    if (this.pix) this.pix.update(time, speed > 0.05);
+    if (this.pix) this.pix.update(time, speed > 0.05, dt);
     if (this.flashK > 0 || this.flashMats) { if (this.flashK > 0 || this.flashMats!.some(m => m.emissiveIntensity !== m.userData.i0)) this.applyFlash(dt); }
     if (Creature.ground) this.root.position.y = Creature.ground(this.root.position.x, this.root.position.z) + this.lift;
     const gait = this.species.gait;
