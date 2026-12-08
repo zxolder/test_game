@@ -1,3 +1,4 @@
+import { drawFlankMark } from '../camp/fenceArt';
 import { sunk, sunkEast, sunkWest, SINK_R } from './sink';
 import { heightAt } from './height';
 import * as THREE from 'three';
@@ -429,6 +430,8 @@ export class Explore {
   markers: () => MapMark[] = () => [];
   /** Night defence: where tonight's raiders come from (world x/z directions), drawn as red arrows on the minimap rim. */
   threats: [number, number][] = [];
+  /** the flank wave's direction once its horn has blown */
+  flank: [number, number] | null = null;
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -481,6 +484,8 @@ export class Explore {
       }
       c.globalAlpha = 1;
     }
+    // 側襲: the horn badge on the rim where it comes from
+    if (this.flank) drawFlankMark(c, this.flank[0], this.flank[1], R, performance.now());
     c.restore();
     // player, always centred and pointing up (the map turns with the camera)
     c.fillStyle = '#ffffff'; c.strokeStyle = '#000'; c.lineWidth = 1.5;

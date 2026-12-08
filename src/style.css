@@ -664,3 +664,12 @@ kbd.key.off { color: #6a6258; background: linear-gradient(180deg, #a8a29a 0 60%,
 body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !important; }
 .title-screen .save canvas { width: 24px; height: 24px; image-rendering: pixelated; background: var(--wood-1); border-radius: 3px; box-shadow: 0 0 0 1px var(--wood-edge); }
 .title-screen .opts .save { margin: 0 0 4px; }
+
+/* camp layout mode (program side, placeholder look until the art pass) */
+.placebar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 25; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center;
+  max-width: min(760px, calc(100vw - 32px)); padding: 8px 16px; border-radius: 6px; background: var(--board); box-shadow: var(--frame); color: var(--parch); font-size: 13px; }
+.placebar > b { color: var(--gold); letter-spacing: .15em; }
+.placebar span { opacity: .6; } .placebar span.on { opacity: 1; color: var(--gold); }
+.placebar span b { color: var(--gold); }
+.placebar small { flex-basis: 100%; text-align: center; color: #b8a27e; font-size: 11px; }
+.placewhy { position: fixed; left: 0; top: 0; z-index: 26; pointer-events: none; font-size: 13px; font-weight: 700; text-shadow: 0 1px 2px #000, 0 0 3px #000; white-space: nowrap; }

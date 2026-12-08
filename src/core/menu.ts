@@ -19,7 +19,7 @@ export interface MenuDeps {
 type Page = 'pause' | 'settings' | 'help' | 'confirm';
 /** saves outside the game data: a new game keeps them */
 const KEEP = ['bf.settings', 'bf.safegfx'];
-const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating';
+const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar';
 const clock = (h: number) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
 const k = (s: string, cls = '') => `<kbd class="key${cls}">${s}</kbd>`;
@@ -38,7 +38,7 @@ const HELP: [string, [string, string, number?][]][] = [
     [k('M'), '大地圖'], [W('Tab'), '契獸總覽'], [k('I'), '背包'], [k('J'), '委託'], [k('K'), '紋章盤'], [k('V'), '派駐信標', 3],
   ]],
   ['營地與夜晚', [
-    [k('B'), '升級建築', 2], [k('B'), '夜裡：築柵欄', 3], [k('G'), '切換防守點', 3], [k('N'), '18:00 後提前入夜'],
+    [k('B'), '站在建築旁：蓋／升級', 2], [k('B'), '營地其他地方：營地擺放（移防守點、擺柵欄）', 3], [k('1') + k('2'), '擺放：切換防守點／柵欄', 3], [MOUSE + k('R'), '擺放：左鍵放、右鍵或 X 拆、滾輪或 R 轉', 3], [k('G'), '派留守契獸守防守點', 3], [k('N'), '18:00 後提前入夜'],
     [k('R'), '營火旁睡覺'], [k('Z'), '夜襲時丟石頭'], [k('T') + k('H'), '野外過夜：T 插火把、H 用歸巢羽毛'],
   ]],
   ['系統', [[W('Esc'), '暫停（有視窗開著時先關視窗）'], [W('F1'), '按鍵說明'], [W('F9'), '相容畫面']]],

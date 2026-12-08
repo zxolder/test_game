@@ -101,7 +101,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     cam.yawT -= (e.clientX - drag.x) * mouseSens(); cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
     drag = { x: e.clientX, y: e.clientY };
   });
-  addEventListener('wheel', e => { cam.dist = Math.max(6, Math.min(24, cam.dist * (1 + Math.sign(e.deltaY) * 0.08))); }, { passive: true });
+  addEventListener('wheel', e => { if (camp.placement?.wheelBusy) return; cam.dist = Math.max(6, Math.min(24, cam.dist * (1 + Math.sign(e.deltaY) * 0.08))); }, { passive: true });
 
   const clock = new THREE.Clock(), tmp = new THREE.Vector3();
   let orbit = 0.6;
