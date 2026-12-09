@@ -13,7 +13,7 @@ type Fence = Defense['fences'][number];
 
 export class Placement {
   open = false;
-  private tab: 'post' | 'fence' = 'post';
+  private tab: 'post' | 'fence' | 'tower' = 'post';
   /** your turn on top of the automatic direction (along the camp circle), in 15° steps */
   private rot = 0;
   /** the direction the fence under the cursor actually takes */
@@ -28,7 +28,7 @@ export class Placement {
   private ray = new THREE.Raycaster();
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, private canvas: HTMLElement, private d: Defense,
-    private ui: { toast(t: string, c: string): void; inv(): number; block(): string }) {
+    private ui: { toast(t: string, c: string): void; inv(): number; block(tab: string): string; towerWhy(x: number, z: number): string; moveTower(x: number, z: number): void }) {
     addEventListener('pointermove', e => { this.px = e.clientX; this.py = e.clientY; this.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
     canvas.addEventListener('pointerdown', e => { if (this.open) this.down = { x: e.clientX, y: e.clientY }; });
     canvas.addEventListener('pointerup', e => {
@@ -54,16 +54,17 @@ export class Placement {
   /** the mouse wheel turns the fence instead of zooming */
   get wheelBusy() { return this.open && this.tab === 'fence'; }
 
-  toggle() { if (this.open) this.close(); else { const why = this.ui.block(); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip); this.paintBar(); } }
+  toggle() { if (this.open) this.close(); else { const why = this.ui.block(this.tab); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip); this.paintBar(); } }
   /** from the 營地建設 panel: open straight on 防守點 or 柵欄 */
-  openTab(t: 'post' | 'fence') { if (!this.open) this.toggle(); if (this.open) this.setTab(t); }
+  openTab(t: 'post' | 'fence' | 'tower') { this.tab = t; if (!this.open) this.toggle(); if (this.open) this.setTab(t); }
   close() { this.open = false; this.d.placing = false; this.held = null; this.clearGhost(); this.bar.remove(); this.tip.remove(); }
-  private setTab(t: 'post' | 'fence') { this.tab = t; this.held = null; this.clearGhost(); this.paintBar(); }
+  private setTab(t: 'post' | 'fence' | 'tower') { this.tab = t; this.held = null; this.clearGhost(); this.paintBar(); }
   private turn(k: number) { this.rot = (this.rot + 15 * k + 360) % 360; }
   private clearGhost() { if (this.ghost) { disposeGroup(this.ghost); this.ghost.removeFromParent(); } this.ghost = null; this.ghostKey = ''; }
 
   private paintBar() {
     const used = this.d.fences.length, max = this.d.segBudget();
+    if (this.tab === 'tower') { this.bar.innerHTML = '<b>移動瞭望塔</b><span>離營火 6–24 m，不能壓到建築、防守點、柵欄。放越遠看越遠，但放在柵欄外會被路過的敵人打壞</span><small>左鍵放下 · Esc 離開（移動免費）</small>'; return; }
     this.bar.innerHTML = `<b>營地擺放</b><span class="${this.tab === 'post' ? 'on' : ''}"><kbd>1</kbd> 防守點</span><span class="${this.tab === 'fence' ? 'on' : ''}"><kbd>2</kbd> 柵欄</span>`
       + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 X 拆除（退木材，壞的不退）· 自動沿營火圓弧擺，滾輪或 R 再轉 15°（Shift+R 反轉）· Esc 離開</small>`
         : `<span>${this.held ? `移動中：${this.held.name}` : '點一個防守點拿起來'}</span><small>左鍵拿起／放下 · 右鍵取消 · 近戰點離營火 ${LAYOUT.melee[0]}–${LAYOUT.melee[1]} m、互隔 ${LAYOUT.meleeGap} m；高台 ${LAYOUT.high[0]}–${LAYOUT.high[1]} m、互隔 ${LAYOUT.highGap} m · Esc 離開</small>`);
@@ -71,6 +72,7 @@ export class Placement {
 
   private confirm() {
     const a = this.at; if (!a) return;
+    if (this.tab === 'tower') { if (!this.ok) return this.ui.toast(this.why, '#ff8a7a'); this.ui.moveTower(a.x, a.z); this.close(); return; }
     if (this.tab === 'post') {
       if (!this.held) {
         let best: Slot | null = null, bd = 2.2; for (const s of this.d.slots) { const dd = Math.hypot(s.x - a.x, s.z - a.z); if (dd < bd) { bd = dd; best = s; } }
@@ -93,7 +95,7 @@ export class Placement {
 
   update() {
     if (!this.open) return;
-    const why = this.ui.block(); if (why) { this.close(); this.ui.toast(why, '#ffd27a'); return; }
+    const why = this.ui.block(this.tab); if (why) { this.close(); this.ui.toast(why, '#ffd27a'); return; }
     this.ray.setFromCamera(this.ndc, this.camera);
     const y0 = heightAt(CAMP.x, CAMP.z), o = this.ray.ray.origin, dv = this.ray.ray.direction;
     if (dv.y >= -0.01) { this.at = null; return; }
@@ -101,7 +103,8 @@ export class Placement {
     // posts: the ghost shows only while one is held; fences: the ghost snaps its ends to a neighbour within 1 m
     let key = '', ok = true, why2 = '';
     this.hover = null;
-    if (this.tab === 'post') {
+    if (this.tab === 'tower') { ok = !(why2 = this.ui.towerWhy(x, z)); key = 't'; }
+    else if (this.tab === 'post') {
       if (this.held) { ok = !(why2 = this.d.postWhy(this.held, x, z)); key = `p${this.held.kind}`; }
       else { let bd = 2.2; for (const s of this.d.slots) { const dd = Math.hypot(s.x - x, s.z - z); if (dd < bd) { bd = dd; this.hover = s; } } }
     } else {
@@ -116,7 +119,7 @@ export class Placement {
     else {
       if (key !== this.ghostKey) {
         this.clearGhost(); this.ghostKey = key;
-        this.ghost = key === 'f' ? fenceGhost(this.scene, { x: -LAYOUT.seg / 2, z: 0 }, { x: LAYOUT.seg / 2, z: 0 }, ok) : postGhost(this.scene, 0, 0, this.held?.kind === 'melee' ? 9.5 : 1.4, ok);
+        this.ghost = key === 'f' ? fenceGhost(this.scene, { x: -LAYOUT.seg / 2, z: 0 }, { x: LAYOUT.seg / 2, z: 0 }, ok) : postGhost(this.scene, 0, 0, key === 't' ? 1.8 : this.held?.kind === 'melee' ? 9.5 : 1.4, ok);
         (this.ghost as THREE.Group & { ok?: boolean }).ok = ok;
       }
       const g = this.ghost as THREE.Group & { ok?: boolean };

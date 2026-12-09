@@ -197,7 +197,7 @@ export class Explore {
       const x = cx * CHUNK + rng.range(1.5, CHUNK - 1.5), z = cz * CHUNK + rng.range(1.5, CHUNK - 1.5);
       const zone = zoneAt(x, z), roll = rng.next(), b = zone.biome;
       // each zone leans to its own material: woods give wood, the dry and rocky east and rim give stone
-      const [pw, pb] = b === 'moss' || b === 'shroom' ? [0.6, 0.8] : b === 'thunder' || b === 'rim' ? [0.1, 0.2] : b === 'lake' ? [0.2, 0.75] : [0.3, 0.7];
+      const [pw, pb] = b === 'moss' || b === 'shroom' ? [0.6, 0.8] : b === 'thunder' || b === 'rim' ? [0.1, 0.2] : b === 'lake' ? [0.35, 0.75] : [0.45, 0.7]; // fewer berry bushes (balance, chapter 1 run on v119)
       const type: Res = roll < (b === 'rim' ? 0.3 : zone.tier >= 1 ? 0.03 + zone.tier * 0.03 : 0) ? 'crystal'
         : rng.next() < pw ? 'wood' : rng.next() < (pb - pw) / (1 - pw) ? 'berry' : 'stone';
       if (this.taken.has(id) || !this.terrain.isOpen(x, z) || Math.hypot(x - CAMP.x, z - CAMP.z) < 8) continue;
@@ -315,8 +315,10 @@ export class Explore {
     this.mapX.fillStyle = col; this.mapX.fillRect(cx, cy, 1, 1);
   }
 
-  private reveal(px: number, pz: number) {
-    const R = this.revealR, ccx = Math.round((px - CAMP.x) / 2) + 256, ccy = Math.round((pz - CAMP.z) / 2) + 256;
+  /** Clear the map fog for good in a circle of r metres (the watchtower's view). */
+  revealAt(x: number, z: number, r: number) { this.reveal(x, z, Math.round(r / 2)); store.set('bf.fog', [...this.revealed]); this.fogDirty = 0; }
+  private reveal(px: number, pz: number, R0?: number) {
+    const R = R0 ?? this.revealR, ccx = Math.round((px - CAMP.x) / 2) + 256, ccy = Math.round((pz - CAMP.z) / 2) + 256;
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       if (dx * dx + dy * dy > R * R) continue;
       const cx = ccx + dx, cy = ccy + dy; if (cx < 0 || cy < 0 || cx > 511 || cy > 511) continue;

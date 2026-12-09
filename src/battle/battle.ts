@@ -970,7 +970,7 @@ export class Battle {
       this.dayXp += xpShown;
       if (perk('n_rest')) for (const m of this.party) { const mx = memberStats(m).max; if (m.hp > 0) m.hp = Math.min(mx, m.hp + mx * 0.1); } // 休憩
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
-      const berries = Math.random() < 0.5 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.3 : 0.15)).length;
+      const berries = Math.random() < 0.3 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.3 : 0.15)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
       this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
     } else if (outcome === 'lose') {

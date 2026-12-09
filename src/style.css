@@ -822,3 +822,7 @@ body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !
 .tipcard b { display: block; color: var(--gold); letter-spacing: .08em; margin-bottom: 4px; }
 .tipcard div { font-size: 13px; color: var(--wood-text); margin: 3px 0; }
 .tipcard .wbtn { margin-top: 8px; width: 100%; font-size: 13px; padding: 4px; }
+/* day 1 goals under the clock */
+.clock .goals { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(138,106,62,.35); font-size: 12px; text-align: left; color: var(--wood-text); }
+.clock .goals b { color: var(--gold); font-size: 12px; }
+.clock .goals span.ok { color: #9ff0a0; text-decoration: line-through; text-decoration-color: rgba(159,240,160,.5); }

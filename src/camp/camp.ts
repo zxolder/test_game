@@ -34,7 +34,9 @@ import { perk } from '../world/heroPerks';
 import { BuildCard, BuildPanel, askNight, buildTip, diffLine, short, type BInfo, type UIHost } from './campUI';
 import { settings, saveSettings } from '../core/settings';
 import { ELEMENT_INFO } from '../creatures/species';
-import { LAYOUT } from './defense';
+import { LAYOUT, segDist } from './defense';
+import { inHouse } from '../world/house';
+import { heightAt } from '../world/height';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
 // fixed plots around the campfire, and every night wild creatures raid the camp. After night five the
@@ -63,13 +65,15 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   den: l => [['出營', `${DEN_OUT[l]} 隻`], ['留守', `${DEN_STAY[l]} 隻`]],
   storage: l => [['背包上限', `每樣 ${[20, 40, 60, 99][l]}`], ['每次採集', l ? `+${[0, 1, 1, 2][l]}` : '—']],
   forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
-  tower: l => [['小地圖視野', `半徑 ${(7 + 2 * l) * 2} m`], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
-  farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—']],
-  wall: l => [['可擺柵欄', `${LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`], ['夜襲敵數', l >= 2 ? '每波 −1 隻' : '—']],
+  tower: l => [['塔周圍視野', l ? `${TOWER_R[l]} m` : '—'], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
+  farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—'], ['蜜漿果', l >= 3 ? '每天 1 顆' : l >= 2 ? '每 2 天 1 顆' : '—']],
+  wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
 };
+/** the watchtower's own view radius by level (spec 五之一); halved in fog */
+const TOWER_R = [0, 30, 40, 50];
 const WHAT: Record<string, string> = {
   campfire: '睡覺回復、料理，夜裡要守住它', den: '決定能帶幾隻出營、幾隻留守', storage: '背包每樣能裝多少、每次採集多拿多少',
-  forge: '提高締約成功率，用素材打護符', tower: '小地圖看得更遠，提供遠程高台和夜襲預警', farm: '每天早上自動收成漿果', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
+  forge: '提高締約成功率，用素材打護符', tower: '塔周圍永遠看得到，夜裡圈內的敵人會出現在小地圖（濃霧天減半）；放越遠看越遠，在柵欄外會被路過的敵人打壞', farm: '每天早上自動收成漿果', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
 };
 /** how high each building's head mark floats */
 const HEAD: Record<string, number> = { campfire: 1.8, den: 3.2, storage: 2.5, forge: 2.6, tower: 5.2, farm: 1.5, wall: 2.4 };
@@ -79,15 +83,17 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const MENUS = ['campfire', 'forge'];
+/** the old starting beasts (not 「new」 for the day-1 goal) */
+const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
 const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
 /** Chapter 1 opens one system a day (planning spec 「第1章 委託與收尾」): the day each building can first be built. */
-const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 2, tower: 2, farm: 2, wall: 2, forge: 4 };
+const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 1, tower: 2, farm: 2, wall: 2, forge: 3 };
 /** Morning report: what opens today, and who brings it up. */
 const OPEN_TODAY: Record<number, string> = {
-  2: '今天開放：建造、契獸小屋、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
-  3: '今天開放：防守點、柵欄、派駐信標、委託板（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
-  4: '今天開放：鍛造爐、護符（鈴姐：「爐子生火啦，要不要打個護符？」）',
+  2: '今天開放：其他建築、契獸小屋、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
+  3: '今天開放：防守點、柵欄、派駐信標、委託板、鍛造爐與護符（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
+  4: '今天：鈴姐來到營地，可以找她交換素材（鈴姐：「爐子生火啦，要不要打個護符？」）',
   5: '今天開放：全部（歐拉：「今晚吃頓好的，大家都準備好了。」）',
 };
 /** Buildings a raider that breaks in can damage (not the fire, den or storage: no kicking beasts out or overflowing the bag). */
@@ -97,7 +103,9 @@ const MENU_NAME: Record<string, string> = { campfire: '營火料理', forge: '�
 const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forge: 1.5, tower: 1.1, farm: 0, wall: 1.4 };
 // 06–18:00 daytime, 18:00 dusk prep (the clock waits while you are in camp), 18:00–19:30 sunset (slow),
 // 19:30–04:30 night, 04:30–06:30 a slow dawn
-const DAYS = 5, DAY_SEC = 540, SUNSET_SEC = 60, NIGHT_SEC = 200, DAWN_SEC = 40, PREP_H = 18, NIGHT_H = 19.5, CAMP_R = 14;
+/** day 1 is shorter (360 s for 06–18:00), the rest 450 s (balance: chapter 1 run on v120) */
+const DAY1_SEC = 360;
+const DAYS = 5, DAY_SEC = 450, SUNSET_SEC = 60, NIGHT_SEC = 200, DAWN_SEC = 40, PREP_H = 18, NIGHT_H = 19.5, CAMP_R = 14;
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -126,6 +134,7 @@ export class Camp {
   private heads = Object.assign(document.createElement('div'), { className: 'bheads' });
   private headEls = new Map<string, { el: HTMLDivElement; html: string }>();
   private uiT = 0;
+  private ruinsLit = 0;
   private tipDone = (() => { try { return localStorage.getItem('bf.tip.build') === '1'; } catch { return true; } })();
   stats = { raidsBeaten: 0, stolen: 0 };
   private watch = false; // the player pressed N: let the sun go down
@@ -151,9 +160,10 @@ export class Camp {
     const saved = store.get('bf.camp', { lv: { campfire: 1 } as Record<string, number>, day: 1, hour: 7, stats: this.stats });
     this.lv = saved.lv; this.day = saved.day; this.hour = saved.hour; this.stats = saved.stats ?? this.stats;
     weather.now = (saved as { weather?: Weather }).weather ?? 'sun';
-    this.damaged = (saved as { damaged?: string[] }).damaged ?? []; this.breaks = (saved as { breaks?: number }).breaks ?? 0;
+    this.damaged = (saved as { damaged?: string[] }).damaged ?? []; this.breaks = (saved as { breaks?: number }).breaks ?? 0; this.towerHits = (saved as { towerHits?: number }).towerHits ?? 0;
     for (const b of BUILDINGS) {
-      const [x, z] = PLOTS[b.id];
+      // the watchtower can stand anywhere 6–24 m from the fire (spec 五之一); the others keep their plot for now
+      const tw = (saved as { tower?: [number, number] }).tower, [x, z] = b.id === 'tower' && tw ? tw : PLOTS[b.id];
       terrain.clearings.push({ x, z, r: b.id === 'campfire' ? 2.6 : 3 });
       this.plots.push({ id: b.id, x, z, rot: b.id === 'campfire' ? 0 : Math.atan2(CAMP.x - x, CAMP.z - z), lights: [] });
     }
@@ -182,10 +192,13 @@ export class Camp {
     this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
     this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire').map(o => ({ x: o.x, z: o.z }));
     this.defense.towerLv = () => this.lv.tower ?? 0;
+    this.defense.towerOk = () => !this.damaged.includes('tower');
+    this.defense.wallBuilt = () => this.lv.wall ?? 0;
+    { const back = this.defense.trimFences(); if (back) setTimeout(() => this.toast(`沒有圍牆工坊只能擺 6 段柵欄：多的收起來了，木材 +${back}`, '#ffd27a'), 4000); }
     this.defense.syncHigh();
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
-      block: () => this.placeWhy(),
+      block: tab => this.placeWhy(tab), towerWhy: (x, z) => this.towerWhy(x, z), moveTower: (x, z) => this.moveTower(x, z),
     });
     const host: UIHost = {
       ids: ['campfire', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
@@ -257,7 +270,7 @@ export class Camp {
     this.apply();
   }
 
-  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks, weather: weather.now }); }
+  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks, weather: weather.now, tower: this.towerPlot ? [+this.towerPlot.x.toFixed(2), +this.towerPlot.z.toFixed(2)] : undefined, towerHits: this.towerHits }); }
 
   // ------------------------------------------------------------------ break-ins (a raider reached the fire)
   lootTag(loot: Loot) { return (Object.keys(loot) as Res[]).map(r => `<img src="${iconURL(r, 2)}" alt="">${loot[r]}`).join(' ') || '空手'; }
@@ -295,7 +308,7 @@ export class Camp {
     const cost = this.repairCost(id);
     for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return `${RES_INFO[r].name}不夠（差 ${cost[r]! - this.explore.inv[r]}）`;
     for (const r of Object.keys(cost) as Res[]) this.explore.spend(r, cost[r]!);
-    this.damaged = this.damaged.filter(o => o !== id);
+    this.damaged = this.damaged.filter(o => o !== id); if (id === 'tower') this.towerHits = 0;
     this.build(p); this.apply(); this.save();
     this.toast(`${BUILDINGS.find(b => b.id === id)!.name} 修好了`, '#9ff0a0');
     return '';
@@ -332,7 +345,7 @@ export class Camp {
       vb.add(0, 0.05, 0, 0.25, 0xffd27a, { glow: 1.3, sx: 0.5, sz: 0.5, sy: 0.05 });
     }
     p.g = vb.build(this.stage.scene, { cutout: true, tex: true });
-    p.g.position.set(p.x, 0, p.z); p.g.rotation.y = p.rot;
+    p.g.position.set(p.x, p.id === 'tower' ? heightAt(p.x, p.z) - heightAt(CAMP.x, CAMP.z) : 0, p.z); p.g.rotation.y = p.rot;
     for (const L of lights.slice(0, 2)) {
       const l = new THREE.PointLight(L.color, L.power, 6, 1.4); l.position.set(L.x, L.y, L.z); p.g.add(l);
       p.lights.push({ l, p: L.power });
@@ -349,7 +362,8 @@ export class Camp {
   /** Building levels feed into exploring and fighting. */
   private apply() {
     const L = (id: string) => this.damaged.includes(id) ? 0 : this.lv[id] ?? 0;
-    this.explore.revealR = 7 + L('tower') * 2;
+    this.explore.revealR = 7; // the hero clears 14 m around them; the tower clears its own circle
+    const t = this.towerPlot, tl = L('tower'); if (t && tl) this.explore.revealAt(t.x, t.z, TOWER_R[tl]);
     this.explore.gatherBonus = [0, 1, 1, 2][L('storage')];
     this.battle.contractBonus = L('forge') * 0.08;
   }
@@ -377,7 +391,8 @@ export class Camp {
     const j = JOBS.find(o => o.id === id), w = this.worker(id);
     if (w && j) i.work = `${w.nick ?? w.c.name} 工作中：${j.effect}`;
     else if (j && lv > 0 && state !== 'hurt') i.workHint = `可派${j.els.map(e => ELEMENT_INFO[e].name).join('／')}屬性留守契獸：${j.effect}`;
-    if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
+    if (id === 'tower') i.fn = { label: '移動', key: 'F' };
+    else if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
     return i;
   }
   /** can be upgraded right now, resources included (the gold arrow) */
@@ -405,13 +420,63 @@ export class Camp {
   }
   /** a building's own function from its card */
   private func(id: string) {
+    if (id === 'tower') { this.placement?.openTab('tower'); return; }
     if (id === 'den') { if (!this.roster.open) this.roster.toggle(); }
     else if (MENUS.includes(id)) this.openMenu(id);
   }
   /** why posts and fences can't be placed now ('' = they can) */
-  private placeWhy() {
+  private placeWhy(tab = '') {
+    if (tab === 'tower') return this.over ? '　' : this.defense.active || this.isNight ? '入夜後瞭望塔鎖住，天亮解鎖' : this.battle.active ? '戰鬥中不能移動' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 30 ? '回營地才能移動瞭望塔' : '';
     return this.over ? '　' : this.day < 3 ? '第 1–2 夜由你帶出營隊伍迎擊；防守點和柵欄第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
       : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '';
+  }
+  private get towerPlot() { return this.plots.find(o => o.id === 'tower'); }
+  /** hits the tower took from raiders passing by (3 = damaged) */
+  private towerHits = 0;
+  private towerCd = new WeakMap<object, number>();
+  /** why the tower can't stand at x,z ('' = it can) */
+  private towerWhy(x: number, z: number) {
+    const r = Math.hypot(x - CAMP.x, z - CAMP.z);
+    if (r < 6) return '離營火太近（至少 6 公尺）';
+    if (r > 24) return '離營火太遠（最多 24 公尺）';
+    if (this.plots.some(o => o.id !== 'tower' && Math.hypot(o.x - x, o.z - z) < 4.6)) return '壓到其他建築';
+    if (inHouse(x, z, 2.4)) return '壓到房子';
+    if (Math.hypot(x - CAMP.x - 4, z - CAMP.z) < 2.6) return '壓到委託板';
+    if (this.defense.slots.some(o => Math.hypot(o.x - x, o.z - z) < 3)) return '壓到防守點';
+    if (this.defense.fences.some(f => segDist(f, x, z) < 2)) return '壓到柵欄';
+    return '';
+  }
+  private moveTower(x: number, z: number) {
+    const p = this.towerPlot; if (!p) return;
+    p.x = x; p.z = z; p.rot = Math.atan2(CAMP.x - x, CAMP.z - z);
+    this.build(p); this.apply(); this.save();
+    this.toast(`瞭望塔移好了（離營火 ${Math.round(Math.hypot(x - CAMP.x, z - CAMP.z))} 公尺）`, '#ffe7a0');
+  }
+  /** raiders passing within 2 m of the tower hit it on the way; the third hit damages it */
+  private towerRaid() {
+    const p = this.towerPlot; if (!p || !this.defense.active || !(this.lv.tower ?? 0) || this.damaged.includes('tower')) return;
+    const now = performance.now();
+    for (const f of this.defense.foes) {
+      if (!f.alive || Math.hypot(f.c.root.position.x - p.x, f.c.root.position.z - p.z) > 2 + FOOT.tower) continue;
+      if ((this.towerCd.get(f) ?? 0) > now) continue;
+      this.towerCd.set(f, now + 1500); this.towerHits++; sfx('hit');
+      if (this.towerHits >= 3) {
+        this.towerHits = 0; this.damaged.push('tower'); this.build(p); this.apply(); this.save();
+        this.toast('瞭望塔被打壞了！塔的視野和預警失效，白天修理（高台不受影響）', '#ff8a7a');
+        return;
+      }
+      this.toast(`${f.c.name} 打了瞭望塔一下（${this.towerHits} / 3）`, '#ffb060'); this.save();
+    }
+  }
+  /** at night, wild creatures inside the tower's circle show on the minimap (raiders already do) */
+  private towerDots() {
+    const p = this.towerPlot, lv = this.damaged.includes('tower') ? 0 : this.lv.tower ?? 0;
+    if (!p || !lv || !(this.isNight || this.hour >= NIGHT_H)) return;
+    const R = TOWER_R[lv] / (weather.now === 'fog' ? 2 : 1);
+    for (const w of this.wild.list) {
+      if (w.raid) continue;
+      const q = w.c.root.position; if (Math.hypot(q.x - p.x, q.z - p.z) < R) this.explore.foeDots.push({ x: q.x, z: q.z });
+    }
   }
   private postsInfo() {
     const d = this.defense, who = (s: Defense['slots'][number]) => s.hero ? '主角' : s.member ? (s.member.nick ?? s.member.c.name) : '空';
@@ -422,8 +487,8 @@ export class Camp {
         : k === up && k < allowed ? { name: `高台 ${k + 1}`, who: '', state: 'build' as const }
         : { name: `高台 ${k + 1}`, who: '', state: 'lock' as const, need: k < allowed ? '先蓋前一座' : `瞭望塔 Lv${k + 1}${k ? '後可蓋' : ''}` }),
       platCost: { ...Defense.PLAT_COST },
-      fence: { used: d.fences.length, max: d.segBudget(), hp: d.fenceMax, wood: LAYOUT.segWood, wallLv: wl,
-        next: wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25、每波夜襲少 1 隻' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
+      fence: { used: d.fences.length, max: d.segBudget(), hp: d.fenceMax, wood: LAYOUT.segWood, wallLv: this.lv.wall ?? 0,
+        next: (this.lv.wall ?? 0) < 1 ? '圍牆工坊 Lv1：可擺 10 段（現在 6 段），開放雷屬性契獸每晚修柵欄' : wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
     };
   }
 
@@ -574,6 +639,8 @@ export class Camp {
     this.puddles.set(this.day);
     const berries = this.damaged.includes('farm') ? 0 : [0, 2, 4, 7][this.lv.farm ?? 0];
     if (berries) this.explore.give('berry', berries);
+    // 漿果田 Lv2: a 蜜漿果 every other morning, Lv3 every morning
+    const fl = this.damaged.includes('farm') ? 0 : this.lv.farm ?? 0, honey = fl >= 3 || (fl >= 2 && this.day % 2 === 0) ? this.bag.addLoot('honeyberry', 1) : 0;
     // what the beasts at home did overnight
     const made: string[] = [], wk = (id: string) => { const w = this.worker(id); return w && messy && Math.random() < 0.5 ? undefined : w; };
     const more = () => perk('home') ? 1 : 0; // 興家: every working beast makes one more
@@ -590,7 +657,7 @@ export class Camp {
     if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
     this.battle.dayXp = 0;
     this.battle.save();
-    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save(); this.snapshot();
   }
 
@@ -674,7 +741,7 @@ export class Camp {
     if (!this.over && !this.battle.active && !this.holding) {
       const was = this.hour, h0 = this.hour;
       const dawn = h0 >= 4.5 && h0 < 6.5;
-      const rate = dawn ? 2 / DAWN_SEC : this.isNight ? 9 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12 / DAY_SEC;
+      const rate = dawn ? 2 / DAWN_SEC : this.isNight ? 9 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12 / (this.day <= 1 ? DAY1_SEC : DAY_SEC);
       this.hour += dt * rate;
       if (this.hour >= 24) this.hour -= 24;
       // the night waits at 04:30 until the last wave is beaten (at most 90 s, so a boss you can't beat still ends the night)
@@ -713,6 +780,7 @@ export class Camp {
     this.defense.playerHome = this.inCamp;
     this.placement?.update();
     this.defense.update(dt, time, camera, !this.over && (h >= PREP_H || this.isNight));
+    this.towerRaid(); this.towerDots();
     if (this.defense.done && !this.cheered) { this.cheered = true; music.sting('held'); this.toast('守住了！回營火按 R 睡覺', '#9ff0a0'); }
     for (const p of this.plots) for (const o of p.lights) o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1);
 
@@ -759,7 +827,7 @@ export class Camp {
     this.uiT -= dt;
     if (this.uiT <= 0) { this.uiT = 0.25; this.bldCard.render(); this.panel.render(); }
     // day 2, the first build day: one small card on F and B
-    if (!this.tipDone && this.day >= 2 && this.inCamp && !this.isNight && !busy && !ui && !document.querySelector('.banner.show')) {
+    if (!this.tipDone && this.inCamp && !this.isNight && !busy && !ui && !document.querySelector('.banner.show, .dlg')) {
       this.tipDone = true; try { localStorage.setItem('bf.tip.build', '1'); } catch { /* ignore */ } buildTip();
     }
 
@@ -771,7 +839,15 @@ export class Camp {
       : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），好了到營火旁按 N`
       : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），19:30 入夜（營火旁 N 提早）`
       : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
-    this.clock.innerHTML = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>`;
+    // day 1: three goals to steer the first day (no reward), ticked as they are done, gone on day 2
+    let goals = '';
+    if (this.day === 1 && !this.over) {
+      if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
+      const g: [string, boolean][] = [['蓋倉庫（B 營地建設，或走到倉庫空地按 F）', (this.lv.storage ?? 0) > 0],
+        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !FIRST.has(m.sp) && !spById(m.sp).partner)], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
+      goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
+    }
+    this.clock.innerHTML = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${goals}`;
   }
 
   private banner(title: string, sub: string, long = false) {
