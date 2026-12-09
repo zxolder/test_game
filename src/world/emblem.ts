@@ -150,11 +150,12 @@ export class Emblem {
 
   // ------------------------------------------------------------------ points
   private tally(): Seen {
-    const ch = read<{ species?: string[]; lords?: number; q?: Record<string, { s: string }> }>('bf.ch1q', {});
+    const ch = read<{ species?: string[]; lords?: number; beat?: Record<string, string>; q?: Record<string, { s: string }> }>('bf.ch1q', {});
     return {
       sp: (ch.species ?? []).filter(id => !NO_COUNT.has(id)),
       ruins: read<string[]>('bf.ruins', []),
-      lords: ch.lords ?? 0,
+      // one point per nest, the first time its lord is beaten or contracted (a lord that comes back gives none)
+      lords: ch.beat ? Object.keys(ch.beat).length : Math.min(ch.lords ?? 0, 6),
       q: Object.values(ch.q ?? {}).filter(o => o?.s === 'done').length,
       boss: localStorage.getItem('bf.ch1') === '1' ? 1 : 0,
     };
@@ -176,6 +177,8 @@ export class Emblem {
     if (now.boss > was.boss) why.push('章節首領 +2');
     const n = this.earned(now) - this.earned(was);
     this.s.seen = now; this.save();
+    // an old save that counted every lord: more spent than earned now, so the board is refunded for free
+    if (this.free() < 0) { this.s.taken = ['0']; this.save(); this.apply(); setTimeout(() => this.battle.toastOut('巢主紋章點改成每個巢穴只算一次，紋章盤已全部退點，請重新點', '#ffd27a'), 3000); }
     if (n > 0) this.toast(n, why.join('・'));
     if (now.boss !== this.cleared) { this.cleared = now.boss; this.apply(); if (now.boss) setTimeout(() => this.battle.toastOut('主角變強了：基礎生命 +50、攻擊 +5', '#ffe7a0'), 4200); }
     else if (n) this.battle.renderParty();

@@ -197,7 +197,7 @@ export class Explore {
       const x = cx * CHUNK + rng.range(1.5, CHUNK - 1.5), z = cz * CHUNK + rng.range(1.5, CHUNK - 1.5);
       const zone = zoneAt(x, z), roll = rng.next(), b = zone.biome;
       // each zone leans to its own material: woods give wood, the dry and rocky east and rim give stone
-      const [pw, pb] = b === 'moss' || b === 'shroom' ? [0.6, 0.8] : b === 'thunder' || b === 'rim' ? [0.1, 0.2] : b === 'lake' ? [0.2, 0.75] : [0.3, 0.7];
+      const [pw, pb] = b === 'moss' || b === 'shroom' ? [0.6, 0.8] : b === 'thunder' || b === 'rim' ? [0.1, 0.2] : b === 'lake' ? [0.35, 0.75] : [0.45, 0.7]; // fewer berry bushes (balance, chapter 1 run on v119)
       const type: Res = roll < (b === 'rim' ? 0.3 : zone.tier >= 1 ? 0.03 + zone.tier * 0.03 : 0) ? 'crystal'
         : rng.next() < pw ? 'wood' : rng.next() < (pb - pw) / (1 - pw) ? 'berry' : 'stone';
       if (this.taken.has(id) || !this.terrain.isOpen(x, z) || Math.hypot(x - CAMP.x, z - CAMP.z) < 8) continue;

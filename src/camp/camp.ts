@@ -66,8 +66,8 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   storage: l => [['背包上限', `每樣 ${[20, 40, 60, 99][l]}`], ['每次採集', l ? `+${[0, 1, 1, 2][l]}` : '—']],
   forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
   tower: l => [['塔周圍視野', l ? `${TOWER_R[l]} m` : '—'], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
-  farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—']],
-  wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`], ['夜襲敵數', l >= 2 ? '每波 −1 隻' : '—']],
+  farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—'], ['蜜漿果', l >= 3 ? '每天 1 顆' : l >= 2 ? '每 2 天 1 顆' : '—']],
+  wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
 };
 /** the watchtower's own view radius by level (spec 五之一); halved in fog */
 const TOWER_R = [0, 30, 40, 50];
@@ -86,12 +86,12 @@ const MENUS = ['campfire', 'forge'];
 /** not part of the save: the snapshot and its restore leave these alone */
 const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
 /** Chapter 1 opens one system a day (planning spec 「第1章 委託與收尾」): the day each building can first be built. */
-const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 2, tower: 2, farm: 2, wall: 2, forge: 4 };
+const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 2, tower: 2, farm: 2, wall: 2, forge: 3 };
 /** Morning report: what opens today, and who brings it up. */
 const OPEN_TODAY: Record<number, string> = {
   2: '今天開放：建造、契獸小屋、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
-  3: '今天開放：防守點、柵欄、派駐信標、委託板（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
-  4: '今天開放：鍛造爐、護符（鈴姐：「爐子生火啦，要不要打個護符？」）',
+  3: '今天開放：防守點、柵欄、派駐信標、委託板、鍛造爐與護符（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
+  4: '今天：鈴姐來到營地，可以找她交換素材（鈴姐：「爐子生火啦，要不要打個護符？」）',
   5: '今天開放：全部（歐拉：「今晚吃頓好的，大家都準備好了。」）',
 };
 /** Buildings a raider that breaks in can damage (not the fire, den or storage: no kicking beasts out or overflowing the bag). */
@@ -483,7 +483,7 @@ export class Camp {
         : { name: `高台 ${k + 1}`, who: '', state: 'lock' as const, need: k < allowed ? '先蓋前一座' : `瞭望塔 Lv${k + 1}${k ? '後可蓋' : ''}` }),
       platCost: { ...Defense.PLAT_COST },
       fence: { used: d.fences.length, max: d.segBudget(), hp: d.fenceMax, wood: LAYOUT.segWood, wallLv: this.lv.wall ?? 0,
-        next: (this.lv.wall ?? 0) < 1 ? '圍牆工坊 Lv1：可擺 10 段（現在 6 段），開放雷屬性契獸每晚修柵欄' : wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25、每波夜襲少 1 隻' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
+        next: (this.lv.wall ?? 0) < 1 ? '圍牆工坊 Lv1：可擺 10 段（現在 6 段），開放雷屬性契獸每晚修柵欄' : wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
     };
   }
 
@@ -634,6 +634,8 @@ export class Camp {
     this.puddles.set(this.day);
     const berries = this.damaged.includes('farm') ? 0 : [0, 2, 4, 7][this.lv.farm ?? 0];
     if (berries) this.explore.give('berry', berries);
+    // 漿果田 Lv2: a 蜜漿果 every other morning, Lv3 every morning
+    const fl = this.damaged.includes('farm') ? 0 : this.lv.farm ?? 0, honey = fl >= 3 || (fl >= 2 && this.day % 2 === 0) ? this.bag.addLoot('honeyberry', 1) : 0;
     // what the beasts at home did overnight
     const made: string[] = [], wk = (id: string) => { const w = this.worker(id); return w && messy && Math.random() < 0.5 ? undefined : w; };
     const more = () => perk('home') ? 1 : 0; // 興家: every working beast makes one more
@@ -650,7 +652,7 @@ export class Camp {
     if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
     this.battle.dayXp = 0;
     this.battle.save();
-    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save(); this.snapshot();
   }
 

@@ -353,7 +353,7 @@ export class Defense {
   /** Pick tonight's directions so the player can prepare. */
   planNight(day: number, wallLv: number, bossNight = false) {
     // more waves as the days pass; from the second wave on, two directions can come at once
-    const rng = new Rng(day * 131 + 7), waves = Math.min(5, 3 + Math.floor(day / 2)), fog = weather.now === 'fog';
+    const rng = new Rng(day * 131 + 7), waves = Math.min(5, 3 + (day >= 2 ? 1 : 0) + (day >= 5 ? 1 : 0)), /* nights 1–5: 3/4/4/4/5 */ fog = weather.now === 'fog';
     const pickDir = (not?: Dir): Dir => {
       if (fog) { const i = rng.pick([0, 1, 2, 3].filter(k => !not || HALF[k] !== not.name)); return { name: HALF[i], deg: i * 90, spread: 60 }; }
       const i = rng.pick([0, 1, 2, 3, 4, 5, 6, 7].filter(k => !not || angDiff(k * 45, not.deg) > 50)); return { name: COMPASS[i], deg: i * 45, spread: 30 };
@@ -363,7 +363,7 @@ export class Defense {
       const two = i > 0 && (day >= 2 || i === waves - 1) && rng.next() < 0.6;
       const a = pickDir(), b = pickDir(a), last = i === waves - 1;
       // numbers spec v2: from night 3 every wave +1, the last one +1 more (levels unchanged)
-      const n = Math.max(1, 2 + Math.floor(day / 2) + (last ? 1 : 0) - (wallLv >= 2 ? 1 : 0)) + (day >= 3 ? 1 + (last ? 1 : 0) : 0) + (this.extra?.(day) ?? 0);
+      const n = Math.max(1, 2 + Math.floor(day / 2) + (last ? 1 : 0)) + (day >= 3 ? 1 + (last ? 1 : 0) : 0) + (this.extra?.(day) ?? 0);
       const pool = [...new Set(WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
       this.plan.push({ dirs: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
     }

@@ -13,7 +13,7 @@ export const DISH: Record<Dish, { name: string; icon: string; color: string; eff
   tea: { name: '晶光茶', icon: '', color: '#a8c8ff', effect: '今天締約成功率 +10%', desc: '泡進碎晶石的茶，喝了心神清明，契獸比較願意聽你說話。' },
 };
 const RES_DESC: Record<Res, string> = {
-  wood: '蓋建築、做火把（2）和柵欄（4）。', stone: '升級建築、在鍛造爐打護符。',
+  wood: '蓋建築、做火把（2）和柵欄（2）。', stone: '升級建築、在鍛造爐打護符。',
   berry: '做料理的主材料，締約時也要用 1 顆當供品。', crystal: '打護符、泡晶光茶、做歸巢羽（1）。離營地越遠掉得越多。',
 };
 type Slot = { kind: 'res'; id: Res } | { kind: 'dish'; id: Dish } | { kind: 'loot'; id: string };
