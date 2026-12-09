@@ -826,3 +826,10 @@ body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !
 .clock .goals { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(138,106,62,.35); font-size: 12px; text-align: left; color: var(--wood-text); }
 .clock .goals b { color: var(--gold); font-size: 12px; }
 .clock .goals span.ok { color: #9ff0a0; text-decoration: line-through; text-decoration-color: rgba(159,240,160,.5); }
+
+/* crest shards (2 shards = 1 crest point), art thread. emblem_half.png (24×24) = one shard, emblem.png = a whole point.
+   Merge: a div.crestmerge with background-image set from emblem_merge.png (8 frames × 32×32, plays once in 0.6 s, then holds
+   the last frame = the whole emblem). Drawn at 2×; remove it (or swap to emblem.png) when the animation ends. */
+.crestmerge { width: 64px; height: 64px; background-repeat: no-repeat; background-size: 512px 64px; image-rendering: pixelated;
+  animation: crestmerge .6s steps(7) forwards; filter: drop-shadow(0 0 6px rgba(255,210,90,.55)); }
+@keyframes crestmerge { from { background-position: 0 0; } to { background-position: -448px 0; } }
