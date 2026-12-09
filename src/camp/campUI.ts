@@ -257,7 +257,7 @@ export function askNight(yes: (never: boolean) => void) {
 }
 export function buildTip() {
   const el = Object.assign(document.createElement('div'), { className: 'tipcard' });
-  el.innerHTML = `<b>今天開放建造</b><div><kbd>F</kbd> 靠近建築：看現在和下一級、升級、修理、料理</div><div><kbd>B</kbd> 營地任何地方：營地建設（全部建築、防守點、柵欄）</div><button class="wbtn">知道了</button>`;
+  el.innerHTML = `<b>蓋建築</b><div><kbd>F</kbd> 靠近建築：看現在和下一級、升級、修理、料理</div><div><kbd>B</kbd> 營地任何地方：營地建設（全部建築、防守點、柵欄）</div><button class="wbtn">知道了</button>`;
   const done = () => { el.remove(); removeEventListener('keydown', key); };
   const key = (e: KeyboardEvent) => { if (e.code === 'KeyF' || e.code === 'KeyB') setTimeout(done, 0); };
   el.querySelector('button')!.addEventListener('click', done);

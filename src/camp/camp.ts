@@ -83,13 +83,15 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const MENUS = ['campfire', 'forge'];
+/** the old starting beasts (not 「new」 for the day-1 goal) */
+const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
 const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
 /** Chapter 1 opens one system a day (planning spec 「第1章 委託與收尾」): the day each building can first be built. */
-const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 2, tower: 2, farm: 2, wall: 2, forge: 3 };
+const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 1, tower: 2, farm: 2, wall: 2, forge: 3 };
 /** Morning report: what opens today, and who brings it up. */
 const OPEN_TODAY: Record<number, string> = {
-  2: '今天開放：建造、契獸小屋、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
+  2: '今天開放：其他建築、契獸小屋、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
   3: '今天開放：防守點、柵欄、派駐信標、委託板、鍛造爐與護符（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
   4: '今天：鈴姐來到營地，可以找她交換素材（鈴姐：「爐子生火啦，要不要打個護符？」）',
   5: '今天開放：全部（歐拉：「今晚吃頓好的，大家都準備好了。」）',
@@ -101,7 +103,9 @@ const MENU_NAME: Record<string, string> = { campfire: '營火料理', forge: '�
 const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forge: 1.5, tower: 1.1, farm: 0, wall: 1.4 };
 // 06–18:00 daytime, 18:00 dusk prep (the clock waits while you are in camp), 18:00–19:30 sunset (slow),
 // 19:30–04:30 night, 04:30–06:30 a slow dawn
-const DAYS = 5, DAY_SEC = 540, SUNSET_SEC = 60, NIGHT_SEC = 200, DAWN_SEC = 40, PREP_H = 18, NIGHT_H = 19.5, CAMP_R = 14;
+/** day 1 is shorter (360 s for 06–18:00), the rest 450 s (balance: chapter 1 run on v120) */
+const DAY1_SEC = 360;
+const DAYS = 5, DAY_SEC = 450, SUNSET_SEC = 60, NIGHT_SEC = 200, DAWN_SEC = 40, PREP_H = 18, NIGHT_H = 19.5, CAMP_R = 14;
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -130,6 +134,7 @@ export class Camp {
   private heads = Object.assign(document.createElement('div'), { className: 'bheads' });
   private headEls = new Map<string, { el: HTMLDivElement; html: string }>();
   private uiT = 0;
+  private ruinsLit = 0;
   private tipDone = (() => { try { return localStorage.getItem('bf.tip.build') === '1'; } catch { return true; } })();
   stats = { raidsBeaten: 0, stolen: 0 };
   private watch = false; // the player pressed N: let the sun go down
@@ -736,7 +741,7 @@ export class Camp {
     if (!this.over && !this.battle.active && !this.holding) {
       const was = this.hour, h0 = this.hour;
       const dawn = h0 >= 4.5 && h0 < 6.5;
-      const rate = dawn ? 2 / DAWN_SEC : this.isNight ? 9 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12 / DAY_SEC;
+      const rate = dawn ? 2 / DAWN_SEC : this.isNight ? 9 / NIGHT_SEC : h0 >= PREP_H ? 1.5 / SUNSET_SEC : 12 / (this.day <= 1 ? DAY1_SEC : DAY_SEC);
       this.hour += dt * rate;
       if (this.hour >= 24) this.hour -= 24;
       // the night waits at 04:30 until the last wave is beaten (at most 90 s, so a boss you can't beat still ends the night)
@@ -822,7 +827,7 @@ export class Camp {
     this.uiT -= dt;
     if (this.uiT <= 0) { this.uiT = 0.25; this.bldCard.render(); this.panel.render(); }
     // day 2, the first build day: one small card on F and B
-    if (!this.tipDone && this.day >= 2 && this.inCamp && !this.isNight && !busy && !ui && !document.querySelector('.banner.show')) {
+    if (!this.tipDone && this.inCamp && !this.isNight && !busy && !ui && !document.querySelector('.banner.show, .dlg')) {
       this.tipDone = true; try { localStorage.setItem('bf.tip.build', '1'); } catch { /* ignore */ } buildTip();
     }
 
@@ -834,7 +839,15 @@ export class Camp {
       : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），好了到營火旁按 N`
       : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），19:30 入夜（營火旁 N 提早）`
       : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
-    this.clock.innerHTML = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>`;
+    // day 1: three goals to steer the first day (no reward), ticked as they are done, gone on day 2
+    let goals = '';
+    if (this.day === 1 && !this.over) {
+      if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
+      const g: [string, boolean][] = [['蓋倉庫（B 營地建設，或走到倉庫空地按 F）', (this.lv.storage ?? 0) > 0],
+        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !FIRST.has(m.sp) && !spById(m.sp).partner)], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
+      goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
+    }
+    this.clock.innerHTML = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${goals}`;
   }
 
   private banner(title: string, sub: string, long = false) {
