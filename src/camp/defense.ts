@@ -869,7 +869,9 @@ export class Defense {
    *  current wave's directions until their first raider is out */
   private cameOut = new Set<number>();
   /** seconds of warning before the next wave comes out: 5, 10 with the watchtower at Lv3 */
-  get warnLead() { return (this.towerLv?.() ?? 0) >= 3 ? 10 : 5; }
+  get warnLead() { return (this.towerLv?.() ?? 0) >= 3 && (this.towerOk?.() ?? true) ? 10 : 5; }
+  /** Set by the camp: the watchtower is standing (not damaged): its early warning works. */
+  towerOk?: () => boolean;
   private warnDirs(): Dir[] {
     const out: Dir[] = [];
     for (const q of this.queue) if (!this.cameOut.has(q.dir.deg) && !out.some(d => d.deg === q.dir.deg)) out.push(q.dir);

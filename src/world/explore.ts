@@ -315,8 +315,10 @@ export class Explore {
     this.mapX.fillStyle = col; this.mapX.fillRect(cx, cy, 1, 1);
   }
 
-  private reveal(px: number, pz: number) {
-    const R = this.revealR, ccx = Math.round((px - CAMP.x) / 2) + 256, ccy = Math.round((pz - CAMP.z) / 2) + 256;
+  /** Clear the map fog for good in a circle of r metres (the watchtower's view). */
+  revealAt(x: number, z: number, r: number) { this.reveal(x, z, Math.round(r / 2)); store.set('bf.fog', [...this.revealed]); this.fogDirty = 0; }
+  private reveal(px: number, pz: number, R0?: number) {
+    const R = R0 ?? this.revealR, ccx = Math.round((px - CAMP.x) / 2) + 256, ccy = Math.round((pz - CAMP.z) / 2) + 256;
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       if (dx * dx + dy * dy > R * R) continue;
       const cx = ccx + dx, cy = ccy + dy; if (cx < 0 || cy < 0 || cx > 511 || cy > 511) continue;
