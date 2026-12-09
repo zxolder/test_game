@@ -10,6 +10,8 @@ import { sfx } from '../core/sfx';
 import skillUrl from './art/crest/skill-icons.png';
 import smallUrl from './art/crest/crest-small.png';
 import emblemUrl from './art/crest/emblem.png';
+import halfUrl from './art/crest/emblem_half.png';
+import mergeUrl from './art/crest/emblem_merge.png';
 import starUrl from './art/crest/star.png';
 import dustUrl from './art/crest/dust.png';
 
@@ -228,7 +230,7 @@ export class Emblem {
   private shardToast(got: number, half: number, merged: number, other: number, why: string) {
     this.toastEl?.remove(); const el = this.toastEl = document.createElement('div'); el.className = 'crestToast shardToast'; document.body.appendChild(el);
     this.toastT = performance.now(); this.toastN = 0;
-    const pic = merged > 0 ? `<span class="embmerge"><i class="l"><img src="${emblemUrl}"></i><i class="r"><img src="${emblemUrl}"></i></span>` : `<span class="embhalf"><img src="${emblemUrl}"></span>`;
+    const pic = merged > 0 ? `<div class="crestmerge" style="background-image:url(${mergeUrl})"></div>` : `<img class="embhalf" src="${halfUrl}" alt="">`;
     const pts = merged + Math.max(0, other);
     el.innerHTML = `${pic}<div><b>紋章碎片 +${got}（${merged > 0 ? 2 : half}/2）</b>${pts > 0 ? `<br><b class="pt">紋章點 +${pts}，按 K 分配</b>` : ''}<br><span>${why}</span></div>`;
     el.classList.add('show');
@@ -281,7 +283,7 @@ export class Emblem {
     const b = q('[data-act=reset]') as HTMLButtonElement, near = this.nearFire();
     b.disabled = !near || this.s.taken.length <= 1; b.textContent = near ? '重點（全部退回）' : '重點（需在營火旁）';
     const t = this.s.seen!;
-    q('.src').innerHTML = `<b>紋章來源</b>（共 ${this.earned()} 點）<span class="shards">碎片 ${this.shards(t) % 2}/2</span><br>碎片：新物種 ${t.sp.length}・巢主 ${t.lords}・委託 ${t.q}（共 ${this.shards(t)} 片＝${Math.floor(this.shards(t) / 2)} 點）<br>紋章點：遺跡 ${t.ruins.length}・章節首領 ${t.boss * 2}`;
+    q('.src').innerHTML = `<b>紋章來源</b>（共 ${this.earned()} 點）<span class="shards"><img src="${halfUrl}" alt="">碎片 ${this.shards(t) % 2}/2</span><br>碎片：新物種 ${t.sp.length}・巢主 ${t.lords}・委託 ${t.q}（共 ${this.shards(t)} 片＝${Math.floor(this.shards(t) / 2)} 點）<br>紋章點：遺跡 ${t.ruins.length}・章節首領 ${t.boss * 2}`;
   }
   private info() {
     if (!this.win.isConnected) return;
