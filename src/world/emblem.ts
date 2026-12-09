@@ -10,6 +10,8 @@ import { sfx } from '../core/sfx';
 import skillUrl from './art/crest/skill-icons.png';
 import smallUrl from './art/crest/crest-small.png';
 import emblemUrl from './art/crest/emblem.png';
+import halfUrl from './art/crest/emblem_half.png';
+import mergeUrl from './art/crest/emblem_merge.png';
 import starUrl from './art/crest/star.png';
 import dustUrl from './art/crest/dust.png';
 
@@ -121,7 +123,9 @@ export class Emblem {
     battle.onHeroHit = () => { if (perk('n_parry') && this.parryT <= 0 && this.cd.roll > 0) { this.cd.roll = 0; this.parryT = 10; } };
     // the sword's flame arc is drawn in the hero's action sheet now (no separate slash effect)
     // first run on an old save: everything already achieved counts (a 「補發」 toast)
-    if (!this.s.seen) { const now = this.tally(), n = this.earned(now); this.s.seen = now; this.save(); if (n) setTimeout(() => this.toast(n, '補發：已完成的締約、遺跡、巢主與委託'), 1500); }
+    if (!this.s.seen) { const now = this.tally(), n = this.earned(now); this.s.seen = now; this.save(); if (n) setTimeout(() => this.toast(n, '補發：已完成的締約、遺跡、巢主與委託'), 1500); try { localStorage.setItem('bf.emblem.v', '2'); } catch { /* ignore */ } }
+    // shards (v2): an old save counted 1 point each for species, lords and commissions; recount, refund the board if over
+    else if (localStorage.getItem('bf.emblem.v') !== '2') { try { localStorage.setItem('bf.emblem.v', '2'); } catch { /* ignore */ } if (this.free() < 0) { this.s.taken = ['0']; this.save(); setTimeout(() => this.battle.toastOut('紋章點重新計算（新物種、巢主、委託改給紋章碎片，2 片合成 1 點），紋章盤已全部退點，請按 K 重新點', '#ffd27a'), 2500); } }
     // the board changed shape (v4): an old board's cells are gone, so every point goes back
     if (this.s.taken.some(id => !this.cells.has(id))) { this.s.taken = ['0']; this.save(); setTimeout(() => this.battle.toastOut('紋章盤改版了，紋章點已全部退回（按 K 重新點）', '#ffe7a0'), 2500); }
     this.cleared = this.s.seen.boss;
@@ -160,7 +164,9 @@ export class Emblem {
       boss: localStorage.getItem('bf.ch1') === '1' ? 1 : 0,
     };
   }
-  private earned(t = this.s.seen!) { return t.sp.length + t.ruins.length + t.lords + t.q + t.boss * 2; }
+  /** 紋章碎片: one per new species, nest lord (once per nest) and commission; two make one point (spec: hero growth v2) */
+  private shards(t = this.s.seen!) { return t.sp.length + t.lords + t.q; }
+  private earned(t = this.s.seen!) { return Math.floor(this.shards(t) / 2) + t.ruins.length + t.boss * 2; }
   private spent() { return this.s.taken.reduce((a, id) => a + cost(this.cells.get(id)!), 0); }
   free() { return this.earned() - this.spent(); }
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* ignore */ } }
@@ -178,8 +184,12 @@ export class Emblem {
     const n = this.earned(now) - this.earned(was);
     this.s.seen = now; this.save();
     // an old save that counted every lord: more spent than earned now, so the board is refunded for free
-    if (this.free() < 0) { this.s.taken = ['0']; this.save(); this.apply(); setTimeout(() => this.battle.toastOut('巢主紋章點改成每個巢穴只算一次，紋章盤已全部退點，請重新點', '#ffd27a'), 3000); }
-    if (n > 0) this.toast(n, why.join('・'));
+    if (this.free() < 0) { this.s.taken = ['0']; this.save(); this.apply(); setTimeout(() => this.battle.toastOut('紋章點重新計算（新物種、巢主、委託改給紋章碎片，2 片合成 1 點），紋章盤已全部退點，請按 K 重新點', '#ffd27a'), 3000); }
+    const ds = this.shards(now) - this.shards(was), merged = Math.floor(this.shards(now) / 2) - Math.floor(this.shards(was) / 2);
+    if (ds > 0) this.shardToast(ds, this.shards(now) % 2, merged, n - merged, why.join('・'));
+    else if (n > 0) this.toast(n, why.join('・'));
+    // each lit ruin: the island heart gives the hero more health (6% of the chapter's base, until the chapter boss)
+    if (now.ruins.length !== was.ruins.length && !now.boss) { this.apply(); if (now.ruins.length > was.ruins.length) setTimeout(() => this.battle.toastOut(`島心的力量回到你身上：生命上限 +${Math.round(this.chBase() * 0.06) * (now.ruins.length - was.ruins.length)}`, '#ffe7a0'), 2200); }
     if (now.boss !== this.cleared) { this.cleared = now.boss; this.apply(); if (now.boss) setTimeout(() => this.battle.toastOut('主角變強了：基礎生命 +50、攻擊 +5', '#ffe7a0'), 4200); }
     else if (n) this.battle.renderParty();
   }
@@ -207,13 +217,32 @@ export class Emblem {
     HERO.teamHurt = P('n_calm') ? 0.92 : 1;
     HERO.cdMul = Math.max(0.5, 1 - (P('command') ? 0.25 : 0) - (P('k_marshal') ? 0.5 : 0));
     HERO.cmdPlus = P('n_horn') ? 2 : 0;
-    const base = 100 + 50 * this.cleared, baseAtk = 10 + 5 * this.cleared;
+    const base = this.chBase() + (this.cleared ? 0 : Math.round(this.chBase() * 0.06) * (this.s.seen?.ruins.length ?? 0)), baseAtk = 10 + 5 * this.cleared;
     HERO.atk = (baseAtk / 10) * (1 + atk) * (P('k_blade') ? 1.4 : 1) * (P('k_marshal') ? 0.7 : 1);
     HERO.dr = Math.min(0.35, 0.15 + dr);
     const h = this.battle.hero, max = Math.round(base * (1 + hp));
     if (first) { const saved = read<number>('bf.herohp', -1); h.max = max; h.hp = saved >= 0 ? Math.min(max, saved) : max; }
     else { const k = h.max > 0 ? h.hp / h.max : 1; h.max = max; if (h.hp > 0) h.hp = Math.max(1, Math.round(max * k)); }
     this.battle.renderParty();
+  }
+  /** the chapter's base health (100 / 150 / 200 / 250); lit ruins add 6% of it each until the chapter boss falls */
+  private chBase() { return 100 + 50 * this.cleared; }
+  private shardToast(got: number, half: number, merged: number, other: number, why: string) {
+    this.toastEl?.remove(); const el = this.toastEl = document.createElement('div'); el.className = 'crestToast shardToast'; document.body.appendChild(el);
+    this.toastT = performance.now(); this.toastN = 0;
+    const pic = merged > 0 ? `<div class="crestmerge" style="background-image:url(${mergeUrl})"></div>` : `<img class="embhalf" src="${halfUrl}" alt="">`;
+    const pts = merged + Math.max(0, other);
+    el.innerHTML = `${pic}<div><b>紋章碎片 +${got}（${merged > 0 ? 2 : half}/2）</b>${pts > 0 ? `<br><b class="pt">紋章點 +${pts}，按 K 分配</b>` : ''}<br><span>${why}</span></div>`;
+    el.classList.add('show');
+    setTimeout(() => { if (this.toastEl === el) { el.remove(); this.toastEl = null; } }, 4200);
+    if (merged > 0) sfx('levelup');
+    // the first shard: what shards are
+    let seen = false; try { seen = localStorage.getItem('bf.tip.shard') === '1'; localStorage.setItem('bf.tip.shard', '1'); } catch { seen = true; }
+    if (!seen) setTimeout(() => {
+      const c = document.createElement('div'); c.className = 'tipcard';
+      c.innerHTML = `<b>紋章碎片</b><div>締約新物種、打倒巢主（每個巢穴一次）、完成委託各給 1 片碎片。</div><div>2 片碎片會合成 1 紋章點，用來點紋章盤（K）。點亮遺跡和打倒章節首領直接給紋章點。</div><button class="wbtn">知道了</button>`;
+      c.querySelector('button')!.addEventListener('click', () => c.remove()); document.body.appendChild(c); setTimeout(() => c.remove(), 20000);
+    }, 4400);
   }
   private take(c: Cell) {
     if (this.s.taken.includes(c.id) || !c.nb.some(n => this.s.taken.includes(n.id))) return;
@@ -254,7 +283,7 @@ export class Emblem {
     const b = q('[data-act=reset]') as HTMLButtonElement, near = this.nearFire();
     b.disabled = !near || this.s.taken.length <= 1; b.textContent = near ? '重點（全部退回）' : '重點（需在營火旁）';
     const t = this.s.seen!;
-    q('.src').innerHTML = `<b>紋章來源</b>（共 ${this.earned()} 點）<br>新物種 ${t.sp.length}・遺跡 ${t.ruins.length}・巢主 ${t.lords}・委託 ${t.q}・章節首領 ${t.boss * 2}`;
+    q('.src').innerHTML = `<b>紋章來源</b>（共 ${this.earned()} 點）<span class="shards"><img src="${halfUrl}" alt="">碎片 ${this.shards(t) % 2}/2</span><br>碎片：新物種 ${t.sp.length}・巢主 ${t.lords}・委託 ${t.q}（共 ${this.shards(t)} 片＝${Math.floor(this.shards(t) / 2)} 點）<br>紋章點：遺跡 ${t.ruins.length}・章節首領 ${t.boss * 2}`;
   }
   private info() {
     if (!this.win.isConnected) return;

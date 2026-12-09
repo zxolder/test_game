@@ -38,11 +38,11 @@ interface Save {
 const KEY = 'bf.ch1q';
 /** The board's five commissions. */
 const BOARD: Record<BoardId, { name: string; desc: string; reward: string }> = {
-  b_wood: { name: '採集：過冬木材', desc: '交 12 木材（到委託板按 F）', reward: '晶石 2' },
-  b_rare: { name: '締約：稀有個體', desc: '締約一隻 A 級以上資質的契獸', reward: '蜜漿果 2' },
-  b_lord: { name: '討伐：巢主', desc: '打倒或締約任一位巢主', reward: '晶石 2、該巢主的物種之核' },
-  b_shard: { name: '調查：壁畫碎片', desc: '到已點亮的遺跡附近找發光的碎片（F 撿起）', reward: '歐拉的壁畫故事、紋石 1' },
-  b_safe: { name: '防衛：無人受傷', desc: '接下當晚，沒有任何契獸倒下', reward: '營火之星 1' },
+  b_wood: { name: '採集：過冬木材', desc: '交 12 木材（到委託板按 F）', reward: '晶石 2、紋章碎片 ×1' },
+  b_rare: { name: '締約：稀有個體', desc: '締約一隻 A 級以上資質的契獸', reward: '蜜漿果 2、紋章碎片 ×1' },
+  b_lord: { name: '討伐：巢主', desc: '打倒或締約任一位巢主', reward: '晶石 2、該巢主的物種之核、紋章碎片 ×1' },
+  b_shard: { name: '調查：壁畫碎片', desc: '到已點亮的遺跡附近找發光的碎片（F 撿起）', reward: '歐拉的壁畫故事、紋石 1、紋章碎片 ×1' },
+  b_safe: { name: '防衛：無人受傷', desc: '接下當晚，沒有任何契獸倒下', reward: '營火之星 1、紋章碎片 ×1' },
 };
 /** 鈴姐交易 (barter, F at her stall; each line twice a day, 純晶 once). */
 const TRADES: { id: string; give: string; take: string; get: string; getName: string; max: number; note?: string }[] = [
