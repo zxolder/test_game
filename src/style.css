@@ -828,10 +828,10 @@ body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !
 .clock .goals span.ok { color: #9ff0a0; text-decoration: line-through; text-decoration-color: rgba(159,240,160,.5); }
 /* 紋章碎片 toast: the art line's half emblem, and the merge strip (.crestmerge) when two close into a point */
 .shardToast .pt { color: var(--gold); }
-.shardToast img.embhalf { width: 40px; height: 40px; image-rendering: pixelated; animation: none; }
+.shardToast img.embhalf { width: 48px; height: 48px; image-rendering: pixelated; animation: none; }
 @keyframes crestmerge48 { from { background-position: 0 0; } to { background-position: -336px 0; } }
 .shardToast .crestmerge { flex: none; width: 48px; height: 48px; background-size: 384px 48px; animation: crestmerge48 .6s steps(7) .3s both; }
-.crest .src .shards img { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: -4px; margin-right: 3px; }
+.crest .src .shards img { width: 24px; height: 24px; image-rendering: pixelated; vertical-align: -7px; margin-right: 3px; }
 .crest .src .shards { margin-left: 8px; padding: 0 6px; border-radius: 3px; background: rgba(255,210,90,.18); color: var(--gold); font-size: 12px; }
 
 /* crest shards (2 shards = 1 crest point), art thread. emblem_half.png (24×24) = one shard, emblem.png = a whole point.
