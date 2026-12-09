@@ -129,7 +129,7 @@ export class BuildCard {
         : `<button class="wbtn" disabled>${esc(i.lock ?? '還沒開放')}</button>`;
     }
     const fnBtn = i.fn ? `<button class="wbtn" data-act="fn" ${i.state === 'hurt' ? 'disabled' : ''}>${i.fn.label} <kbd>${i.fn.key}</kbd></button>` : '';
-    const foot = [i.state === 'ok' || i.state === 'hurt' ? `U ${i.state === 'hurt' ? '修理' : i.lv ? '升級' : '建造'}` : '', i.fn ? `F ${i.fn.label}` : '', 'Esc 關閉'].filter(Boolean).join(' · ');
+    const foot = [i.state === 'ok' || i.state === 'hurt' ? `U ${i.state === 'hurt' ? '修理' : i.lv ? '升級' : '建造'}` : '', i.fn ? `F ${i.fn.label}` : '', '<kbd>Esc</kbd> 關閉'].filter(Boolean).join(' · ');
     const html = `${t < this.doneLv ? `<div class="done">${this.doneText}</div>` : ''}
       <div class="hd"><div class="port"><img src="${iconURL('b_' + i.id, 4)}" width="48" height="48" alt=""></div><div>
         <div class="nm">${i.name}<span class="lv${i.state === 'max' || i.state === 'cap' ? ' max' : ''}">${i.lv ? `Lv${i.lv}` : '空地'}</span></div>
@@ -213,7 +213,7 @@ export class BuildPanel {
           : `<button class="wbtn" disabled>${i.state === 'max' ? '最高' : i.state === 'cap' ? '第 2 章' : '未開放'}</button>`;
         return `<div class="brow${n === this.sel ? ' sel' : ''}${i.state === 'day' || i.state === 'story' ? ' locked' : ''}" data-i="${n}"><div class="ic"><img src="${iconURL('b_' + id, 3)}" width="36" height="36" alt="">${badge}</div>
           <div><div class="t1">${i.name}<span>${i.lv ? `Lv${i.lv}` : '空地'}</span></div>${t2}</div><div class="cs">${cs}</div>${btn}</div>`;
-      }).join('')}</div><div class="foot">Q E 換分頁 · W S 選擇 · F 開建築卡 · U 升級／修理 · M 移動瞭望塔 · B 或 Esc 關閉</div>`;
+      }).join('')}</div><div class="foot"><kbd>Q</kbd><kbd>E</kbd> 換分頁 · W S 選擇 · F 開建築卡 · U 升級／修理 · M 移動瞭望塔 · <kbd>B</kbd> 或 <kbd>Esc</kbd> 關閉</div>`;
     } else {
       const why = h.placeBlock().trim(), p = h.posts();
       if (this.tab === 'post') {
@@ -231,7 +231,7 @@ export class BuildPanel {
           ${f.next ? `<p>${f.next}</p>` : ''}${why ? `<p class="why">${esc(why)}</p>` : ''}
           <div class="go"><button class="wbtn gold" data-act="place" ${why ? 'disabled' : ''}>進入擺放：擺柵欄 <kbd>Enter</kbd></button></div></div>`;
       }
-      body += `<div class="foot">Q E 換分頁 · ${this.tab === 'post' ? 'U 蓋高台 · ' : ''}Enter 進入擺放 · B 或 Esc 關閉</div>`;
+      body += `<div class="foot"><kbd>Q</kbd><kbd>E</kbd> 換分頁 · ${this.tab === 'post' ? 'U 蓋高台 · ' : ''}<kbd>Enter</kbd> 進入擺放 · <kbd>B</kbd> 或 <kbd>Esc</kbd> 關閉</div>`;
     }
     const html = `<h3>營地建設</h3><div class="bank">${bank}</div><div class="tabs"><kbd>Q</kbd>${tabs}<kbd>E</kbd></div>${body}`;
     if (html !== this.html) { this.html = html; this.el.innerHTML = html; }

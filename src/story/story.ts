@@ -44,7 +44,10 @@ export class Dialog {
   private escT = 0; private escRaf = 0;
   constructor() {
     this.el.className = 'dlg';
-    this.el.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('[data-c]') as HTMLElement | null; if (b) this.choose(+b.dataset.c!); else this.next(); });
+    // mouse: press and hold the 「長按 Esc 跳過」 label
+    this.el.addEventListener('pointerdown', e => { if ((e.target as HTMLElement).closest('.skip')) this.holdEsc(); });
+    for (const ev of ['pointerup', 'pointerleave'] as const) this.el.addEventListener(ev, () => this.releaseEsc());
+    this.el.addEventListener('click', e => { if ((e.target as HTMLElement).closest('.skip')) return; const b = (e.target as HTMLElement).closest('[data-c]') as HTMLElement | null; if (b) this.choose(+b.dataset.c!); else this.next(); });
     addEventListener('keydown', e => {
       if (!this.open) return;
       if (e.code === 'KeyF' || e.code === 'Space' || e.code === 'Enter') { if (!e.repeat) this.next(); }
@@ -84,7 +87,7 @@ export class Dialog {
       ${nar ? '' : sp.npc ? `<img class="por" src="${POR[sp.npc]}" alt="">` : `<div class="face" style="--c:${sp.color}"><span>${sp.mark}</span></div>`}
       <div class="body">${nar ? '' : `<b class="who">${who}</b>`}<p>${ln?.[1] ?? ''}</p>
         ${this.atChoice ? `<div class="opts">${this.choices.map((c, k) => `<button data-c="${k}"><kbd>${k + 1}</kbd> ${c}</button>`).join('')}</div>` : '<span class="more">點一下或按 F ▼</span>'}</div>
-      <div class="skip">長按 Esc 跳過<i></i></div></div>`;
+      <div class="skip">長按 <kbd>Esc</kbd> 或按住這裡 跳過<i></i></div></div>`;
   }
 }
 

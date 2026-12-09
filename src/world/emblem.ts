@@ -232,7 +232,7 @@ export class Emblem {
     this.toastT = performance.now(); this.toastN = 0;
     const pic = merged > 0 ? `<div class="crestmerge" style="background-image:url(${mergeUrl})"></div>` : `<img class="embhalf" src="${halfUrl}" alt="">`;
     const pts = merged + Math.max(0, other);
-    el.innerHTML = `${pic}<div><b>紋章碎片 +${got}（${merged > 0 ? 2 : half}/2）</b>${pts > 0 ? `<br><b class="pt">紋章點 +${pts}，按 K 分配</b>` : ''}<br><span>${why}</span></div>`;
+    el.innerHTML = `${pic}<div><b>紋章碎片 +${got}（${merged > 0 ? 2 : half}/2）</b>${pts > 0 ? `<br><b class="pt">紋章點 +${pts}，按 <kbd>K</kbd> 分配</b>` : ''}<br><span>${why}</span></div>`;
     el.classList.add('show');
     setTimeout(() => { if (this.toastEl === el) { el.remove(); this.toastEl = null; } }, 4200);
     if (merged > 0) sfx('levelup');
@@ -378,7 +378,7 @@ export class Emblem {
   }
   private renderBar() {
     const slots = [{ id: 'roll', key: 'Q', on: true, i: 2 }, ...CMDS.map((c, k) => ({ id: c.id, key: `${k + 1}`, on: perk(c.id), i: SKILL[c.id].i }))];
-    this.bar.innerHTML = slots.map(s => `<div class="slot${s.on ? '' : ' off'}" data-id="${s.id}">${s.on ? `<i class="ic" style="background:url(${skillUrl}) -${s.i * 48}px 0/720px 48px"></i>` : ''}<b>${s.key}</b><s></s><em></em></div>`).join('');
+    this.bar.innerHTML = slots.map(s => `<div class="slot${s.on ? '' : ' off'}" data-id="${s.id}" data-code="${s.key === 'Q' ? 'KeyQ' : 'Digit' + s.key}" title="點一下＝按 ${s.key}">${s.on ? `<i class="ic" style="background:url(${skillUrl}) -${s.i * 48}px 0/720px 48px"></i>` : ''}<b>${s.key}</b><s></s><em></em></div>`).join('');
     for (const s of slots) this.ready[s.id] = true;
   }
   private tickBar() {
@@ -396,7 +396,7 @@ export class Emblem {
     if (this.toastEl && performance.now() - this.toastT < 3500) { this.toastN += n; }
     else { this.toastEl?.remove(); this.toastN = n; this.toastEl = document.createElement('div'); this.toastEl.className = 'crestToast'; document.body.appendChild(this.toastEl); }
     this.toastT = performance.now();
-    this.toastEl.innerHTML = `<img src="${emblemUrl}"><div><b>紋章 +${this.toastN}</b><br><span>${why}</span><br><small>按 K 打開紋章盤</small></div>`;
+    this.toastEl.innerHTML = `<img src="${emblemUrl}"><div><b>紋章 +${this.toastN}</b><br><span>${why}</span><br><small>按 <kbd>K</kbd> 打開紋章盤</small></div>`;
     this.toastEl.classList.remove('show'); void this.toastEl.offsetWidth; this.toastEl.classList.add('show');
     const el = this.toastEl; setTimeout(() => { if (this.toastEl === el && performance.now() - this.toastT >= 3900) { el.remove(); this.toastEl = null; } }, 4000);
     sfx('levelup');

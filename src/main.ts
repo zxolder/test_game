@@ -1,4 +1,5 @@
 import './style.css';
+import './core/clickKeys';
 import { createStage } from './core/stage';
 import { startWorld } from './world/worldView';
 import { startBestiary } from './bestiary/bestiaryView';
