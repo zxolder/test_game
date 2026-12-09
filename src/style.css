@@ -838,3 +838,10 @@ body.titling > *:not(#app):not(.title-screen):not(.pveil) { visibility: hidden !
 @keyframes embl { 0%, 25% { translate: -14px 0; } 80% { translate: 1px 0; } 100% { translate: 0 0; } }
 @keyframes embr { 0%, 25% { translate: 14px 0; } 80% { translate: -1px 0; } 100% { translate: 0 0; } }
 .crest .src .shards { margin-left: 8px; padding: 0 6px; border-radius: 3px; background: rgba(255,210,90,.18); color: var(--gold); font-size: 12px; }
+
+/* crest shards (2 shards = 1 crest point), art thread. emblem_half.png (24×24) = one shard, emblem.png = a whole point.
+   Merge: a div.crestmerge with background-image set from emblem_merge.png (8 frames × 32×32, plays once in 0.6 s, then holds
+   the last frame = the whole emblem). Drawn at 2×; remove it (or swap to emblem.png) when the animation ends. */
+.crestmerge { width: 64px; height: 64px; background-repeat: no-repeat; background-size: 512px 64px; image-rendering: pixelated;
+  animation: crestmerge .6s steps(7) forwards; filter: drop-shadow(0 0 6px rgba(255,210,90,.55)); }
+@keyframes crestmerge { from { background-position: 0 0; } to { background-position: -448px 0; } }
