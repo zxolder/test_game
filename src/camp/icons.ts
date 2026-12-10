@@ -14,6 +14,10 @@ const PAL: Record<string, string> = {
   1: '#ff8a2a', 2: '#ffd25a', 3: '#c08a20', // building icons (flame, lock)
 };
 const MAPS: Record<string, string[]> = {
+  // 舊屋 diary page (torn out, five of them hidden in the ruins): parchment, ink lines, a torn left edge, red wax seal
+  diary: [
+    '..kkkkkkkk..', '.kqqqqqqqFk.', 'kqffqffffqFk', '.kqqqqqqqqFk', 'kqfffqfffqFk', '.kqqqqqqqqFk',
+    'kqffffqffqFk', '.kqqqqqqrrk.', 'kqfffqqrRRrk', '.kqqqqqrRrk.', '..kqqkFkrk..', '...kk.kk.k..'],
   wood: [
     '............', '............', '...kkkkkkk..', '..kBBBBBBlk.', '.kbbbbbbblBk', '.klllbbbbbBk',
     '.kBBBlkbbbBk', '.kbbbbbbblk.', '..kkkkkkkk..', '............', '............', '............'],

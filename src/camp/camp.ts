@@ -35,7 +35,8 @@ import { BuildCard, BuildPanel, askNight, buildTip, diffLine, short, type BInfo,
 import { settings, saveSettings } from '../core/settings';
 import { ELEMENT_INFO } from '../creatures/species';
 import { LAYOUT, segDist } from './defense';
-import { inHouse, HOUSE_BED, HOUSE_DESK, HOUSE_DOOR, type House } from '../world/house';
+import { inHouse, HOUSE_SPOTS, type House } from '../world/house';
+const { bed: HOUSE_BED, desk: HOUSE_DESK, door: HOUSE_DOOR, stairs: HOUSE_STAIRS, inside: HOUSE_IN } = HOUSE_SPOTS;
 import { heightAt } from '../world/height';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
@@ -144,7 +145,7 @@ export class Camp {
   private tipCalm = 0;
   /** the old house (world/house.ts): its look and door follow the level */
   house?: House;
-  attachHouse(h: House) { this.house = h; h.level(this.lv.house ?? 0); }
+  attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); }
   /** set by the world: read the diary pages at the desk */
   onDiary?: () => void;
   private atBed = false; private atDesk = false;
@@ -153,7 +154,7 @@ export class Camp {
     if ((this.lv.house ?? 0) < 1) return this.toast('舊屋還沒修好，進不去', '#ffd27a');
     if (this.raidOn) return this.toast('夜襲中不能進屋', '#ff8a7a');
     this.bldCard.close(); this.panel.close();
-    this.player.p.x = 8; this.player.p.z = -5.4;
+    this.player.p.x = HOUSE_IN.x; this.player.p.z = HOUSE_IN.z;
   }
   private ruinsLit = 0;
   private tipDone = (() => { try { return localStorage.getItem('bf.tip.build') === '1'; } catch { return true; } })();
@@ -356,7 +357,7 @@ export class Camp {
 
   // ------------------------------------------------------------------ buildings
   private build(p: Plot) {
-    if (p.id === 'house') { this.house?.level(this.lv.house ?? 0); return; }
+    if (p.id === 'house') { this.house?.setLevel(this.lv.house ?? 0); return; }
     if (p.g) { p.lights.forEach(o => o.l.removeFromParent()); p.lights = []; disposeGroup(p.g); }
     dropColliders(`camp-${p.id}`);
     const lv = this.lv[p.id] ?? 0, vb = new VoxelBuilder(new Rng(9)), b = BUILDINGS.find(x => x.id === p.id)!;
@@ -835,7 +836,7 @@ export class Camp {
     if (indoor && raid) { pp.x = HOUSE_DOOR.x; pp.z = HOUSE_DOOR.z + 0.8; this.toast('夜襲來了！你衝出屋外', '#ff8a7a'); }
     this.atBed = indoor && Math.hypot(pp.x - HOUSE_BED.x, pp.z - HOUSE_BED.z) < 1.7;
     this.atDesk = indoor && !this.atBed && Math.hypot(pp.x - HOUSE_DESK.x, pp.z - HOUSE_DESK.z) < 1.6;
-    const atStairs = indoor && pp.x > 5.8 && pp.z < -7.7;
+    const atStairs = indoor && Math.hypot(pp.x - HOUSE_STAIRS.x, pp.z - HOUSE_STAIRS.z) < 1.6;
     for (const p of this.plots) { if (indoor && p.id === 'house') continue; const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
     this.near = best;
     if (this.menuEl.isConnected && best?.id !== this.menuId) this.menuEl.remove();
@@ -846,7 +847,7 @@ export class Camp {
       : atStairs ? '<b>樓梯</b><br>2 樓還沒修好（第 2 章）' : '';
     if (hp) {
       if (this.prompt.innerHTML !== hp) this.prompt.innerHTML = hp;
-      const at = this.atDesk ? HOUSE_DESK : this.atBed ? HOUSE_BED : { x: 7, z: -9 }, v = new THREE.Vector3(at.x, 1.6, at.z).project(camera);
+      const at = this.atDesk ? HOUSE_DESK : this.atBed ? HOUSE_BED : HOUSE_STAIRS, v = new THREE.Vector3(at.x, 1.6, at.z).project(camera);
       this.prompt.style.display = ''; this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
     } else this.prompt.style.display = 'none';
     // marks above buildings: a gold arrow when it can be upgraded now, a red 「！」 when damaged; up close the

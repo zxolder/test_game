@@ -206,6 +206,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { music, menu, player, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter, emblem }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
+  (window as any).__game = { music, menu, player, house, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter, emblem }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
   frame();
 }
