@@ -35,7 +35,8 @@ import { BuildCard, BuildPanel, askNight, buildTip, diffLine, short, type BInfo,
 import { settings, saveSettings } from '../core/settings';
 import { ELEMENT_INFO } from '../creatures/species';
 import { LAYOUT, segDist } from './defense';
-import { inHouse } from '../world/house';
+import { inHouse, HOUSE_SPOTS, type House } from '../world/house';
+const { bed: HOUSE_BED, desk: HOUSE_DESK, door: HOUSE_DOOR, stairs: HOUSE_STAIRS, inside: HOUSE_IN } = HOUSE_SPOTS;
 import { heightAt } from '../world/height';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
@@ -46,8 +47,8 @@ type Cost = Partial<Record<Res, number>>;
 // beast den: how many come along / stay at camp, by den level (0 = not built yet)
 const DEN_OUT = [3, 3, 3, 4, 4, 5, 5], DEN_STAY = [0, 4, 8, 12, 16, 20, 24];
 /** Highest level per building, and the highest one chapter 1 lets you build. */
-const MAX_LV: Record<string, number> = { den: 6 };
-const CH1_LV: Record<string, number> = { den: 2 };
+const MAX_LV: Record<string, number> = { den: 6, house: 4 };
+const CH1_LV: Record<string, number> = { den: 2, house: 1 };
 const COSTS: Record<string, Cost[]> = {
   campfire: [{}, { wood: 6, stone: 4 }, { wood: 12, stone: 10, crystal: 2 }],
   den: [{ wood: 6 }, { wood: 12, stone: 8 }, { wood: 20, stone: 14, crystal: 4 }, { wood: 28, stone: 20, crystal: 8 }, { wood: 36, stone: 28, crystal: 12 }, { wood: 45, stone: 36, crystal: 18 }],
@@ -56,6 +57,8 @@ const COSTS: Record<string, Cost[]> = {
   tower: [{ wood: 10 }, { wood: 16, stone: 6 }, { wood: 10, stone: 16, crystal: 3 }],
   farm: [{ wood: 4, berry: 3 }, { wood: 10, berry: 5 }, { wood: 15, stone: 6, berry: 8 }],
   wall: [{ wood: 8 }, { wood: 18 }, { stone: 20, crystal: 2 }],
+  // old house (spec 舊屋修復 v1; numbers line: wood 10, stone 15). Lv2+ need chapter 2-4 materials
+  house: [{ wood: 10, stone: 15 }],
 };
 /** Building card rows (camp UI spec table D): label and value at a level, from the numbers the code really uses. */
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -67,16 +70,20 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
   tower: l => [['塔周圍視野', l ? `${TOWER_R[l]} m` : '—'], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
   farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—'], ['蜜漿果', l >= 3 ? '每天 1 顆' : l >= 2 ? '每 2 天 1 顆' : '—']],
+  house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['睡覺回復', l ? '再 +15%（營火或屋內床）' : '—'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
   wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
 };
+/** diary pages found: one per lit ruin (old house spec) */
+export const diaryPages = () => { try { return Math.min(5, (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length); } catch { return 0; } };
 /** the watchtower's own view radius by level (spec 五之一); halved in fog */
 const TOWER_R = [0, 30, 40, 50];
 const WHAT: Record<string, string> = {
+  house: '上一代契約師住過的舊屋，每章修好一層。修好 1 樓就能進屋睡覺、在書桌讀遺跡找到的日記',
   campfire: '睡覺回復、料理，夜裡要守住它', den: '決定能帶幾隻出營、幾隻留守', storage: '背包每樣能裝多少、每次採集多拿多少',
   forge: '提高締約成功率，用素材打護符', tower: '塔周圍永遠看得到，夜裡圈內的敵人會出現在小地圖（濃霧天減半）；放越遠看越遠，在柵欄外會被路過的敵人打壞', farm: '每天早上自動收成漿果', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
 };
 /** how high each building's head mark floats */
-const HEAD: Record<string, number> = { campfire: 1.8, den: 3.2, storage: 2.5, forge: 2.6, tower: 5.2, farm: 1.5, wall: 2.4 };
+const HEAD: Record<string, number> = { house: 3.2, campfire: 1.8, den: 3.2, storage: 2.5, forge: 2.6, tower: 5.2, farm: 1.5, wall: 2.4 };
 // plots around the campfire; buildings face the fire
 const PLOTS: Record<string, [number, number]> = {
   campfire: [CAMP.x, CAMP.z], den: [CAMP.x - 6, CAMP.z - 3], storage: [CAMP.x + 6, CAMP.z - 3],
@@ -88,10 +95,10 @@ const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
 const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
 /** Chapter 1 opens one system a day (planning spec 「第1章 委託與收尾」): the day each building can first be built. */
-const UNLOCK_DAY: Record<string, number> = { den: 2, storage: 1, tower: 2, farm: 2, wall: 2, forge: 3 };
+const UNLOCK_DAY: Record<string, number> = { house: 2, den: 2, storage: 1, tower: 2, farm: 2, wall: 2, forge: 3 };
 /** Morning report: what opens today, and who brings it up. */
 const OPEN_TODAY: Record<number, string> = {
-  2: '今天開放：其他建築、契獸小屋、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
+  2: '今天開放：其他建築、契獸小屋、舊屋修復、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
   3: '今天開放：防守點、柵欄、派駐信標、委託板、鍛造爐與護符（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
   4: '今天：鈴姐來到營地，可以找她交換素材（鈴姐：「爐子生火啦，要不要打個護符？」）',
   5: '今天開放：全部（歐拉：「今晚吃頓好的，大家都準備好了。」）',
@@ -136,6 +143,19 @@ export class Camp {
   private uiT = 0;
   private clockHtml = '';
   private tipCalm = 0;
+  /** the old house (world/house.ts): its look and door follow the level */
+  house?: House;
+  attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); }
+  /** set by the world: read the diary pages at the desk */
+  onDiary?: () => void;
+  private atBed = false; private atDesk = false;
+  private get raidOn() { return this.defense.active && !this.defense.done || this.raiders().length > 0; }
+  private enterHouse() {
+    if ((this.lv.house ?? 0) < 1) return this.toast('舊屋還沒修好，進不去', '#ffd27a');
+    if (this.raidOn) return this.toast('夜襲中不能進屋', '#ff8a7a');
+    this.bldCard.close(); this.panel.close();
+    this.player.p.x = HOUSE_IN.x; this.player.p.z = HOUSE_IN.z;
+  }
   private ruinsLit = 0;
   private tipDone = (() => { try { return localStorage.getItem('bf.tip.build') === '1'; } catch { return true; } })();
   stats = { raidsBeaten: 0, stolen: 0 };
@@ -169,6 +189,8 @@ export class Camp {
       terrain.clearings.push({ x, z, r: b.id === 'campfire' ? 2.6 : 3 });
       this.plots.push({ id: b.id, x, z, rot: b.id === 'campfire' ? 0 : Math.atan2(CAMP.x - x, CAMP.z - z), lights: [] });
     }
+    // the old house stands where it always did; its plot is the door (not a building site)
+    this.plots.push({ id: 'house', x: HOUSE_DOOR.x, z: HOUSE_DOOR.z, rot: 0, lights: [] });
     this.plots.forEach(p => this.build(p));
     this.clock.className = 'clock'; this.prompt.className = 'prompt'; this.fade.className = 'fade';
     document.body.append(this.clock, this.prompt, this.fade);
@@ -184,15 +206,16 @@ export class Camp {
       else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
       else if (this.menuEl.isConnected && e.code === 'Backspace' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
       else if (this.menuEl.isConnected && /^Digit[0-9]$/.test(e.code)) this.pick(e.code === 'Digit0' ? 9 : +e.code.slice(5) - 1);
+      if (e.code === 'KeyF' && !e.repeat && this.atDesk && !this.battle.active) this.onDiary?.();
       if (e.code === 'KeyR') this.sleep();
       if (e.code === 'KeyN') this.beginWatch();
     });
     this.defense = new Defense(stage.scene, terrain, battle, explore, player, {
       toast: (t, c) => this.toast(t, c), banner: (t, s) => this.banner(t, s), breakIn: n => this.breakIn(n), recover: l => this.recover(l), lootTag: l => this.lootTag(l),
-      buildings: () => this.plots.filter(o => o.id !== 'campfire' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
+      buildings: () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
     });
     this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
-    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire').map(o => ({ x: o.x, z: o.z }));
+    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house').map(o => ({ x: o.x, z: o.z }));
     this.defense.towerLv = () => this.lv.tower ?? 0;
     this.defense.towerOk = () => !this.damaged.includes('tower');
     this.defense.wallBuilt = () => this.lv.wall ?? 0;
@@ -203,7 +226,7 @@ export class Camp {
       block: tab => this.placeWhy(tab), towerWhy: (x, z) => this.towerWhy(x, z), moveTower: (x, z) => this.moveTower(x, z),
     });
     const host: UIHost = {
-      ids: ['campfire', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
+      ids: ['campfire', 'house', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
       info: id => this.binfo(id), inv: () => this.explore.inv,
       upgrade: id => this.doUpgrade(id), repair: id => this.doRepair(id), func: id => this.func(id),
       near: () => this.near?.id ?? null, placeBlock: () => this.placeWhy(),
@@ -334,6 +357,7 @@ export class Camp {
 
   // ------------------------------------------------------------------ buildings
   private build(p: Plot) {
+    if (p.id === 'house') { this.house?.setLevel(this.lv.house ?? 0); return; }
     if (p.g) { p.lights.forEach(o => o.l.removeFromParent()); p.lights = []; disposeGroup(p.g); }
     dropColliders(`camp-${p.id}`);
     const lv = this.lv[p.id] ?? 0, vb = new VoxelBuilder(new Rng(9)), b = BUILDINGS.find(x => x.id === p.id)!;
@@ -376,7 +400,7 @@ export class Camp {
 
   /** Everything the building card and the panel show about one building. */
   private binfo(id: string): BInfo {
-    const b = BUILDINGS.find(x => x.id === id)!, lv = this.lv[id] ?? 0, max = MAX_LV[id] ?? 3, cap = CH1_LV[id] ?? 99;
+    const b = BUILDINGS.find(x => x.id === id) ?? { name: '舊屋' }, lv = this.lv[id] ?? 0, max = MAX_LV[id] ?? 3, cap = CH1_LV[id] ?? 99;
     const nextLv = lv < max ? lv + 1 : null, now = ROWS[id](lv), nx = nextLv ? ROWS[id](nextLv) : null;
     const rows = now.map(([k, v], n) => [k, v, nx ? nx[n][1] : null] as [string, string, string | null]);
     let state: BInfo['state'] = 'ok', lock: string | undefined;
@@ -394,6 +418,7 @@ export class Camp {
     if (w && j) i.work = `${w.nick ?? w.c.name} 工作中：${j.effect}`;
     else if (j && lv > 0 && state !== 'hurt') i.workHint = `可派${j.els.map(e => ELEMENT_INFO[e].name).join('／')}屬性留守契獸：${j.effect}`;
     if (id === 'tower') i.fn = { label: '移動', key: 'F' };
+    else if (id === 'house') { if (lv > 0) i.fn = { label: '進屋', key: 'F' }; }
     else if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
     return i;
   }
@@ -416,13 +441,14 @@ export class Camp {
     if (id === 'wall') this.defense.rescaleFences(oldMax);
     if (id === 'tower') this.defense.syncHigh();
     sfx('levelup');
-    this.toast(`${lv ? '升級' : '蓋好了'}：${i.name} Lv${lv + 1}（${diffLine(i, false).replace(/^[^：]*：/, '')}）`, '#ffe7a0');
+    this.toast(`${lv ? '升級' : id === 'house' ? '修好了' : '蓋好了'}：${i.name} Lv${lv + 1}（${diffLine(i, false).replace(/^[^：]*：/, '')}）`, '#ffe7a0');
     if (id === 'tower' && this.defense.platBuildable) setTimeout(() => this.toast(`可以多蓋 1 座遠程高台（B → 防守點，木材 ${Defense.PLAT_COST.wood}、石材 ${Defense.PLAT_COST.stone}）`, '#bfe6ff'), 1200);
     return '';
   }
   /** a building's own function from its card */
   private func(id: string) {
     if (id === 'tower') { this.placement?.openTab('tower'); return; }
+    if (id === 'house') return this.enterHouse();
     if (id === 'den') { if (!this.roster.open) this.roster.toggle(); }
     else if (MENUS.includes(id)) this.openMenu(id);
   }
@@ -611,7 +637,7 @@ export class Camp {
 
   private sleep() {
     if (this.over) return;
-    if (this.near?.id !== 'campfire') return; // same range as the campfire prompt
+    if (this.near?.id !== 'campfire' && !this.atBed) return; // same range as the campfire prompt, or the old house bed
     if (!this.isNight) return this.toast('入夜後才能睡（黃昏按 N 開始守夜）', '#ffd27a');
     if (this.raiders().length || this.foesLeft) return this.toast('還有夜襲者，先守住這一波', '#ff8a7a');
     if (this.battle.active) return;
@@ -650,7 +676,7 @@ export class Camp {
     if (wk('storage')) { const n = 1 + more(); this.explore.give('stone', n); made.push(`${wk('storage')!.c.name} 石材 +${n}`); }
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
-    const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0)) - (messy ? 0.25 : 0));
+    const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy ? 0.25 : 0));
     this.battle.healAll(heal);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
@@ -804,12 +830,26 @@ export class Camp {
     // nearest plot / campfire prompt
     const pp = this.player.p;
     let best: Plot | null = null, bd = 3.2;
-    for (const p of this.plots) { const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
+    // old house: door shut while broken or during a raid (and out you go); inside, the bed, the desk and the sealed stairs
+    const hl = this.lv.house ?? 0, raid = this.raidOn, indoor = inHouse(pp.x, pp.z, -0.3);
+    this.house?.door(hl >= 1 && !raid);
+    if (indoor && raid) { pp.x = HOUSE_DOOR.x; pp.z = HOUSE_DOOR.z + 0.8; this.toast('夜襲來了！你衝出屋外', '#ff8a7a'); }
+    this.atBed = indoor && Math.hypot(pp.x - HOUSE_BED.x, pp.z - HOUSE_BED.z) < 1.7;
+    this.atDesk = indoor && !this.atBed && Math.hypot(pp.x - HOUSE_DESK.x, pp.z - HOUSE_DESK.z) < 1.6;
+    const atStairs = indoor && Math.hypot(pp.x - HOUSE_STAIRS.x, pp.z - HOUSE_STAIRS.z) < 1.6;
+    for (const p of this.plots) { if (indoor && p.id === 'house') continue; const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
     this.near = best;
     if (this.menuEl.isConnected && best?.id !== this.menuId) this.menuEl.remove();
     if (this.bldCard.open && ((!this.bldCard.remote && best?.id !== this.bldCard.id) || this.battle.active || this.over)) this.bldCard.close();
     if (this.panel.open && (this.battle.active || this.over)) this.panel.close();
-    this.prompt.style.display = 'none';
+    const hp = this.over || this.battle.active ? '' : this.atDesk ? `<b>書桌</b><br><kbd>F</kbd> 讀日記（${diaryPages()} / 5 頁）`
+      : this.atBed ? `<b>床</b><br>${this.isNight ? (this.raiders().length || this.foesLeft ? '夜襲者還沒清完' : '<kbd>R</kbd> 睡覺到天亮') : '入夜後可以在這裡睡（<kbd>R</kbd>）'}`
+      : atStairs ? '<b>樓梯</b><br>2 樓還沒修好（第 2 章）' : '';
+    if (hp) {
+      if (this.prompt.innerHTML !== hp) this.prompt.innerHTML = hp;
+      const at = this.atDesk ? HOUSE_DESK : this.atBed ? HOUSE_BED : HOUSE_STAIRS, v = new THREE.Vector3(at.x, 1.6, at.z).project(camera);
+      this.prompt.style.display = ''; this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+    } else this.prompt.style.display = 'none';
     // marks above buildings: a gold arrow when it can be upgraded now, a red 「！」 when damaged; up close the
     // nameplate (name, level, F 查看) and, at the campfire, N / R
     const busy = this.battle.active || this.over, ui = this.bldCard.open || this.panel.open || this.menuEl.isConnected || this.bag.open;
@@ -819,7 +859,7 @@ export class Camp {
       const i = this.binfo(p.id), isNear = best === p && !ui && !this.quiet;
       const mark = i.state === 'hurt' ? 'hurt' : this.upNow(i) ? 'up' : '';
       const fire = p.id === 'campfire' ? (this.isNight ? (this.raiders().length || this.foesLeft ? '夜襲者還沒清完' : '<kbd>R</kbd>睡覺到天亮') : this.hour >= PREP_H ? '<kbd>N</kbd>提早入夜' : '') : '';
-      const html = busy || Math.hypot(p.x - pp.x, p.z - pp.z) > 45 ? '' : `${mark ? `<i class="bmark ${mark}"></i>` : ''}${isNear ? `<span class="hlabel near"><b>${i.name}</b> ${i.lv ? `Lv${i.lv}` : '空地'}<small><kbd>F</kbd>查看${fire ? ` · ${fire}` : ''}</small></span>` : ''}`;
+      const html = busy || Math.hypot(p.x - pp.x, p.z - pp.z) > 45 ? '' : `${mark ? `<i class="bmark ${mark}"></i>` : ''}${isNear ? `<span class="hlabel near"><b>${i.name}</b> ${i.lv ? `Lv${i.lv}` : p.id === 'house' ? '破損' : '空地'}<small><kbd>F</kbd>查看${fire ? ` · ${fire}` : ''}</small></span>` : ''}`;
       if (html !== o.html) { o.html = html; o.el.innerHTML = html; }
       if (!html) { o.el.style.display = 'none'; continue; }
       const v = new THREE.Vector3(p.x, HEAD[p.id] ?? 3, p.z).project(camera);

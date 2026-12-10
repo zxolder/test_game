@@ -25,6 +25,8 @@ export interface House {
   /** rebuild for a repair level 0–4 (cheap: about 2k boxes) */
   setLevel(lv: number): void;
   readonly level: number;
+  /** door passable (Lv1+ and no raid on): program line, raid lock */
+  door(open: boolean): void;
 }
 /** where things are, for prompts and interaction (world x/z; y is the floor) */
 export const HOUSE_SPOTS = {
@@ -129,7 +131,7 @@ export function buildHouse(scene: THREE.Scene, lv = 1): House {
       vbBase.add(6.02, .62, -8.55, .5, 0x6a4628, { sx: .1, sy: 1.25, sz: .1 }); vbBase.add(6.02, .62, -9.45, .5, 0x6a4628, { sx: .1, sy: 1.25, sz: .1 });
       vbBase.add(6.12, 1.0, -9, .5, 0xe8d8b0, { sx: .03, sy: .26, sz: .4 }); // a note pinned on: 「2 樓還沒修好」
       vbBase.add(6.13, 1.08, -9, .5, 0x8a6a48, { sx: .03, sy: .03, sz: .28 }); vbBase.add(6.13, .98, -9.04, .5, 0x8a6a48, { sx: .03, sy: .03, sz: .2 });
-      addCollider('house', 5.6, 6.75, -9.5, -8.5, 0, 2.6);
+      addCollider('house', 5.6, 10.1, -9.55, -8.42, 0, 2.6); // the whole flight, not only its foot (no stepping on from the side)
     }
     // ---- 1F room: bed (left), desk with the diary (right, under the side window), hearth (back right), rug, bookshelf ----
     // bed
@@ -237,9 +239,10 @@ export function buildHouse(scene: THREE.Scene, lv = 1): House {
     level = L;
   }
   make(lv);
-  let flick = 0;
+  let flick = 0, doorOpen = true;
   return {
     get level() { return level; },
+    door(o: boolean) { if (o === doorOpen) return; doorOpen = o; dropColliders('house-door'); if (!o) addCollider('house-door', 7, 9, -4.5, -3.9, 0, 2.5); },
     setLevel(n: number) { if (n !== level) make(n); },
     update(dt, p) {
       const inside = level >= 1 && inHouse(p.x, p.z, -.3);

@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
 import { lightBudget } from '../core/lightBudget';
 import { Battle } from '../battle/battle';
-import { Camp } from '../camp/camp';
+import { Camp, diaryPages } from '../camp/camp';
+import { DIARY } from '../story/ch1Script';
 import { Explore } from './explore';
 import { Ruins } from './ruins';
 import { islandR } from './island';
 import { addFlat, enableHills, heightAt } from './height';
 import { Creature } from '../creatures/creature';
 import { dustMotes } from './pixelFoliage';
-import { buildHouse } from './house';
+import { buildHouse, inHouse } from './house';
 import { Player } from './player';
 import { Terrain } from './terrain';
 import { Wildlife } from './wildlife';
@@ -65,6 +66,18 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const emblem = new Emblem(battle, wild, player, () => story.dialog.open);
   explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
+  camp.attachHouse(house);
+  // old house desk: unread diary pages first, otherwise all of them again
+  camp.onDiary = () => {
+    const n = diaryPages();
+    if (!n) return camp.toast('書桌上空空的。點亮遺跡，也許能找到前代契約師留下的東西', '#ffd27a');
+    let read = 0; try { read = +(localStorage.getItem('bf.diary') ?? 0); } catch { /* ignore */ }
+    const from = read < n ? read : 0;
+    story.dialog.play([['旁白', '書桌的抽屜裡，夾著前代契約師的日記。'], ...DIARY.slice(from, n).map((t, i) => ['旁白', `第 ${from + i + 1} 頁：「${t}」`] as [string, string])], [], () => {}, () => {
+      try { localStorage.setItem('bf.diary', String(n)); } catch { /* ignore */ }
+      if (n >= 5) story.setFlag('diary5');
+    });
+  };
   camp.defense.onChief = () => story.fire('chief'); camp.onClear = () => story.fire('boss_down');
   battle.isNight = () => camp.hour >= 19 || camp.hour < 6;
   const stam = Object.assign(document.createElement('div'), { className: 'stamina' }); stam.innerHTML = '<i></i>'; document.body.appendChild(stam);
@@ -92,6 +105,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   addEventListener('blur', clearKeys);
   document.addEventListener('visibilitychange', clearKeys);
   addEventListener('contextmenu', clearKeys);
+  let houseK = 0;
   const cam = { yaw: 0, yawT: 0, pitch: 0.16, dist: 11, target: new THREE.Vector3(3, 1, 6) };
   let drag: { x: number; y: number } | null = null;
   renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; });
@@ -156,7 +170,9 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);
     const fc = battle.focus; // during a fight, frame the whole ring instead of just the player
     cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, rdt * (fc ? 2.5 : 5)));
-    const dist = cam.dist * (fc ? 1.25 : 1);
+    // inside the old house: pull in close (the roof and upper floor fade out in house.ts)
+    houseK += ((inHouse(p.x, p.z, -0.3) ? 1 : 0) - houseK) * Math.min(1, rdt * 4);
+    const dist = cam.dist * (fc ? 1.25 : 1) * (1 - houseK * 0.4);
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * dist, cam.target.y + sp * dist, cam.target.z + Math.cos(cam.yaw) * cp * dist);
     camera.lookAt(cam.target);

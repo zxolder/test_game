@@ -16,6 +16,14 @@ export const SPEAKERS: Record<string, { npc?: NpcId; color: string; mark: string
   鈴姐: { npc: 'bell', color: '#d86a8a', mark: '鈴' },
 };
 
+/** The previous contract master's diary (old house spec v1): one page per lit ruin, read at the old house desk. */
+export const DIARY = [
+  '今天和森冠簽了約。牠慢吞吞的，背上長了一小朵草。我想牠會長得很大。',
+  '島心的光一年比一年暗。森冠已經大到背得動我，牠說牠可以替我守住這座島。',
+  '霧來了。五座遺跡一座一座暗下去，森冠把自己埋進島心，用身體擋住裂縫。',
+  '牠醒不來了。我把契約的紋章留在這間屋子，搬去燈塔。如果有一天牠被霧吃掉，就讓下一個契約師來叫醒牠。',
+  '給下一個住進來的人：五座燈都亮的那一晚，牠會從霧裡爬上來。不要殺牠，叫牠的名字。——歐拉',
+];
 export const SCENES: Scene[] = [
   { id: 'c1_prologue', trigger: "event=='newgame'", lines: [
     ['旁白', '天空裂開的那一夜，你從崩塌的浮島上掉了下來。'],
@@ -29,6 +37,7 @@ export const SCENES: Scene[] = [
     ['歐拉', '島心在變暗。你看那邊的光柱，那是古時候的遺跡。'],
     ['歐拉', '把遺跡一座座點亮，島就能沉得慢一點。'],
     ['歐拉', '天黑前回營火邊。雲海裡的東西怕光，也怕吵。'],
+    ['歐拉', '那是上一個契約師住的地方，空了好多年。修一修，以後就是你的家。'],
   ], then: ['goal:點亮遺跡 {lit} / 5（找紫色光柱）'] },
 
   { id: 'c1_ola_ruin1', npc: 'ola', trigger: "ruins>=1 && seen('c1_ola_meet')", lines: [
@@ -65,6 +74,7 @@ export const SCENES: Scene[] = [
   ], then: ['flag:trade'] },
 
   { id: 'c1_ola_truth', npc: 'ola', trigger: "(ruins>=5 && day>=4 || day>=8) && hour>=16.5 && hour<19.5 && seen('c1_ola_meet')", lines: [
+    ['歐拉', '你都知道了啊……', "flag('diary5')"],
     ['歐拉', '牠叫森冠。……是我年輕時的契獸。'],
     ['歐拉', '碎空那天，契約斷了。我放手了，牠就一個人守著島心，一直到被晶石吞掉。'],
     ['歐拉', '今晚牠會來。不是因為恨，是因為痛。'],

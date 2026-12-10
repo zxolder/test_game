@@ -192,7 +192,7 @@ export class Story {
   flag = (f: string) => this.s.flags.includes(f);
   aff = (n: NpcId) => this.s.aff[n] ?? 0;
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* ignore */ } }
-  private setFlag(f: string) { if (!this.flag(f)) this.s.flags.push(f); this.save(); }
+  setFlag(f: string) { if (!this.flag(f)) this.s.flags.push(f); this.save(); }
   private addAff(n: NpcId, k: number) { this.s.aff[n] = Math.max(0, Math.min(5, this.aff(n) + k)); this.save(); }
   private paintGoal() {
     // all ruins lit: the ruin goal moves on to the boss night (so does the turtle intro if it comes later)
