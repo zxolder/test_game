@@ -6,6 +6,7 @@ import { ac } from './sfx';
 import { music } from './music';
 import { settings, saveSettings } from './settings';
 import { safeGfx } from './safeGfx';
+import { TIPS, seenTips, tipHTML } from '../camp/tips';
 import { drawSprite } from '../camp/beastCard';
 
 export interface MenuDeps {
@@ -52,6 +53,7 @@ export class GameMenu {
   private veil = Object.assign(document.createElement('div'), { className: 'pveil' });
   private ts = Object.assign(document.createElement('div'), { className: 'title-screen' });
   private pressed = false;
+  private helpTab: 'keys' | 'tips' = 'keys';
   private focus = 0;
   deps?: MenuDeps;
   /** the game is frozen: title or any menu page */
@@ -133,6 +135,7 @@ export class GameMenu {
       case 'resume': return this.close();
       case 'settings': case 'help': case 'confirm': return this.go(a);
       case 'back': return this.back();
+      case 'hkeys': case 'htips': this.helpTab = a === 'htips' ? 'tips' : 'keys'; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
       case 'new': return this.hasSave() ? this.go('confirm') : this.newGame();
@@ -157,7 +160,10 @@ export class GameMenu {
         <hr><button class="pbtn" data-act="back">返回</button><div class="foot">↑↓ 選擇 · ←→ 調整 · Esc 返回</div></div>`;
     } else if (p === 'help') {
       const day = d?.day() ?? 1;
-      h = `<div class="pmenu wide"><h2>按鍵說明</h2><div class="sub">走到東西旁邊時，畫面下方也會提示能按什麼</div><div class="keyhelp">${HELP.map(([g, rows]) => `<section><h3>${g}</h3>${rows.map(([caps, what, open]) => {
+      const tabs = `<div class="helptabs"><button class="pbtn small${this.helpTab === 'keys' ? ' on' : ''}" data-act="hkeys">按鍵</button><button class="pbtn small${this.helpTab === 'tips' ? ' on' : ''}" data-act="htips">提示</button></div>`;
+      const seen = seenTips();
+      if (this.helpTab === 'tips') h = `<div class="pmenu wide"><h2>提示</h2>${tabs}<div class="sub">第一次做某件事時跳出的小卡，看過的都收在這裡</div><div class="keyhelp">${seen.length ? seen.filter(k => TIPS[k]).map(k => `<section class="tipsec">${tipHTML(k).replace('<b>', '<h3>').replace('</b>', '</h3>')}</section>`).join('') : '<section><div>還沒有看過的提示</div></section>'}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
+      else h = `<div class="pmenu wide"><h2>按鍵說明</h2>${tabs}<div class="sub">走到東西旁邊時，畫面下方也會提示能按什麼</div><div class="keyhelp">${HELP.map(([g, rows]) => `<section><h3>${g}</h3>${rows.map(([caps, what, open]) => {
         const off = open !== undefined && day < open && !this.title;
         return `<div class="k${off ? ' off' : ''}"><span class="caps">${off ? caps.replace(/class="key/g, 'class="key off') : caps}</span><span>${what}</span>${open !== undefined && (off || this.title) ? `<span class="when">第 ${open} 天開放</span>` : ''}</div>`;
       }).join('')}</section>`).join('')}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;

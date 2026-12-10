@@ -67,7 +67,7 @@ export class Placement {
 
   private paintBar() {
     const used = this.d.fences.length, max = this.d.segBudget();
-    if (this.tab === 'tower') { const [nm, rule] = this.ui.label(this.moving); this.bar.innerHTML = `<b>移動${nm}</b><span>${rule}</span><small>左鍵放下 · <kbd>Esc</kbd> 離開（移動免費）</small>`; return; }
+    if (this.tab === 'tower') { const [nm, rule] = this.ui.label(this.moving); this.bar.innerHTML = `<b>${nm}</b><span>${rule}</span><small>左鍵放下 · <kbd>Esc</kbd> ${nm.startsWith('蓋') ? '取消（不花材料）' : '離開（移動免費）'}</small>`; return; }
     this.bar.innerHTML = `<b>營地擺放</b><span class="${this.tab === 'post' ? 'on' : ''}"><kbd>1</kbd> 防守點</span><span class="${this.tab === 'fence' ? 'on' : ''}"><kbd>2</kbd> 柵欄</span>`
       + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 <kbd>X</kbd> 拆除（退木材，壞的不退）· 自動沿營火圓弧擺，滾輪或 <kbd>R</kbd> 再轉 15°（Shift+R 反轉）· <kbd>Esc</kbd> 離開</small>`
         : `<span>${this.held ? `移動中：${this.held.name}` : '點一個防守點拿起來'}</span><small>左鍵拿起／放下 · 右鍵取消 · 近戰點離營火 ${LAYOUT.melee[0]}–${LAYOUT.melee[1]} m、互隔 ${LAYOUT.meleeGap} m；高台 ${LAYOUT.high[0]}–${LAYOUT.high[1]} m、互隔 ${LAYOUT.highGap} m · <kbd>Esc</kbd> 離開</small>`);

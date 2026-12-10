@@ -51,8 +51,8 @@ export const SCENES: Scene[] = [
     ['小栗', '哇！我、我只拿了三顆！……好啦，五顆。'],
     ['小栗', '我叫小栗。我住的島……前天沉下去了。'],
   ], choices: [['留下來幫忙吧', 1, 'c1_kuri_meet_a'], ['漿果要還喔', 0, 'c1_kuri_meet_b']] },
-  { id: 'c1_kuri_meet_a', npc: 'kuri', trigger: 'false', lines: [['小栗', '真的？那、那我會很有用的！我很會找東西！']], then: ['kuri_join', 'quest:kuri1'] },
-  { id: 'c1_kuri_meet_b', npc: 'kuri', trigger: 'false', lines: [['小栗', '知道啦……我會還的。那我可以先睡這裡嗎？']], then: ['kuri_join', 'quest:kuri1'] },
+  { id: 'c1_kuri_meet_a', npc: 'kuri', trigger: 'false', lines: [['小栗', '真的？那、那我會很有用的！我很會找東西！'], ['小栗', '要蓋東西就按 B，我幫你搬木頭！']], then: ['kuri_join', 'quest:kuri1'] },
+  { id: 'c1_kuri_meet_b', npc: 'kuri', trigger: 'false', lines: [['小栗', '知道啦……我會還的。那我可以先睡這裡嗎？'], ['小栗', '要蓋東西就按 B，我幫你搬木頭！']], then: ['kuri_join', 'quest:kuri1'] },
 
   { id: 'c1_ola_ruin3', npc: 'ola', trigger: "ruins>=3 && seen('c1_ola_ruin1')", lines: [
     ['旁白', '新的壁畫：巨龜睡著了，背上長出了發光的晶石。'],
