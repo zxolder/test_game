@@ -908,3 +908,13 @@ body.talking .clock .goals { display: none; }
 .pseg { display: flex; gap: 4px; } .pseg .pbtn.on { outline: 2px solid var(--gold); filter: brightness(1.2); }
 /* big windows never run off a short screen at 125 / 150 % */
 .bpanel, .bldcard, .bag, .roster, .qpanel, .menu { max-height: calc((100vh - 24px) / var(--ui, 1.25)); max-width: calc((100vw - 24px) / var(--ui, 1.25)); overflow-y: auto; box-sizing: border-box; }
+/* interface size, art pass (checked 100 / 125 / 150 % at 1280×720 and 1920×1080):
+   · the minimap and the zone sign stop growing past 1.1× (at 150 % they took a quarter of a 720p screen)
+   · the dev nav and the bottom key-help line stop at 1.15× so they don't run into the clock / zone sign
+   · the goal box (tutorial steps) is one step bigger and spaced, so it stays readable at 125 % */
+.explore .mini, .explore .zone { zoom: calc(1.1 / var(--ui, 1.25)); }
+#nav, #hud { zoom: min(var(--ui, 1.25), 1.15); }
+.clock .goals { font-size: 13px; gap: 3px; padding-top: 6px; margin-top: 6px; }
+.clock .goals b { font-size: 13px; letter-spacing: .06em; }
+.clock .goals kbd { font-size: 12px; min-width: 18px; line-height: 17px; }
+.clock .goals span:not(.ok) { color: var(--parch); }
