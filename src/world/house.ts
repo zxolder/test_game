@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng, hash2, vnoise } from '../core/rng';
 import { VoxelBuilder, setFade } from '../core/voxel';
-import { addCollider, surfaces } from './collision';
+import { addCollider, dropColliders, surfaces } from './collision';
 
 // The timber house from the HD-2D prototype. It becomes the first camp building.
 export const HOUSE = { x0: 4, x1: 12, z0: -10, z1: -4 };
@@ -15,7 +15,15 @@ function leafBall(vb: VoxelBuilder, rng: Rng, cx: number, cy: number, cz: number
   }
 }
 
-export interface House { update(dt: number, p: THREE.Vector3): void }
+/** Old house spec v1: the previous contract master's house, repaired one floor per chapter (Lv1 = 1F). */
+export const HOUSE_BED = { x: 5.15, z: -8.2 }, HOUSE_DESK = { x: 6.75, z: -6.25 }, HOUSE_DOOR = { x: 8, z: -3.4 };
+export interface House {
+  update(dt: number, p: THREE.Vector3): void;
+  /** 0 = broken (boarded up, door shut), 1+ = 1F repaired */
+  level(lv: number): void;
+  /** door passable (Lv1 and no raid on) */
+  door(open: boolean): void;
+}
 
 export function buildHouse(scene: THREE.Scene): House {
   const rng = new Rng(4242);
@@ -69,6 +77,18 @@ export function buildHouse(scene: THREE.Scene): House {
     const edge = x < 7.2 || x > 9.3 || z < -7.3 || z > -5.2;
     vbBase.add(x + .125, .035, z + .125, .25, edge ? 0xd8b060 : ((Math.floor(x * 4) + Math.floor(z * 4)) % 2 ? 0xa02a2a : 0x8a2024), { sy: .03, jitter: .05 });
   }
+  // 1F bed (old house Lv1: sleep here) along the west wall
+  vbBase.add(5.15, .25, -8.2, .5, 0x6e4426, { sx: 1.1, sy: .5, sz: 2.1 });
+  vbBase.add(5.15, .53, -8.2, .5, 0xf0ece0, { sx: 1.0, sy: .1, sz: 2.0 });
+  vbBase.add(5.15, .58, -7.85, .5, 0x3a6a8a, { sx: 1.04, sy: .1, sz: 1.3 });
+  vbBase.add(5.15, .62, -9.0, .5, 0xffffff, { sx: .7, sy: .12, sz: .35 });
+  addCollider('camp', 4.5, 5.75, -9.3, -7.1, 0, .6);
+  // stairs sealed until chapter 2: crossed planks at the foot, and a wall over the whole flight
+  vbBase.add(6.05, .7, -9, .1, 0x8a6a44, { sy: 1.4, sz: 1.1 });
+  vbBase.add(6.0, .55, -9, .1, 0x9a7a50, { sx: .12, sy: .14, sz: 1.2 });
+  vbBase.add(6.0, 1.05, -9, .1, 0x9a7a50, { sx: .12, sy: .14, sz: 1.2 });
+  for (const y of [.45, 1.15]) vbBase.add(8, y, -8.42, .1, 0x9a7a50, { sx: 4.1, sy: .16, sz: .08 });
+  addCollider('house-stairs', 5.95, 10.1, -9.55, -8.4, 0, 2.6);
   // 2F slab (hole above stairs)
   for (let x = 4.75; x < 11.5; x += .5) for (let z = -9.25; z < -4.5; z += .5) {
     if (x > 6 && x < 10 && z < -8.5) continue;
@@ -120,16 +140,29 @@ export function buildHouse(scene: THREE.Scene): House {
   vbLamp.add(9.6, 1.95, -3.85, .5, 0x2a2220, { sx: .3, sy: .06, sz: .3 });
   vbLamp.add(9.6, 1.78, -3.85, .2, 0xffc070, { glow: 4 });
   vbLamp.add(9.6, 2.08, -4.0, .08, 0x2a2220, { sz: .3 });
+  // Lv0 (broken): boards over the door and the front windows
+  const vbBoards = new VoxelBuilder(rng);
+  for (const [cx, w] of [[8, 2.3], [5.5, 1.4], [10.5, 1.4]] as [number, number][]) {
+    const ys = cx === 8 ? [.45, 1.0, 1.55] : [1.15, 1.6];
+    for (const y of ys) vbBoards.add(cx, y + rng.range(-.05, .05), -4.05, .5, rng.pick([0x8a6a44, 0x7a5a3a, 0x9a7a50]), { sx: w, sy: .22, sz: .1 });
+  }
+  for (const [x, z] of [[7.2, -4.0], [8.8, -4.0]]) vbBoards.add(x, 1, z, .1, 0x5a3a22, { sy: 2 });
   vbBase.build(scene); const houseFront = vbFront.build(scene), houseUpper = vbUpper.build(scene), houseRoof = vbRoof.build(scene);
   //, houseFront = vbFront.build(scene), houseUpper = vbUpper.build(scene), houseRoof = vbRoof.build(scene);
-  vbLamp.build(scene);
-  vbLamp.build(scene);
+  const lamp = vbLamp.build(scene);
+  const boards = vbBoards.build(scene);
   const lampLight = new THREE.PointLight(0xffb060, 4, 7, 1.6); lampLight.position.set(9.6, 1.7, -3.5); scene.add(lampLight);
   const in1 = new THREE.PointLight(0xffc488, 6, 9, 1.4); in1.position.set(7.5, 2.0, -6.5); scene.add(in1);
   const in2 = new THREE.PointLight(0xffc488, 5, 8, 1.4); in2.position.set(7.5, 4.1, -6.2); scene.add(in2);
   void hash2;
+  let lv = 0, open = false;
+  const doorCol = () => { dropColliders('house-door'); if (!open) addCollider('house-door', 7, 9, -4.5, -3.9, 0, 2.5); };
+  doorCol();
   return {
+    level(l) { lv = l; boards.visible = l < 1; lamp.visible = l >= 1; lampLight.visible = l >= 1; },
+    door(o) { if (o !== open) { open = o; doorCol(); } },
     update(dt, p) {
+      void lv;
       const inside = inHouse(p.x, p.z, -.3);
       setFade(houseRoof, inside ? 0 : 1, dt);
       setFade(houseFront, inside ? 0 : 1, dt);

@@ -107,6 +107,7 @@ MAPS.b_forge = ['....1...1...', '...1Y1.1Y1..', '....y1..y...', '.kkkkkkkkkk.', 
 MAPS.b_tower = ['...kkkkkk...', '..kMMMMMMk..', '.kMMmmmmMMk.', '..kkkkkkkk..', '...kBkkBk...', '...kBNNBk...', '...kBBBBk...', '...kBlBBk...', '..kBkBBkBk..', '..kBBkkBBk..', '.kBk....kBk.', '.kk......kk.'];
 MAPS.b_farm = ['............', '..kkk..kkk..', '.kGGGkkGGGk.', 'kGRGGGGGRGGk', 'kGGGRGGGGRGk', '.kGGGkkGRGk.', '..kkk..kkk..', '.kbbbbbbbbk.', 'kbBbBbBbBbBk', 'kBbBbBbBbBbk', '.kkkkkkkkkk.', '............'];
 MAPS.b_wall = ['.k...k...k..', 'kBk.kBk.kBk.', 'kBk.kBk.kBk.', 'kBkkkBkkkBkk', 'klbbblbbblbk', 'kBkkkBkkkBkk', 'kBk.kBk.kBk.', 'kBk.kBk.kBk.', 'kBkkkBkkkBkk', 'klbbblbbblbk', 'kBk.kBk.kBk.', 'kkk.kkk.kkk.'];
+MAPS.b_house = ['.....kk.....', '....kMMk..k.', '...kMMMMkkSk', '..kMMmmMMkSk', '.kMMMMMMMMk.', 'kkkkkkkkkkkk', '.kBBBBBBBBk.', '.kBNkBBkNBk.', '.kBkkBBkkBk.', '.kBBBkkBBBk.', '.kBBBkNkBBk.', '.kkkkkkkkkk.'];
 MAPS.b_lock = ['............', '....kkkk....', '...kShhSk...', '...kS..Sk...', '..kkkkkkkk..', '..k222222k..', '..k23kk32k..', '..k23kk32k..', '..k223322k..', '..kkkkkkkk..', '............', '............'];
 const cache = new Map<string, string>();
 /** Data URL of a pixel icon, scaled up with hard edges. */

@@ -104,7 +104,7 @@ export class BuildCard {
     const now = this.host.info(this.id);
     this.hot = new Set(now.rows.map((r, k) => r[1] !== before[k] ? k : -1).filter(k => k >= 0));
     this.hotUntil = performance.now() + 2000; this.msg = '';
-    this.flash(now.lv === 1 ? '蓋好了！Lv1' : `升級完成！Lv${now.lv}`);
+    this.flash(now.lv === 1 ? (now.id === 'house' ? '修好了！Lv1' : '蓋好了！Lv1') : `升級完成！Lv${now.lv}`);
   }
   private doneText = '';
   private flash(t: string) { this.doneText = t; this.doneLv = performance.now() + 2000; this.html = ''; this.render(); }
@@ -124,15 +124,15 @@ export class BuildCard {
     } else if (i.state === 'max') main = '<button class="wbtn" disabled>已經最高等級</button>';
     else if (i.state === 'cap') main = '<button class="wbtn" disabled>第 1 章已最高</button>';
     else {
-      cost = `<span class="lbl">${i.lv ? '升級' : '建造'}花費</span>${resHTML(i.cost, inv)}`;
-      main = i.state === 'ok' ? `<button class="wbtn gold" data-act="main" ${short(i.cost, inv) ? 'disabled' : ''}>${i.lv ? '升級' : '建造'} <kbd>U</kbd></button>`
+      cost = `<span class="lbl">${i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'}花費</span>${resHTML(i.cost, inv)}`;
+      main = i.state === 'ok' ? `<button class="wbtn gold" data-act="main" ${short(i.cost, inv) ? 'disabled' : ''}>${i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'} <kbd>U</kbd></button>`
         : `<button class="wbtn" disabled>${esc(i.lock ?? '還沒開放')}</button>`;
     }
     const fnBtn = i.fn ? `<button class="wbtn" data-act="fn" ${i.state === 'hurt' ? 'disabled' : ''}>${i.fn.label} <kbd>${i.fn.key}</kbd></button>` : '';
-    const foot = [i.state === 'ok' || i.state === 'hurt' ? `U ${i.state === 'hurt' ? '修理' : i.lv ? '升級' : '建造'}` : '', i.fn ? `F ${i.fn.label}` : '', '<kbd>Esc</kbd> 關閉'].filter(Boolean).join(' · ');
+    const foot = [i.state === 'ok' || i.state === 'hurt' ? `U ${i.state === 'hurt' ? '修理' : i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'}` : '', i.fn ? `F ${i.fn.label}` : '', '<kbd>Esc</kbd> 關閉'].filter(Boolean).join(' · ');
     const html = `${t < this.doneLv ? `<div class="done">${this.doneText}</div>` : ''}
       <div class="hd"><div class="port"><img src="${iconURL('b_' + i.id, 4)}" width="48" height="48" alt=""></div><div>
-        <div class="nm">${i.name}<span class="lv${i.state === 'max' || i.state === 'cap' ? ' max' : ''}">${i.lv ? `Lv${i.lv}` : '空地'}</span></div>
+        <div class="nm">${i.name}<span class="lv${i.state === 'max' || i.state === 'cap' ? ' max' : ''}">${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '空地'}</span></div>
         <div class="what">${i.what}</div></div></div>
       ${tags ? `<div class="tags">${tags}</div>` : ''}
       <table><tr><th></th><th>現在</th><th></th><th>${i.nextLv ? `Lv${i.nextLv}` : '—'}</th></tr>${rows}</table>
@@ -209,10 +209,10 @@ export class BuildPanel {
         const mv = i.fn?.label === '移動' ? `<button class="wbtn" data-act="move" style="flex:none;width:auto;padding:3px 8px;font-size:12px">移動 <kbd>M</kbd></button>` : '';
         const cs = mv + (i.state === 'hurt' ? resHTML(i.repair, inv, true) : i.state === 'ok' ? resHTML(i.cost, inv, true) : '');
         const btn = i.state === 'hurt' ? `<button class="wbtn red" data-act="main" ${i.repairNote || lack ? 'disabled' : ''}>修理</button>`
-          : i.state === 'ok' ? `<button class="wbtn gold" data-act="main" ${lack ? 'disabled' : ''}>${i.lv ? '升級' : '建造'}</button>`
+          : i.state === 'ok' ? `<button class="wbtn gold" data-act="main" ${lack ? 'disabled' : ''}>${i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'}</button>`
           : `<button class="wbtn" disabled>${i.state === 'max' ? '最高' : i.state === 'cap' ? '第 2 章' : '未開放'}</button>`;
         return `<div class="brow${n === this.sel ? ' sel' : ''}${i.state === 'day' || i.state === 'story' ? ' locked' : ''}" data-i="${n}"><div class="ic"><img src="${iconURL('b_' + id, 3)}" width="36" height="36" alt="">${badge}</div>
-          <div><div class="t1">${i.name}<span>${i.lv ? `Lv${i.lv}` : '空地'}</span></div>${t2}</div><div class="cs">${cs}</div>${btn}</div>`;
+          <div><div class="t1">${i.name}<span>${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '空地'}</span></div>${t2}</div><div class="cs">${cs}</div>${btn}</div>`;
       }).join('')}</div><div class="foot"><kbd>Q</kbd><kbd>E</kbd> 換分頁 · W S 選擇 · F 開建築卡 · U 升級／修理 · M 移動瞭望塔 · <kbd>B</kbd> 或 <kbd>Esc</kbd> 關閉</div>`;
     } else {
       const why = h.placeBlock().trim(), p = h.posts();
