@@ -918,3 +918,16 @@ body.talking .clock .goals { display: none; }
 .clock .goals b { font-size: 13px; letter-spacing: .06em; }
 .clock .goals kbd { font-size: 12px; min-width: 18px; line-height: 17px; }
 .clock .goals span:not(.ok) { color: var(--parch); }
+/* stacked under the clock: --clockb is the clock's bottom edge in screen px (camp.ts); these are zoomed by --ui, so divide it back */
+.goal { top: calc(var(--clockb, 56px) / var(--ui, 1.25) + 6px); }
+.firebar, .placebar { top: calc(var(--clockb, 56px) / var(--ui, 1.25) + 8px); }
+body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / var(--ui, 1.25) + 40px); }
+.qtrack { top: calc(var(--clockb, 56px) / var(--ui, 1.25) + 42px); }
+.clock { max-width: min(520px, calc(100vw / var(--ui, 1.25) - 300px)); box-sizing: border-box; }
+.pveil .pmenu { max-height: calc(100vh / var(--ui, 1.25) - 32px); max-width: calc(100vw / var(--ui, 1.25) - 24px); }
+.clock { max-width: min(520px, calc(100vw / var(--ui, 1.25) - 360px)); }
+.helptabs button.on { background: linear-gradient(180deg, var(--gold-2), #b87a26); color: var(--ink); outline: 0; filter: none; }
+.helptabs button.focus:not(.on) { background: none; color: inherit; } .helptabs button.focus:not(.on)::before { content: none; }
+/* in the game world the page nav folds to the logo (hover to open) so it never runs under the clock */
+#nav:has(a[href="#world"].on):not(:hover) a { display: none; }
+#nav:has(a[href="#world"].on):not(:hover) .logo::after { content: ' ▾'; font-size: 11px; opacity: .7; }
