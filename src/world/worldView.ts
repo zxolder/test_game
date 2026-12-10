@@ -4,7 +4,7 @@ import { Stage, U } from '../core/stage';
 import { lightBudget } from '../core/lightBudget';
 import { Battle } from '../battle/battle';
 import { Camp, diaryPages } from '../camp/camp';
-import { tipHold, tipHeld } from '../camp/tips';
+import { tipHold, tipHeld, tipOnce, seenTips } from '../camp/tips';
 import { DIARY } from '../story/ch1Script';
 import { Tutorial } from '../story/tutorial';
 import { Explore } from './explore';
@@ -53,7 +53,9 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const wild = new Wildlife(scene, terrain);
   const explore = new Explore(scene, terrain, wild);
   const battle = new Battle(scene, wild, explore, player); battle.cam = camera; battle.mfx.cam = camera;
-  battle.onStart = () => tipHold('battle'); // first fight: a short card that stops time until read
+  battle.onStart = () => tipHold('battle');
+  const hinted = new Set(seenTips()); // first-time battle hints, checked every frame so kept in memory
+  battle.onHint = k => { if (tipHeld() || hinted.has('b_' + k) || document.body.classList.contains('talking')) return; hinted.add('b_' + k); tipOnce('b_' + k, 'side'); }; // first fight: a short card that stops time until read
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
   wild.hour = () => camp.hour; wild.day = () => camp.day;

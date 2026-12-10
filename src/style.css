@@ -935,3 +935,13 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 .tipcard.hold .paused { display: block; font-style: normal; font-size: 11px; letter-spacing: .2em; color: #b8a27e; text-align: center; margin-bottom: 4px; }
 .tipcard.hold b { text-align: center; font-size: 16px; }
 .tipcard.hold .wbtn kbd { margin-left: 6px; font-size: 11px; }
+.tipcard.hold { width: 340px; padding: 16px 20px 12px; }
+.tipcard.hold b { font-size: 18px; margin-bottom: 10px; }
+.tipcard.hold div { display: flex; align-items: center; gap: 12px; font-size: 16px; line-height: 1.5; margin: 8px 0; color: var(--parch); }
+.tipcard.hold em { font-style: normal; color: var(--gold); font-weight: 700; }
+.tipcard .ic { flex: 0 0 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: rgba(255,210,120,.14); box-shadow: inset 0 0 0 2px rgba(255,210,120,.45); font-size: 18px; color: var(--gold); font-weight: 900; }
+.tipcard .ic.bang { color: #ff8a5a; box-shadow: inset 0 0 0 2px rgba(255,138,90,.6); background: rgba(255,138,90,.14); }
+.keyhelp .tipsec .ic { display: none; }
+/* battle hints sit at the right, above the command bar, clear of the party list and the battle bar */
+.tipcard.side { left: auto; right: 16px; bottom: 150px; transform: none; width: 280px; }
+.tipcard.side .again { display: none; }
