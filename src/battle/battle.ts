@@ -188,6 +188,10 @@ export class Battle {
   hero = { hp: 100, max: 100, down: 0, inv: 0, roll: 0, calm: 99, shield: 0 };
   /** Set by emblem.ts: the hero was hit (迎擊). */
   onHeroHit?: () => void;
+  /** a foe starts winding up a skill (tutorial: slow-mo and the stone hint) */
+  onFoeCharge?: () => void;
+  /** the weakest wild foe's health fraction, or null outside a fight (tutorial: contract hint) */
+  foeLow() { const f = this.units.filter(u => u.side === 1 && u.alive && u.wild); return this.active && f.length ? Math.min(...f.map(u => u.hp / u.max)) : null; }
   /** 號令: allies attack 30% faster while > 0 */
   rally = 0;
   /** emblem.ts: a badge beside the hero's name (unspent points), and the swing effect */
@@ -799,7 +803,7 @@ export class Battle {
   private attack(u: Unit, t: Unit) {
     if (u.mana >= 100) {
       // wind-up: foes 0.6 s with a "!" (a stone cancels it), allies 0.3 s with the skill name
-      u.charge = u.side ? 0.6 : 0.3; u.target = t;
+      u.charge = u.side ? 0.6 : 0.3; u.target = t; if (u.side) this.onFoeCharge?.();
       this.float(u, u.side ? `！${u.skill}` : u.skill, u.side ? '#ff6a5a' : ELEMENT_INFO[u.el].color, true);
       this.ring(u.c.root.position, ELEMENT_INFO[u.el].color, 1.1); sfx('charge');
       return;

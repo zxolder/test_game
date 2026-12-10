@@ -236,7 +236,7 @@ export class BuildPanel {
           : `<button class="wbtn ${hurt ? 'red' : 'gold'}" data-act="main" ${lack || i.repairNote ? 'disabled' : ''}>${lack ? missing(c) : verb}</button>`;
         const mv = i.move && sel ? `<button class="mv" data-act="move">移動 <kbd>M</kbd></button>` : '';
         rows.push(`<div class="brow${sel}${glow}" data-i="${n}"><div class="ic"><img src="${iconURL('b_' + id, 4)}" width="48" height="48" alt="">${badge}</div>
-          <div class="tx"><div class="t1">${i.name}<span class="lv">${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '空地'}</span>${mv}</div>${t2}</div>
+          <div class="tx"><div class="t1">${i.name}<span class="lv">${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '還沒蓋'}</span>${mv}</div>${t2}</div>
           <div class="cs">${i.state === 'ok' || hurt ? costLine(c) : ''}</div>${btn}</div>`);
       });
       body = `<div class="blist">${rows.join('')}</div>${tiles.length ? `<div class="bsoon"><h4>還沒開放</h4><div class="tiles">${tiles.join('')}</div></div>` : ''}

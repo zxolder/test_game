@@ -13,7 +13,7 @@ import { aptitude } from '../battle/aptitude';
 
 const RADIUS = 2;
 export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number;
-  /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number } }
+  /** placed by the tutorial (kept until beaten) */ tut?: boolean; /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number } }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
@@ -80,7 +80,7 @@ export class Wildlife {
     // nest lords and their kin stay put (the nest spawns them once, not every time their chunk loads)
     // sunk ground (島心衰退): everything that lived there is gone
     this.list = this.list.filter(w => { if (!w.battle && !w.raid && !w.tame && sunk(w.c.root.position.x, w.c.root.position.z)) { w.c.dispose(); return false; } return true; });
-    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid || w.lord || w.kin) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
+    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid || w.lord || w.kin || w.tut) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
     for (const key of [...this.seen]) if (!near(key)) this.seen.delete(key);
 
     for (const w of this.list) if (!w.battle) this.think(w, dt, time, player);
