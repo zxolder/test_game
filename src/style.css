@@ -931,3 +931,7 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 /* in the game world the page nav folds to the logo (hover to open) so it never runs under the clock */
 #nav:has(a[href="#world"].on):not(:hover) a { display: none; }
 #nav:has(a[href="#world"].on):not(:hover) .logo::after { content: ' ▾'; font-size: 11px; opacity: .7; }
+.tipcard.hold { bottom: auto; top: 50%; transform: translate(-50%, -50%); width: 400px; z-index: 35; }
+.tipcard.hold .paused { display: block; font-style: normal; font-size: 11px; letter-spacing: .2em; color: #b8a27e; text-align: center; margin-bottom: 4px; }
+.tipcard.hold b { text-align: center; font-size: 16px; }
+.tipcard.hold .wbtn kbd { margin-left: 6px; font-size: 11px; }

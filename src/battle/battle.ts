@@ -190,6 +190,7 @@ export class Battle {
   onHeroHit?: () => void;
   /** a foe starts winding up a skill (tutorial: slow-mo and the stone hint) */
   onFoeCharge?: () => void;
+  onStart?: () => void;
   /** the weakest wild foe's health fraction, or null outside a fight (tutorial: contract hint) */
   foeLow() { const f = this.units.filter(u => u.side === 1 && u.alive && u.wild); return this.active && f.length ? Math.min(...f.map(u => u.hp / u.max)) : null; }
   /** 號令: allies attack 30% faster while > 0 */
@@ -326,7 +327,7 @@ export class Battle {
     // everyone is on a night post: they leave it to help rather than let you fight alone
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
-    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0; this.unbowed = false;
+    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }

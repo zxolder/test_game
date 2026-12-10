@@ -4,6 +4,7 @@ import { Stage, U } from '../core/stage';
 import { lightBudget } from '../core/lightBudget';
 import { Battle } from '../battle/battle';
 import { Camp, diaryPages } from '../camp/camp';
+import { tipHold, tipHeld } from '../camp/tips';
 import { DIARY } from '../story/ch1Script';
 import { Tutorial } from '../story/tutorial';
 import { Explore } from './explore';
@@ -52,6 +53,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const wild = new Wildlife(scene, terrain);
   const explore = new Explore(scene, terrain, wild);
   const battle = new Battle(scene, wild, explore, player); battle.cam = camera; battle.mfx.cam = camera;
+  battle.onStart = () => tipHold('battle'); // first fight: a short card that stops time until read
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
   wild.hour = () => camp.hour; wild.day = () => camp.day;
@@ -149,7 +151,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   let time = 0, chunkT = 0;
   function frame() {
     // paused (title or a menu page): all game time stops, only the camera keeps drawing
-    const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
+    const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open || tipHeld() ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
     tune(real);
     // keyboard camera turn: E one way, Shift+E the other (Q is the dodge)
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);
