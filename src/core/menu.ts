@@ -61,7 +61,7 @@ export class GameMenu {
     let skip = false; try { skip = sessionStorage.getItem('bf.notitle') === '1'; sessionStorage.removeItem('bf.notitle'); } catch { /* ignore */ }
     if (!skip) this.showTitle(); else setTimeout(() => this.enterGame(), 0);
     // any key or click unlocks the sound (browser rule)
-    const unlock = () => { ac(); };
+    const unlock = () => { ac(); if (!this.pressed && document.body.classList.contains('titling')) setTimeout(() => { if (!this.pressed) this.press(); }, 0); };
     addEventListener('pointerdown', unlock, { capture: true });
     addEventListener('keydown', e => this.key(e), { capture: true });
     this.veil.addEventListener('click', e => {
@@ -180,7 +180,7 @@ export class GameMenu {
     this.title = true; document.body.classList.add('titling');
     const s = Math.max(2, Math.min(4, Math.floor(Math.min(innerWidth / 260, innerHeight / 220))));
     this.ts.style.setProperty('--s', String(s));
-    this.ts.innerHTML = `<div><img class="logo" src="${logoUrl}" alt="契獸邊境 碎空群島"><div class="press">按任意鍵開始</div></div>`;
+    this.ts.innerHTML = `<div><img class="logo" src="${logoUrl}" alt="契獸邊境 碎空群島"><div class="press">按任意鍵或點一下開始</div></div>`;
     document.body.appendChild(this.ts);
   }
   private press() { this.pressed = true; ac(); music.play('title', 1.5); this.focus = 0; this.paintTitle(); }

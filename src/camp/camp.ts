@@ -134,6 +134,8 @@ export class Camp {
   private heads = Object.assign(document.createElement('div'), { className: 'bheads' });
   private headEls = new Map<string, { el: HTMLDivElement; html: string }>();
   private uiT = 0;
+  private clockHtml = '';
+  private tipCalm = 0;
   private ruinsLit = 0;
   private tipDone = (() => { try { return localStorage.getItem('bf.tip.build') === '1'; } catch { return true; } })();
   stats = { raidsBeaten: 0, stolen: 0 };
@@ -827,27 +829,31 @@ export class Camp {
     this.uiT -= dt;
     if (this.uiT <= 0) { this.uiT = 0.25; this.bldCard.render(); this.panel.render(); }
     // day 2, the first build day: one small card on F and B
-    if (!this.tipDone && this.inCamp && !this.isNight && !busy && !ui && !document.querySelector('.banner.show, .dlg')) {
+    // wait for 4 quiet seconds (no story, banner or fade), so it never lands on the opening scene
+    const calm = !this.tipDone && this.inCamp && !this.isNight && !busy && !ui && !document.body.classList.contains('talking') && !document.querySelector('.banner.show, .dlg, .fade.on');
+    this.tipCalm = calm ? this.tipCalm + dt : 0;
+    if (calm && this.tipCalm > 4) {
       this.tipDone = true; try { localStorage.setItem('bf.tip.build', '1'); } catch { /* ignore */ } buildTip();
     }
 
     const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10;
     const left = this.raiders().length + (this.defense.active ? this.defense.left : 0);
     const farM = Math.round(far);
-    const goal = this.over ? '' : this.night.inWild ? '荒夜：T 點火把（木材 2）· H 歸巢羽回營（晶石 1）'
-      : this.isNight ? (left ? `夜襲 ${left} 隻 · 守住營火` : '可以回營火按 R 睡覺')
-      : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），好了到營火旁按 N`
-      : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（G）、營地建設（B），19:30 入夜（營火旁 N 提早）`
+    const goal = this.over ? '' : this.night.inWild ? '荒夜：<kbd>T</kbd> 點火把（木材 2）· <kbd>H</kbd> 歸巢羽回營（晶石 1）'
+      : this.isNight ? (left ? `夜襲 ${left} 隻 · 守住營火` : '可以回營火按 <kbd>R</kbd> 睡覺')
+      : this.holding ? `黃昏整備：今晚 ${this.planText}。派駐契獸（<kbd>G</kbd>）、營地建設（<kbd>B</kbd>），好了到營火旁按 <kbd>N</kbd>`
+      : h >= PREP_H && this.inCamp ? `黃昏：今晚 ${this.planText}。派駐契獸（<kbd>G</kbd>）、營地建設（<kbd>B</kbd>），19:30 入夜（營火旁 <kbd>N</kbd> 提早）`
       : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
     // day 1: three goals to steer the first day (no reward), ticked as they are done, gone on day 2
     let goals = '';
     if (this.day === 1 && !this.over) {
       if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
-      const g: [string, boolean][] = [['蓋倉庫（B 營地建設，或走到倉庫空地按 F）', (this.lv.storage ?? 0) > 0],
+      const g: [string, boolean][] = [['蓋倉庫（<kbd>B</kbd> 營地建設，或走到倉庫空地按 F）', (this.lv.storage ?? 0) > 0],
         ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !FIRST.has(m.sp) && !spById(m.sp).partner)], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
-    this.clock.innerHTML = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${goals}`;
+    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${goals}`;
+    if (clk !== this.clockHtml) { this.clockHtml = clk; this.clock.innerHTML = clk; }
   }
 
   private banner(title: string, sub: string, long = false) {

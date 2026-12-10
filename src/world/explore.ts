@@ -184,7 +184,7 @@ export class Explore {
       if (e.code === 'Escape' && this.big.isConnected) this.toggleBig();
     });
     this.big.className = 'bigmap';
-    this.big.innerHTML = '<header><h3>始源島</h3><small>只畫出走過的地方 · 滑鼠移到圖示上看名稱 · M 或 Esc 關閉</small></header><div class="mapbody"><canvas width="640" height="640"></canvas><div class="legend"></div></div><div class="maptip" style="display:none"></div>';
+    this.big.innerHTML = '<header><h3>始源島</h3><small>只畫出走過的地方 · 滑鼠移到圖示上看名稱 · <kbd>M</kbd> 或 <kbd>Esc</kbd> 關閉</small></header><div class="mapbody"><canvas width="640" height="640"></canvas><div class="legend"></div></div><div class="maptip" style="display:none"></div>';
     this.big.querySelector('canvas')!.addEventListener('pointermove', e => this.hoverBig(e));
     this.renderInv();
   }

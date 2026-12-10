@@ -385,7 +385,7 @@ export class Chapter {
   }
   private renderPanel() {
     const list = this.active();
-    this.panel.innerHTML = `<h3>委託清單 <small>J 關閉 · 數字鍵或點一下：追蹤（最多 2 個）</small></h3>` + (list.length ? list.map((a, i) =>
+    this.panel.innerHTML = `<h3>委託清單 <small><kbd>J</kbd> 關閉 · 數字鍵或點一下：追蹤（最多 2 個）</small></h3>` + (list.length ? list.map((a, i) =>
       `<div class="q ${a.ready ? 'ready' : ''} ${this.s.track.includes(a.id) ? 'on' : ''}" data-i="${i}"><kbd>${i + 1}</kbd><b>${a.name}</b>${a.left != null ? `<em>剩 ${Math.max(0, a.left)} 天</em>` : ''}<small>${a.prog}</small></div>`).join('') : '<p>沒有進行中的委託。找頭上有「！」的人，或看看營火東側的委託板。</p>')
       + `<p class="foot">已完成 ${this.doneCount} 個 · ${icon('star')} 營火之星 ${this.s.stars} · ${icon('stone')} 石心 ${this.s.charms.stone} · ${icon('heart')} 營火之心 ${this.s.charms.heart}</p>`;
   }

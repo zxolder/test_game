@@ -39,7 +39,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   // first, so its key listener runs before every game window's (title, Esc pause, F1)
   const menu = new GameMenu();
   // only the keys you always need; everything else shows up as a prompt where it applies
-  hud.textContent = 'WASD 移動 · Shift 跑步 · Space 跳躍 · I 背包 · M 地圖 · Tab 契獸總覽 · K 紋章盤 · Q 閃躲 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放 · F1 按鍵說明 · Esc 暫停　（其他按鍵走到附近會提示）';
+  hud.innerHTML = 'WASD 移動 · Shift 跑步 · Space 跳躍 · <kbd>I</kbd>背包 · <kbd>M</kbd>地圖 · <kbd>Tab</kbd>契獸總覽 · <kbd>K</kbd>紋章盤 · Q 閃躲 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放 · <kbd>F1</kbd>按鍵說明 · <kbd>Esc</kbd>暫停　（其他按鍵走到附近會提示，提示上的按鍵也能用滑鼠點）';
 
   const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
