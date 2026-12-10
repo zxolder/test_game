@@ -1,0 +1,104 @@
+// New-player tutorial (planning spec, 12/10): steps written into the goal box under the clock, each finishing
+// itself when done. Chosen on 「新遊戲」 (bf.tut.on); skipping leaves only the first-time tip cards.
+// Every step shown is also kept under F1 → 提示.
+import * as THREE from 'three';
+import type { Camp } from '../camp/camp';
+import type { Battle } from '../battle/battle';
+import type { Explore } from '../world/explore';
+import type { Wildlife, Wild } from '../world/wildlife';
+import { SPECIES } from '../creatures/species';
+import { TIPS, tipOnce } from '../camp/tips';
+
+interface Ctx { camp: Camp; battle: Battle; explore: Explore; wild: Wildlife; player: { p: THREE.Vector3 }; story: { seen(id: string): boolean }; slow(sec: number): void }
+interface Step { id: string; day: number; text: () => string; done: (t: Tutorial) => boolean; enter?: (t: Tutorial) => void; card?: string[] }
+
+const K = (k: string) => `<kbd>${k}</kbd>`;
+const q = (sel: string) => !!document.querySelector(sel);
+
+export class Tutorial {
+  private s: { on: boolean; done: string[] } = (() => { try { return JSON.parse(localStorage.getItem('bf.tut') ?? 'null') ?? { on: false, done: [] }; } catch { return { on: false, done: [] }; } })();
+  private cur: Step | null = null;
+  private t = 0;
+  /** tutorial beasts and per-step counters */
+  foe: Wild | null = null;
+  private got = { wood: 0, stone: 0 }; private last = { wood: 0, stone: 0 };
+  private hint = ''; private charged = false; private cmdT = 0;
+  private partyN = 0;
+  private steps: Step[];
+
+  constructor(private c: Ctx) {
+    const { camp, battle, explore } = c;
+    this.steps = [
+      { id: 'move', day: 1, text: () => `${K('W')}${K('A')}${K('S')}${K('D')} 移動，拖曳滑鼠或 ${K('E')} 轉視角。往金色光柱走，去找燈塔的歐拉`, done: () => c.story.seen('c1_ola_meet') },
+      { id: 'fight', day: 1, enter: t => t.spawnFoe(), text: () => this.hint || `附近有一隻落單的小契獸。靠近牠按 ${K('Z')} 挑戰`, done: t => t.foeGone() },
+      { id: 'tame', day: 1, enter: t => { t.spawnFoe(); if (explore.inv.berry < 1) explore.give('berry', 1); t.partyN = battle.party.length; },
+        text: () => battle.active ? ((battle.foeLow() ?? 1) < 0.4 ? `牠快撐不住了！按 ${K('C')} 締約（要 1 個漿果，畫面會顯示成功率）` : '先把牠打到血量 40% 以下') : `再找那隻小契獸（${K('Z')} 挑戰），這次試著把牠收為夥伴`,
+        done: t => battle.party.length > t.partyN || (t.foeGone() && !battle.active && t.respawn()) },
+      { id: 'gather', day: 1, enter: t => { t.got = { wood: 0, stone: 0 }; t.last = { wood: explore.inv.wood, stone: explore.inv.stone }; },
+        text: () => `走到樹或石頭旁按 ${K('F')} 採集：木材 ${Math.min(3, this.got.wood)}/3、石材 ${Math.min(3, this.got.stone)}/3`, done: t => t.got.wood >= 3 && t.got.stone >= 3 },
+      { id: 'storage', day: 1, text: () => `回營地蓋倉庫：按 ${K('B')} → 倉庫 → 建造，再點地面放`, done: () => (camp.lv.storage ?? 0) > 0 },
+      { id: 'ruin', day: 1, text: () => `去點亮第 1 座遺跡（紫色光柱，靠近按 ${K('F')}）`, done: () => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length > 0; } catch { return false; } } },
+      { id: 'crest', day: 1, text: () => `拿到紋章點了！按 ${K('K')} 打開紋章盤，點一格`, done: () => q('.crest') },
+      { id: 'dusk', day: 1, text: () => camp.hour >= 16 ? '天快黑了，回營火邊' : '自由探索：採集、締約、蓋建築。天黑前（16:00 後）回營火', done: () => camp.inCamp && camp.hour >= 17.5,
+        card: ['第 1 夜：夜襲', '小地圖邊緣的紅色箭頭＝今晚敵人來的方向', '第 1–2 夜由你帶著出營隊伍迎擊，靠近敵人就會開打', '主角倒下 10 秒後會在營火旁醒來'] },
+      { id: 'roster', day: 2, text: () => `按 ${K('Tab')} 看隊伍：出營、留守，留守的契獸可以派去工作`, done: () => q('.roster') },
+      { id: 'house', day: 2, text: () => `舊屋可以修了：按 ${K('B')} → 舊屋 → 修復`, done: () => (camp.lv.house ?? 0) > 0 || camp.day >= 3 },
+      { id: 'posts', day: 3, text: () => `按 ${K('B')}，切到「防守點」或「柵欄」分頁，佈置今晚的防線`, done: () => !!camp.placement?.open || q('.placebar') },
+      { id: 'beacon', day: 3, text: () => `在野外的豐饒點按 ${K('V')} 插信標，派留守契獸去採集`, done: () => { if (camp.day >= 4) return true; try { return JSON.parse(localStorage.getItem('bf.beacons') ?? '[]').length > 0; } catch { return false; } } },
+      { id: 'board', day: 3, text: () => `營地的委託板開了：走過去按 ${K('F')}，${K('J')} 看接下的委託`, done: () => q('.qpanel') || camp.day >= 4 },
+      { id: 'forge', day: 3, text: () => `蓋鍛造爐，在爐旁按 ${K('F')} 打護符（契獸越打越強）`, done: () => (camp.lv.forge ?? 0) > 0 || camp.day >= 4 },
+    ];
+    for (const st of this.steps) TIPS['tut_' + st.id] = { t: '教學', d: [st.text()] };
+    battle.onFoeCharge = () => {
+      if (!this.cur || this.cur.id !== 'fight' || this.charged) return;
+      this.charged = true; c.slow(1.5); this.hint = `敵人頭上出現「！」在蓄力！按 ${K('Z')} 丟石頭打斷`;
+    };
+    camp.tutLine = () => this.line();
+  }
+  get on() { return this.s.on; }
+  private save() { try { localStorage.setItem('bf.tut', JSON.stringify(this.s)); } catch { /* ignore */ } }
+  private line() {
+    if (!this.s.on || !this.cur) return '';
+    const day = this.steps.filter(x => x.day === this.cur!.day), n = day.indexOf(this.cur) + 1;
+    return `<b>教學 ${n} / ${day.length}</b><span>${this.cur.text()}</span>`;
+  }
+  /** a lone Lv1 beast a few metres ahead of the player */
+  spawnFoe() {
+    if (this.foe && this.c.wild.list.includes(this.foe)) return;
+    const p = this.c.player.p, a = Math.random() * Math.PI * 2, sp = SPECIES.find(x => x.id === 'mossshell') ?? SPECIES[0];
+    this.foe = this.c.wild.spawnAt(sp, 1, p.x + Math.cos(a) * 6, p.z + Math.sin(a) * 6, { tut: true });
+  }
+  foeGone() { return !!this.foe && !this.c.wild.list.includes(this.foe); }
+  respawn() { this.foe = null; this.spawnFoe(); return false; }
+
+  update(dt: number) {
+    if (!this.s.on) return;
+    const { explore, camp, battle } = this.c;
+    // gathering counter: only what the bag gains
+    for (const r of ['wood', 'stone'] as const) { const d = explore.inv[r] - this.last[r]; if (d > 0) this.got[r] += d; this.last[r] = explore.inv[r]; }
+    // fight hints in order: the beasts fight by themselves → commands 1–3 → (on the first wind-up) the stone
+    if (this.cur?.id === 'fight' && battle.active) {
+      this.cmdT += dt;
+      if (!this.charged) this.hint = this.cmdT < 4 ? '開打了！契獸會自動攻擊，你也可以靠近敵人一起打'
+        : this.cmdT < 9 ? `右下是技能欄：${K('Q')} 閃躲；指令 ${K('1')}–${K('3')} 在紋章盤點出來後就能按`
+        : `敵人頭上出現「！」就是在蓄力，這時按 ${K('Z')} 丟石頭能打斷`;
+    }
+    this.t -= dt; if (this.t > 0) return; this.t = 0.3;
+    if (!this.cur) {
+      const next = this.steps.find(x => !this.s.done.includes(x.id) && x.day <= camp.day);
+      if (!next) return;
+      this.cur = next; this.hint = ''; this.cmdT = 0; next.enter?.(this);
+      tipSeen('tut_' + next.id);
+    }
+    // steps of a day long gone finish on their own
+    if (this.cur.done(this) || camp.day > this.cur.day + 1) {
+      const st = this.cur; this.s.done.push(st.id); this.save(); this.cur = null;
+      if (st.card) showCard(st.card);
+    }
+  }
+}
+
+function tipSeen(k: string) { try { const a = JSON.parse(localStorage.getItem('bf.tips') ?? '[]') as string[]; if (!a.includes(k)) { a.push(k); localStorage.setItem('bf.tips', JSON.stringify(a)); } } catch { /* ignore */ } }
+function showCard(lines: string[]) {
+  TIPS.tut_night = { t: lines[0], d: lines.slice(1) }; tipOnce('tut_night');
+}

@@ -173,6 +173,8 @@ export class Camp {
   /** the old house (world/house.ts): its look and door follow the level */
   house?: House;
   attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); this.syncNote(); }
+  /** tutorial line shown at the top of the goal box (story/tutorial.ts) */
+  tutLine?: () => string;
   /** set by the world: read the diary pages at the desk */
   onDiary?: () => void;
   private atBed = false; private atDesk = false;
@@ -611,7 +613,7 @@ export class Camp {
   }
 
   // ------------------------------------------------------------------ day and night
-  private get isNight() { return this.hour >= NIGHT_H || this.hour < 6; }
+  get isNight() { return this.hour >= NIGHT_H || this.hour < 6; }
   private raiders() { return this.wild.list.filter(w => w.raid && !w.shadow); }
   private get foesLeft() { return this.defense.active ? this.defense.left + (this.defense.done ? 0 : 1) : 0; }
   get inCamp() { return Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) < CAMP_R; }
@@ -978,13 +980,14 @@ export class Camp {
       : h >= 16 ? (this.inCamp ? `今晚 ${this.planText}，19:30 入夜` : `太陽快下山了，回營地（還有 ${farM} 公尺）`) : '白天：探索、採集、蓋建築';
     // day 1: three goals to steer the first day (no reward), ticked as they are done, gone on day 2
     let goals = '';
+    const tut = this.over ? '' : this.tutLine?.() ?? '';
     if (this.day === 1 && !this.over) {
       if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
       const g: [string, boolean][] = [['蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造，再點地面放', (this.lv.storage ?? 0) > 0],
         ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !FIRST.has(m.sp) && !spById(m.sp).partner)], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
-    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${goals}`;
+    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
     if (clk !== this.clockHtml) { this.clockHtml = clk; this.clock.innerHTML = clk; }
   }
 

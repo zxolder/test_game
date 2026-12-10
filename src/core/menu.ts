@@ -17,7 +17,7 @@ export interface MenuDeps {
   quitBlock(): string;
   save(): void;
 }
-type Page = 'pause' | 'settings' | 'help' | 'confirm';
+type Page = 'pause' | 'settings' | 'help' | 'confirm' | 'tutq';
 /** saves outside the game data: a new game keeps them */
 const KEEP = ['bf.settings', 'bf.safegfx'];
 const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar, .bldcard, .bpanel, .ncheck';
@@ -135,11 +135,14 @@ export class GameMenu {
       case 'resume': return this.close();
       case 'settings': case 'help': case 'confirm': return this.go(a);
       case 'back': return this.back();
+      case 'ui:100': case 'ui:125': case 'ui:150': settings.ui = +a.slice(3); saveSettings(); return this.render();
       case 'hkeys': case 'htips': this.helpTab = a === 'htips' ? 'tips' : 'keys'; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
-      case 'new': return this.hasSave() ? this.go('confirm') : this.newGame();
-      case 'wipe': return this.newGame();
+      case 'new': return this.hasSave() ? this.go('confirm') : this.go('tutq');
+      case 'wipe': return this.go('tutq');
+      case 'newtut': return this.newGame(false);
+      case 'newskip': return this.newGame(true);
     }
   }
   private render() {
@@ -156,6 +159,7 @@ export class GameMenu {
       h = `<div class="pmenu"><h2>設定</h2><div class="sub">存在這台電腦上，開新遊戲也會保留</div>
         ${sl('master', '主音量')}${sl('music', '音樂')}${sl('amb', '環境音')}${sl('sfx', '音效')}
         <hr>${sl('sens', '視角靈敏度')}
+        <div class="prow"><label>介面大小</label><span class="pseg">${[100, 125, 150].map(v => `<button class="pbtn small${settings.ui === v ? ' on' : ''}" data-act="ui:${v}">${v}%</button>`).join('')}</span><output></output></div>
         <div class="prow"><label>相容畫面</label><label class="ptoggle"><input type="checkbox" ${safeGfx.on ? 'checked' : ''}><span></span></label><output></output><small>同 F9。畫面破圖或全黑時打開；關掉會重新載入。</small></div>
         <hr><button class="pbtn" data-act="back">返回</button><div class="foot">↑↓ 選擇 · ←→ 調整 · Esc 返回</div></div>`;
     } else if (p === 'help') {
@@ -167,6 +171,9 @@ export class GameMenu {
         const off = open !== undefined && day < open && !this.title;
         return `<div class="k${off ? ' off' : ''}"><span class="caps">${off ? caps.replace(/class="key/g, 'class="key off') : caps}</span><span>${what}</span>${open !== undefined && (off || this.title) ? `<span class="when">第 ${open} 天開放</span>` : ''}</div>`;
       }).join('')}</section>`).join('')}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
+    } else if (p === 'tutq') {
+      h = `<div class="pmenu"><h2>新手教學</h2><div class="sub">教學會寫在畫面上方的目標框，一步一步帶你玩第 1–3 天。<br>跳過的話，只有第一次做某件事時會跳小卡。</div>
+        <button class="pbtn" data-act="newtut">跟著教學開始</button><button class="pbtn" data-act="newskip">跳過教學</button><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回</div></div>`;
     } else if (p === 'confirm') {
       h = `<div class="pmenu"><h2>新遊戲</h2><div class="sub">會覆蓋現有存檔（設定會保留）</div>
         <button class="pbtn" data-act="back">取消</button><button class="pbtn danger" data-act="wipe">覆蓋並開始</button><div class="foot">Esc 取消</div></div>`;
@@ -212,8 +219,8 @@ export class GameMenu {
       document.body.appendChild(t); setTimeout(() => t.remove(), 10000);
     }
   }
-  private newGame() {
-    try { for (const key of Object.keys(localStorage)) if (key.startsWith('bf.') && !KEEP.includes(key)) localStorage.removeItem(key); sessionStorage.setItem('bf.notitle', '1'); } catch { /* ignore */ }
+  private newGame(skipTut = false) {
+    try { for (const key of Object.keys(localStorage)) if (key.startsWith('bf.') && !KEEP.includes(key)) localStorage.removeItem(key); sessionStorage.setItem('bf.notitle', '1'); localStorage.setItem('bf.tut', JSON.stringify({ on: !skipTut, done: [] })); } catch { /* ignore */ }
     location.reload();
   }
 }

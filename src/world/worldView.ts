@@ -5,6 +5,7 @@ import { lightBudget } from '../core/lightBudget';
 import { Battle } from '../battle/battle';
 import { Camp, diaryPages } from '../camp/camp';
 import { DIARY } from '../story/ch1Script';
+import { Tutorial } from '../story/tutorial';
 import { Explore } from './explore';
 import { Ruins } from './ruins';
 import { islandR } from './island';
@@ -66,6 +67,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const emblem = new Emblem(battle, wild, player, () => story.dialog.open);
   explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
+  let slowT = 0;
+  const tutorial = new Tutorial({ camp, battle, explore, wild, player, story, slow: sec => { slowT = sec; } });
   camp.attachHouse(house);
   camp.onNote = t => story.dialog.play([['旁白', t]], [], () => {}, () => {});
   // old house desk: unread diary pages first, otherwise all of them again
@@ -146,7 +149,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   let time = 0, chunkT = 0;
   function frame() {
     // paused (title or a menu page): all game time stops, only the camera keeps drawing
-    const real = Math.min(0.05, clock.getDelta()), rdt = menu.paused ? 0 : real, dt = story.dialog.open ? 0 : rdt; time += dt; U.uTime.value = time;
+    const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
     tune(real);
     // keyboard camera turn: E one way, Shift+E the other (Q is the dodge)
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);
@@ -165,6 +168,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);
     ruins.update(p, camera, time);
+    tutorial.update(rdt);
     story.update(rdt, camera); chapter.update(rdt, camera); emblem.update(dt, camera); sinkChunks.update(time);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;

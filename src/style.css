@@ -902,3 +902,9 @@ body.talking .clock .goals { display: none; }
 .bpanel .btile.sel { box-shadow: inset 0 0 0 2px rgba(255,210,90,.6); }
 .bpanel .foot { font-size: 13px; margin-top: 12px; }
 @media (max-width: 800px) { .bpanel .brow { grid-template-columns: 48px 1fr 92px; } .bpanel .brow .cs { grid-column: 2 / 4; justify-content: flex-start; order: 5; } .bpanel .brow .wbtn { width: 92px; } }
+/* interface size (settings 介面大小): screen-anchored HUD and windows only; labels that follow the 3D world are not zoomed */
+#hud, #nav, .clock, .party, .bag-btn, .bag, .roster, .bcard-wrap, .bigmap, .menu, .qpanel, .qtrack, .crest, .cmdbar, .bpanel, .bldcard, .ncheck,
+.tipcard, .placebar, .dlg .frame, .pveil .pmenu, .rating, .banner, .bhint, .crestToast, .explore, .f1tip, .toast, .stamina, .firebar, .goal { zoom: var(--ui, 1.25); }
+.pseg { display: flex; gap: 4px; } .pseg .pbtn.on { outline: 2px solid var(--gold); filter: brightness(1.2); }
+/* big windows never run off a short screen at 125 / 150 % */
+.bpanel, .bldcard, .bag, .roster, .qpanel, .menu { max-height: calc((100vh - 24px) / var(--ui, 1.25)); max-width: calc((100vw - 24px) / var(--ui, 1.25)); overflow-y: auto; box-sizing: border-box; }
