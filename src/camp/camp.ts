@@ -90,6 +90,10 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const MENUS = ['campfire', 'forge'];
+/** buildings the player places (spec: small ones within 10 m of the fire, the tower 6–24 m); the fire and the old house stay put */
+const MOVABLE = ['den', 'storage', 'forge', 'farm', 'wall', 'tower'];
+const NEAR_R: Record<string, [number, number]> = { tower: [6, 24] };
+const near = (id: string) => NEAR_R[id] ?? [3.8, 10];
 /** the old starting beasts (not 「new」 for the day-1 goal) */
 const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
@@ -143,6 +147,8 @@ export class Camp {
   private uiT = 0;
   private clockHtml = '';
   private tipCalm = 0;
+  /** each plot's grass clearing (follows the building when it moves) */
+  private clearing = new Map<string, { x: number; z: number; r: number }>();
   /** the old house (world/house.ts): its look and door follow the level */
   house?: House;
   attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); this.syncNote(); }
@@ -224,8 +230,9 @@ export class Camp {
     this.damaged = (saved as { damaged?: string[] }).damaged ?? []; this.breaks = (saved as { breaks?: number }).breaks ?? 0; this.towerHits = (saved as { towerHits?: number }).towerHits ?? 0;
     for (const b of BUILDINGS) {
       // the watchtower can stand anywhere 6–24 m from the fire (spec 五之一); the others keep their plot for now
-      const tw = (saved as { tower?: [number, number] }).tower, [x, z] = b.id === 'tower' && tw ? tw : PLOTS[b.id];
-      terrain.clearings.push({ x, z, r: b.id === 'campfire' ? 2.6 : 3 });
+      const tw = (saved as { tower?: [number, number] }).tower, pos = (saved as { pos?: Record<string, [number, number]> }).pos ?? {};
+      const [x, z] = pos[b.id] ?? (b.id === 'tower' && tw ? tw : PLOTS[b.id]);
+      const clr = { x, z, r: b.id === 'campfire' ? 2.6 : 3 }; terrain.clearings.push(clr); this.clearing.set(b.id, clr);
       this.plots.push({ id: b.id, x, z, rot: b.id === 'campfire' ? 0 : Math.atan2(CAMP.x - x, CAMP.z - z), lights: [] });
     }
     // the old house stands where it always did; its plot is the door (not a building site)
@@ -265,12 +272,12 @@ export class Camp {
     this.defense.syncHigh();
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
-      block: tab => this.placeWhy(tab), towerWhy: (x, z) => this.towerWhy(x, z), moveTower: (x, z) => this.moveTower(x, z),
+      block: tab => this.placeWhy(tab), whereWhy: (id, x, z) => this.towerWhy(x, z, id), moveTo: (id, x, z) => this.moveTo(id, x, z), label: id => this.moveLabel(id),
     });
     const host: UIHost = {
       ids: ['campfire', 'house', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
       info: id => this.binfo(id), inv: () => this.explore.inv,
-      upgrade: id => this.doUpgrade(id), repair: id => this.doRepair(id), func: id => this.func(id),
+      upgrade: id => this.doUpgrade(id), repair: id => this.doRepair(id), func: id => this.func(id), move: id => this.placement?.openMove(id),
       near: () => this.near?.id ?? null, placeBlock: () => this.placeWhy(),
       openPlace: t => this.placement?.openTab(t), posts: () => this.postsInfo(),
       buildPlat: () => { const w = this.placeWhy(); if (w.trim()) return w; const r = this.defense.buildPlatform(); if (!r) this.toast(`高台蓋好了（木材 -${Defense.PLAT_COST.wood}、石材 -${Defense.PLAT_COST.stone}）。進入擺放可以移動它`, '#ffe7a0'); return r; },
@@ -337,7 +344,7 @@ export class Camp {
     this.apply();
   }
 
-  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks, weather: weather.now, tower: this.towerPlot ? [+this.towerPlot.x.toFixed(2), +this.towerPlot.z.toFixed(2)] : undefined, towerHits: this.towerHits }); }
+  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks, weather: weather.now, tower: this.towerPlot ? [+this.towerPlot.x.toFixed(2), +this.towerPlot.z.toFixed(2)] : undefined, pos: Object.fromEntries(this.plots.filter(o => MOVABLE.includes(o.id)).map(o => [o.id, [+o.x.toFixed(2), +o.z.toFixed(2)]])), towerHits: this.towerHits }); }
 
   // ------------------------------------------------------------------ break-ins (a raider reached the fire)
   lootTag(loot: Loot) { return (Object.keys(loot) as Res[]).map(r => `<img src="${iconURL(r, 2)}" alt="">${loot[r]}`).join(' ') || '空手'; }
@@ -459,6 +466,7 @@ export class Camp {
     const j = JOBS.find(o => o.id === id), w = this.worker(id);
     if (w && j) i.work = `${w.nick ?? w.c.name} 工作中：${j.effect}`;
     else if (j && lv > 0 && state !== 'hurt') i.workHint = `可派${j.els.map(e => ELEMENT_INFO[e].name).join('／')}屬性留守契獸：${j.effect}`;
+    i.move = MOVABLE.includes(id);
     if (id === 'tower') i.fn = { label: '移動', key: 'F' };
     else if (id === 'house') i.fn = lv > 0 ? { label: '進屋', key: 'F' } : { label: '看字條', key: 'F' };
     else if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
@@ -490,14 +498,14 @@ export class Camp {
   }
   /** a building's own function from its card */
   private func(id: string) {
-    if (id === 'tower') { this.placement?.openTab('tower'); return; }
+    if (id === 'tower') { this.placement?.openMove('tower'); return; }
     if (id === 'house') return (this.lv.house ?? 0) < 1 ? this.readNote() : this.enterHouse();
     if (id === 'den') { if (!this.roster.open) this.roster.toggle(); }
     else if (MENUS.includes(id)) this.openMenu(id);
   }
   /** why posts and fences can't be placed now ('' = they can) */
   private placeWhy(tab = '') {
-    if (tab === 'tower') return this.over ? '　' : this.defense.active || this.isNight ? '入夜後瞭望塔鎖住，天亮解鎖' : this.battle.active ? '戰鬥中不能移動' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 30 ? '回營地才能移動瞭望塔' : '';
+    if (tab === 'tower') return this.over ? '　' : this.defense.active || this.isNight ? '入夜後建築鎖住，天亮才能移動' : this.battle.active ? '戰鬥中不能移動' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 30 ? '回營地才能移動建築' : '';
     return this.over ? '　' : this.day < 3 ? '第 1–2 夜由你帶出營隊伍迎擊；防守點和柵欄第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
       : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '';
   }
@@ -506,22 +514,28 @@ export class Camp {
   private towerHits = 0;
   private towerCd = new WeakMap<object, number>();
   /** why the tower can't stand at x,z ('' = it can) */
-  private towerWhy(x: number, z: number) {
-    const r = Math.hypot(x - CAMP.x, z - CAMP.z);
-    if (r < 6) return '離營火太近（至少 6 公尺）';
-    if (r > 24) return '離營火太遠（最多 24 公尺）';
-    if (this.plots.some(o => o.id !== 'tower' && Math.hypot(o.x - x, o.z - z) < 4.6)) return '壓到其他建築';
+  private towerWhy(x: number, z: number, id = 'tower') {
+    const r = Math.hypot(x - CAMP.x, z - CAMP.z), [r0, r1] = near(id);
+    if (r < r0) return `離營火太近（至少 ${r0} 公尺）`;
+    if (r > r1) return `離營火太遠（最多 ${r1} 公尺）`;
+    if (this.plots.some(o => o.id !== id && Math.hypot(o.x - x, o.z - z) < 4.6)) return '壓到其他建築';
     if (inHouse(x, z, 2.4)) return '壓到房子';
     if (Math.hypot(x - CAMP.x - 4, z - CAMP.z) < 2.6) return '壓到委託板';
     if (this.defense.slots.some(o => Math.hypot(o.x - x, o.z - z) < 3)) return '壓到防守點';
     if (this.defense.fences.some(f => segDist(f, x, z) < 2)) return '壓到柵欄';
     return '';
   }
-  private moveTower(x: number, z: number) {
-    const p = this.towerPlot; if (!p) return;
+  private moveTo(id: string, x: number, z: number) {
+    const p = this.plots.find(o => o.id === id); if (!p) return;
     p.x = x; p.z = z; p.rot = Math.atan2(CAMP.x - x, CAMP.z - z);
+    const c = this.clearing.get(id); if (c) { c.x = x; c.z = z; }
     this.build(p); this.apply(); this.save();
-    this.toast(`瞭望塔移好了（離營火 ${Math.round(Math.hypot(x - CAMP.x, z - CAMP.z))} 公尺）`, '#ffe7a0');
+    this.toast(`${this.binfo(id).name}移好了（離營火 ${Math.round(Math.hypot(x - CAMP.x, z - CAMP.z))} 公尺）`, '#ffe7a0');
+  }
+  private moveLabel(id: string): [string, string] {
+    const [r0, r1] = near(id);
+    return [this.binfo(id).name, id === 'tower' ? `離營火 ${r0}–${r1} m，不能壓到建築、防守點、柵欄。放越遠看越遠，但放在柵欄外會被路過的敵人打壞`
+      : `離營火 ${r0}–${r1} m，不能壓到其他建築、防守點、柵欄。${(this.lv[id] ?? 0) ? '' : '還沒蓋也可以先選好位置。'}`];
   }
   /** raiders passing within 2 m of the tower hit it on the way; the third hit damages it */
   private towerRaid() {

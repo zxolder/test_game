@@ -28,7 +28,7 @@ export class Placement {
   private ray = new THREE.Raycaster();
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, private canvas: HTMLElement, private d: Defense,
-    private ui: { toast(t: string, c: string): void; inv(): number; block(tab: string): string; towerWhy(x: number, z: number): string; moveTower(x: number, z: number): void }) {
+    private ui: { toast(t: string, c: string): void; inv(): number; block(tab: string): string; whereWhy(id: string, x: number, z: number): string; moveTo(id: string, x: number, z: number): void; label(id: string): [string, string] }) {
     addEventListener('pointermove', e => { this.px = e.clientX; this.py = e.clientY; this.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
     canvas.addEventListener('pointerdown', e => { if (this.open) this.down = { x: e.clientX, y: e.clientY }; });
     canvas.addEventListener('pointerup', e => {
@@ -56,6 +56,9 @@ export class Placement {
 
   toggle() { if (this.open) this.close(); else { const why = this.ui.block(this.tab); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip); this.paintBar(); } }
   /** from the 營地建設 panel: open straight on 防守點 or 柵欄 */
+  /** the building being moved (tab 'tower' = move one building) */
+  private moving = 'tower';
+  openMove(id: string) { this.moving = id; this.openTab('tower'); }
   openTab(t: 'post' | 'fence' | 'tower') { this.tab = t; if (!this.open) this.toggle(); if (this.open) this.setTab(t); }
   close() { this.open = false; this.d.placing = false; this.held = null; this.clearGhost(); this.bar.remove(); this.tip.remove(); }
   private setTab(t: 'post' | 'fence' | 'tower') { this.tab = t; this.held = null; this.clearGhost(); this.paintBar(); }
@@ -64,7 +67,7 @@ export class Placement {
 
   private paintBar() {
     const used = this.d.fences.length, max = this.d.segBudget();
-    if (this.tab === 'tower') { this.bar.innerHTML = '<b>移動瞭望塔</b><span>離營火 6–24 m，不能壓到建築、防守點、柵欄。放越遠看越遠，但放在柵欄外會被路過的敵人打壞</span><small>左鍵放下 · <kbd>Esc</kbd> 離開（移動免費）</small>'; return; }
+    if (this.tab === 'tower') { const [nm, rule] = this.ui.label(this.moving); this.bar.innerHTML = `<b>移動${nm}</b><span>${rule}</span><small>左鍵放下 · <kbd>Esc</kbd> 離開（移動免費）</small>`; return; }
     this.bar.innerHTML = `<b>營地擺放</b><span class="${this.tab === 'post' ? 'on' : ''}"><kbd>1</kbd> 防守點</span><span class="${this.tab === 'fence' ? 'on' : ''}"><kbd>2</kbd> 柵欄</span>`
       + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 <kbd>X</kbd> 拆除（退木材，壞的不退）· 自動沿營火圓弧擺，滾輪或 <kbd>R</kbd> 再轉 15°（Shift+R 反轉）· <kbd>Esc</kbd> 離開</small>`
         : `<span>${this.held ? `移動中：${this.held.name}` : '點一個防守點拿起來'}</span><small>左鍵拿起／放下 · 右鍵取消 · 近戰點離營火 ${LAYOUT.melee[0]}–${LAYOUT.melee[1]} m、互隔 ${LAYOUT.meleeGap} m；高台 ${LAYOUT.high[0]}–${LAYOUT.high[1]} m、互隔 ${LAYOUT.highGap} m · <kbd>Esc</kbd> 離開</small>`);
@@ -72,7 +75,7 @@ export class Placement {
 
   private confirm() {
     const a = this.at; if (!a) return;
-    if (this.tab === 'tower') { if (!this.ok) return this.ui.toast(this.why, '#ff8a7a'); this.ui.moveTower(a.x, a.z); this.close(); return; }
+    if (this.tab === 'tower') { if (!this.ok) return this.ui.toast(this.why, '#ff8a7a'); this.ui.moveTo(this.moving, a.x, a.z); this.close(); return; }
     if (this.tab === 'post') {
       if (!this.held) {
         let best: Slot | null = null, bd = 2.2; for (const s of this.d.slots) { const dd = Math.hypot(s.x - a.x, s.z - a.z); if (dd < bd) { bd = dd; best = s; } }
@@ -103,7 +106,7 @@ export class Placement {
     // posts: the ghost shows only while one is held; fences: the ghost snaps its ends to a neighbour within 1 m
     let key = '', ok = true, why2 = '';
     this.hover = null;
-    if (this.tab === 'tower') { ok = !(why2 = this.ui.towerWhy(x, z)); key = 't'; }
+    if (this.tab === 'tower') { ok = !(why2 = this.ui.whereWhy(this.moving, x, z)); key = 't'; }
     else if (this.tab === 'post') {
       if (this.held) { ok = !(why2 = this.d.postWhy(this.held, x, z)); key = `p${this.held.kind}`; }
       else { let bd = 2.2; for (const s of this.d.slots) { const dd = Math.hypot(s.x - x, s.z - z); if (dd < bd) { bd = dd; this.hover = s; } } }
