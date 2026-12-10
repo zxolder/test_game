@@ -135,6 +135,7 @@ export class Camp {
   private headEls = new Map<string, { el: HTMLDivElement; html: string }>();
   private uiT = 0;
   private clockHtml = '';
+  private tipCalm = 0;
   private ruinsLit = 0;
   private tipDone = (() => { try { return localStorage.getItem('bf.tip.build') === '1'; } catch { return true; } })();
   stats = { raidsBeaten: 0, stolen: 0 };
@@ -828,7 +829,10 @@ export class Camp {
     this.uiT -= dt;
     if (this.uiT <= 0) { this.uiT = 0.25; this.bldCard.render(); this.panel.render(); }
     // day 2, the first build day: one small card on F and B
-    if (!this.tipDone && this.inCamp && !this.isNight && !busy && !ui && !document.querySelector('.banner.show, .dlg')) {
+    // wait for 4 quiet seconds (no story, banner or fade), so it never lands on the opening scene
+    const calm = !this.tipDone && this.inCamp && !this.isNight && !busy && !ui && !document.body.classList.contains('talking') && !document.querySelector('.banner.show, .dlg, .fade.on');
+    this.tipCalm = calm ? this.tipCalm + dt : 0;
+    if (calm && this.tipCalm > 4) {
       this.tipDone = true; try { localStorage.setItem('bf.tip.build', '1'); } catch { /* ignore */ } buildTip();
     }
 

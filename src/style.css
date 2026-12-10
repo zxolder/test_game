@@ -846,3 +846,12 @@ kbd:not(.key):hover { filter: brightness(1.12); }
 .opt:not([data-i]):not([data-rel]) { cursor: pointer; pointer-events: auto; }
 .dlg .skip { cursor: pointer; pointer-events: auto; user-select: none; }
 .cmdbar .slot:not(.off) { pointer-events: auto; cursor: pointer; }
+/* story first: tip cards wait while a conversation is on screen */
+body.talking .tipcard, body.talking .crestToast { visibility: hidden; }
+/* narration (opening etc.): centred, larger and on a darker veil so it can't be missed */
+.dlg:has(.frame.nar) { background: rgba(0,0,0,.55); }
+.dlg .frame.nar { bottom: auto; top: 42%; transform: translate(-50%, -50%); min-height: 110px; padding: 22px 28px 30px; background: rgba(14,10,8,.9);
+  box-shadow: 0 0 0 2px #8a6a3e, 0 0 0 4px rgba(20,14,10,.85), 0 0 30px rgba(232,176,72,.25), 0 10px 30px rgba(0,0,0,.6); }
+.dlg .frame.nar p { font-size: 22px; line-height: 1.7; color: #f4ead8; text-shadow: 0 2px 0 #000a; }
+.dlg .frame.nar ~ .skip, .dlg .frame.nar .skip { top: -28px; }
+body.talking .clock .goals { display: none; }
