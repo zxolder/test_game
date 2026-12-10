@@ -248,7 +248,7 @@ export class Story {
       if (k === 'goal') { this.s.goal = v; this.save(); this.paintGoal(); this.camp.toast(`新目標：${v}`, '#ffe7a0'); }
       else if (k === 'flag') this.setFlag(v);
       else if (k === 'kuri_join') this.setFlag('kuri');
-      else if (k === 'unlock') { this.setFlag(v); this.camp.toast('營地可以蓋漿果田了（按 B 開營地建設，或走到空地按 F）', '#9ff0a0'); }
+      else if (k === 'unlock') { this.setFlag(v); this.camp.toast('營地可以蓋漿果田了（按 B 開營地建設，選漿果田再點地面放）', '#9ff0a0'); }
       else if (k === 'quest') { this.s.quests[v] = 'on'; this.save(); const q = QUESTS[v]; this.camp.toast(`委託：${q.name}`, '#ffd27a'); this.say(q.npc, q.take); }
       else if (k === 'later') { const [id, sec] = v.split(':'); setTimeout(() => this.queue.push(id), +sec * 1000); }
       else if (k === 'starter') this.chooseStarter();

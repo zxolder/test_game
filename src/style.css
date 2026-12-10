@@ -855,3 +855,11 @@ body.talking .tipcard, body.talking .crestToast { visibility: hidden; }
 .dlg .frame.nar p { font-size: 22px; line-height: 1.7; color: #f4ead8; text-shadow: 0 2px 0 #000a; }
 .dlg .frame.nar ~ .skip, .dlg .frame.nar .skip { top: -28px; }
 body.talking .clock .goals { display: none; }
+.tipcard .again { display: block; margin-top: 6px; font-size: 11px; color: var(--dim, #b8a27e); }
+.tipcard.once { pointer-events: auto; }
+.bpanel .brow.glow { box-shadow: 0 0 0 2px #ffd25a, 0 0 14px rgba(255,210,90,.55); animation: rowglow 1.2s ease-in-out infinite alternate; }
+@keyframes rowglow { from { box-shadow: 0 0 0 2px #ffd25a, 0 0 6px rgba(255,210,90,.3); } to { box-shadow: 0 0 0 2px #ffe7a0, 0 0 16px rgba(255,210,90,.7); } }
+.bpanel .brow .use { color: var(--dim, #b8a27e); font-size: 11px; }
+.keyhelp .tipsec > div { margin: 2px 0; }
+.helptabs { display: flex; gap: 6px; justify-content: center; margin: -4px 0 8px; }
+.helptabs button.on { filter: brightness(1.25); outline: 2px solid var(--gold); }

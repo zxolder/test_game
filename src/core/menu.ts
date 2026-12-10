@@ -6,6 +6,7 @@ import { ac } from './sfx';
 import { music } from './music';
 import { settings, saveSettings } from './settings';
 import { safeGfx } from './safeGfx';
+import { TIPS, seenTips, tipHTML } from '../camp/tips';
 import { drawSprite } from '../camp/beastCard';
 
 export interface MenuDeps {
@@ -39,7 +40,7 @@ const HELP: [string, [string, string, number?][]][] = [
   ]],
   ['營地與夜晚', [
     [k('F'), '建築旁：建築卡（現在→下一級、升級、修理、料理／護符／總覽）', 2], [k('U'), '建築卡或營地建設裡：升級／修理', 2],
-    [k('B'), '營地任何地方：營地建設（建築／防守點／柵欄）', 2], [k('Q') + k('E') + k('W') + k('S'), '營地建設：Q E 換分頁、W S 選建築、F 開建築卡', 2],
+    [k('B'), '營地任何地方：營地建設（建築／防守點／柵欄）', 2], [k('M'), '建築卡／營地建設：移動建築（營火 10 m 內，瞭望塔 6–24 m）', 2], [k('Q') + k('E') + k('W') + k('S'), '營地建設：Q E 換分頁、W S 選建築、F 開建築卡', 2],
     [W('Enter'), '營地建設的防守點／柵欄分頁：進入擺放', 3], [MOUSE + k('R'), '擺放：左鍵放、右鍵或 X 拆、滾輪或 R 轉', 3], [k('G'), '派留守契獸守防守點', 3], [k('N'), '營火旁、18:00 後：提早入夜（會先確認）'],
     [k('R'), '營火旁睡覺'], [k('Z'), '夜襲時丟石頭'], [k('T') + k('H'), '野外過夜：T 插火把、H 用歸巢羽毛'],
   ]],
@@ -52,6 +53,7 @@ export class GameMenu {
   private veil = Object.assign(document.createElement('div'), { className: 'pveil' });
   private ts = Object.assign(document.createElement('div'), { className: 'title-screen' });
   private pressed = false;
+  private helpTab: 'keys' | 'tips' = 'keys';
   private focus = 0;
   deps?: MenuDeps;
   /** the game is frozen: title or any menu page */
@@ -133,6 +135,7 @@ export class GameMenu {
       case 'resume': return this.close();
       case 'settings': case 'help': case 'confirm': return this.go(a);
       case 'back': return this.back();
+      case 'hkeys': case 'htips': this.helpTab = a === 'htips' ? 'tips' : 'keys'; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
       case 'new': return this.hasSave() ? this.go('confirm') : this.newGame();
@@ -157,7 +160,10 @@ export class GameMenu {
         <hr><button class="pbtn" data-act="back">返回</button><div class="foot">↑↓ 選擇 · ←→ 調整 · Esc 返回</div></div>`;
     } else if (p === 'help') {
       const day = d?.day() ?? 1;
-      h = `<div class="pmenu wide"><h2>按鍵說明</h2><div class="sub">走到東西旁邊時，畫面下方也會提示能按什麼</div><div class="keyhelp">${HELP.map(([g, rows]) => `<section><h3>${g}</h3>${rows.map(([caps, what, open]) => {
+      const tabs = `<div class="helptabs"><button class="pbtn small${this.helpTab === 'keys' ? ' on' : ''}" data-act="hkeys">按鍵</button><button class="pbtn small${this.helpTab === 'tips' ? ' on' : ''}" data-act="htips">提示</button></div>`;
+      const seen = seenTips();
+      if (this.helpTab === 'tips') h = `<div class="pmenu wide"><h2>提示</h2>${tabs}<div class="sub">第一次做某件事時跳出的小卡，看過的都收在這裡</div><div class="keyhelp">${seen.length ? seen.filter(k => TIPS[k]).map(k => `<section class="tipsec">${tipHTML(k).replace('<b>', '<h3>').replace('</b>', '</h3>')}</section>`).join('') : '<section><div>還沒有看過的提示</div></section>'}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
+      else h = `<div class="pmenu wide"><h2>按鍵說明</h2>${tabs}<div class="sub">走到東西旁邊時，畫面下方也會提示能按什麼</div><div class="keyhelp">${HELP.map(([g, rows]) => `<section><h3>${g}</h3>${rows.map(([caps, what, open]) => {
         const off = open !== undefined && day < open && !this.title;
         return `<div class="k${off ? ' off' : ''}"><span class="caps">${off ? caps.replace(/class="key/g, 'class="key off') : caps}</span><span>${what}</span>${open !== undefined && (off || this.title) ? `<span class="when">第 ${open} 天開放</span>` : ''}</div>`;
       }).join('')}</section>`).join('')}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;

@@ -18,6 +18,8 @@ export interface BInfo {
   cost?: Cost; repair?: Cost; repairNote?: string;
   work?: string; workHint?: string;
   fn?: { label: string; key: string };
+  /** can be picked up and put somewhere else around the fire */
+  move?: boolean;
 }
 export interface PostsInfo {
   melee: { name: string; who: string }[];
@@ -33,6 +35,10 @@ export interface UIHost {
   upgrade(id: string): string;
   repair(id: string): string;
   func(id: string): void;
+  /** pick the building up and place it again */
+  move(id: string): void;
+  /** rows to make glow (guidance) */
+  glow?(): string[];
   near(): string | null;
   placeBlock(): string;
   openPlace(tab: 'post' | 'fence'): void;
@@ -80,6 +86,7 @@ export class BuildCard {
       const c = e.code; let used = true;
       if (c === 'Escape') this.close();
       else if (c === 'KeyU') this.act('main');
+      else if (c === 'KeyM' && this.host.info(this.id).move) { this.close(); this.host.move(this.id); }
       else if (c === 'KeyF') { if (this.host.info(this.id).fn && !this.host.info(this.id).repairNote && this.host.info(this.id).state !== 'hurt') this.act('fn'); else this.close(); }
       else used = false;
       if (used) { e.stopImmediatePropagation(); e.preventDefault(); }
@@ -92,6 +99,7 @@ export class BuildCard {
     const i = this.host.info(this.id);
     if (a === 'fn') { if (i.state === 'hurt') { this.msg = '受損了，先修理'; return this.render(); } this.close(); return this.host.func(this.id); }
     if (a === 'x') return this.close();
+    if (a === 'move') { this.close(); return this.host.move(this.id); }
     if (a !== 'main') return;
     if (i.state === 'hurt') {
       const why = this.host.repair(this.id); this.msg = why;
@@ -128,16 +136,17 @@ export class BuildCard {
       main = i.state === 'ok' ? `<button class="wbtn gold" data-act="main" ${short(i.cost, inv) ? 'disabled' : ''}>${i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'} <kbd>U</kbd></button>`
         : `<button class="wbtn" disabled>${esc(i.lock ?? '還沒開放')}</button>`;
     }
+    const mvBtn = i.move && i.fn?.label !== '移動' ? `<button class="wbtn" data-act="move">移動 <kbd>M</kbd></button>` : '';
     const fnBtn = i.fn ? `<button class="wbtn" data-act="fn" ${i.state === 'hurt' ? 'disabled' : ''}>${i.fn.label} <kbd>${i.fn.key}</kbd></button>` : '';
-    const foot = [i.state === 'ok' || i.state === 'hurt' ? `U ${i.state === 'hurt' ? '修理' : i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'}` : '', i.fn ? `F ${i.fn.label}` : '', '<kbd>Esc</kbd> 關閉'].filter(Boolean).join(' · ');
+    const foot = [i.state === 'ok' || i.state === 'hurt' ? `U ${i.state === 'hurt' ? '修理' : i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'}` : '', i.fn ? `F ${i.fn.label}` : '', mvBtn ? 'M 移動' : '', '<kbd>Esc</kbd> 關閉'].filter(Boolean).join(' · ');
     const html = `${t < this.doneLv ? `<div class="done">${this.doneText}</div>` : ''}
       <div class="hd"><div class="port"><img src="${iconURL('b_' + i.id, 4)}" width="48" height="48" alt=""></div><div>
-        <div class="nm">${i.name}<span class="lv${i.state === 'max' || i.state === 'cap' ? ' max' : ''}">${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '空地'}</span></div>
+        <div class="nm">${i.name}<span class="lv${i.state === 'max' || i.state === 'cap' ? ' max' : ''}">${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '還沒蓋'}</span></div>
         <div class="what">${i.what}</div></div></div>
       ${tags ? `<div class="tags">${tags}</div>` : ''}
       <table><tr><th></th><th>現在</th><th></th><th>${i.nextLv ? `Lv${i.nextLv}` : '—'}</th></tr>${rows}</table>
       ${cost ? `<div class="cost">${cost}</div>` : ''}
-      <div class="acts">${fnBtn}${main}</div>${this.msg ? `<div class="msg">${esc(this.msg)}</div>` : ''}
+      <div class="acts">${mvBtn}${fnBtn}${main}</div>${this.msg ? `<div class="msg">${esc(this.msg)}</div>` : ''}
       <div class="foot">${foot}</div>`;
     if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
   }
@@ -175,12 +184,12 @@ export class BuildPanel {
     }, { capture: true });
   }
   get open() { return this.el.isConnected; }
-  toggle() { if (this.open) this.close(); else { this.html = ''; document.body.appendChild(this.el); const n = this.host.near(); if (n) { this.sel = Math.max(0, this.host.ids.indexOf(n)); this.tab = 'build'; } this.render(); } }
+  toggle(focus?: string) { if (this.open) this.close(); else { this.html = ''; document.body.appendChild(this.el); const n = focus ?? this.host.glow?.()[0] ?? this.host.near(); if (n) { this.sel = Math.max(0, this.host.ids.indexOf(n)); this.tab = 'build'; } this.render(); } }
   close() { this.el.remove(); }
   private act(a: string) {
     const id = this.host.ids[this.sel];
     if (a === 'card') { this.close(); return this.card.show(id, true); }
-    if (a === 'move') { if (this.host.info(id).fn?.label !== '移動') return; this.close(); return this.host.func(id); }
+    if (a === 'move') { if (!this.host.info(id).move) return; this.close(); return this.host.move(id); }
     if (a === 'main' && this.tab === 'build') {
       const i = this.host.info(id);
       if (i.state === 'hurt') { const w = this.host.repair(id); if (w) this.host.toast(w, '#ff8a7a'); }
@@ -205,15 +214,15 @@ export class BuildPanel {
         const i = h.info(id), lack = short(i.state === 'hurt' ? i.repair : i.cost, inv);
         const badge = i.state === 'hurt' ? '<i class="bmark hurt"></i>' : i.state === 'ok' && !lack ? '<i class="bmark up"></i>' : i.state === 'day' || i.state === 'story' || i.state === 'cap' ? `<img class="lock" src="${iconURL('b_lock', 1)}" alt="">` : '';
         const t2 = i.state === 'hurt' ? `<div class="t2 bad">受損：效果失效${i.repairNote ? `（${i.repairNote}）` : ''}</div>` : i.state === 'max' ? '<div class="t2">已經最高等級</div>'
-          : i.state === 'ok' ? `<div class="t2">${diffLine(i)}</div>` : `<div class="t2">${esc(i.lock ?? '')}</div>`;
-        const mv = i.fn?.label === '移動' ? `<button class="wbtn" data-act="move" style="flex:none;width:auto;padding:3px 8px;font-size:12px">移動 <kbd>M</kbd></button>` : '';
+          : i.state === 'ok' ? `<div class="t2">${i.lv ? diffLine(i) : `<span class="use">${esc(i.what.split(/[，；]/)[0])}</span>`}</div>` : `<div class="t2">${esc(i.lock ?? '')}${i.lv ? '' : ` <span class="use">· ${esc(i.what.split(/[，；]/)[0])}</span>`}</div>`;
+        const mv = i.move ? `<button class="wbtn" data-act="move" style="flex:none;width:auto;padding:3px 8px;font-size:12px">移動 <kbd>M</kbd></button>` : '';
         const cs = mv + (i.state === 'hurt' ? resHTML(i.repair, inv, true) : i.state === 'ok' ? resHTML(i.cost, inv, true) : '');
         const btn = i.state === 'hurt' ? `<button class="wbtn red" data-act="main" ${i.repairNote || lack ? 'disabled' : ''}>修理</button>`
           : i.state === 'ok' ? `<button class="wbtn gold" data-act="main" ${lack ? 'disabled' : ''}>${i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'}</button>`
           : `<button class="wbtn" disabled>${i.state === 'max' ? '最高' : i.state === 'cap' ? '第 2 章' : '未開放'}</button>`;
-        return `<div class="brow${n === this.sel ? ' sel' : ''}${i.state === 'day' || i.state === 'story' ? ' locked' : ''}" data-i="${n}"><div class="ic"><img src="${iconURL('b_' + id, 3)}" width="36" height="36" alt="">${badge}</div>
-          <div><div class="t1">${i.name}<span>${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '空地'}</span></div>${t2}</div><div class="cs">${cs}</div>${btn}</div>`;
-      }).join('')}</div><div class="foot"><kbd>Q</kbd><kbd>E</kbd> 換分頁 · W S 選擇 · F 開建築卡 · U 升級／修理 · M 移動瞭望塔 · <kbd>B</kbd> 或 <kbd>Esc</kbd> 關閉</div>`;
+        return `<div class="brow${n === this.sel ? ' sel' : ''}${this.host.glow?.().includes(id) ? ' glow' : ''}${i.state === 'day' || i.state === 'story' ? ' locked' : ''}" data-i="${n}"><div class="ic"><img src="${iconURL('b_' + id, 3)}" width="36" height="36" alt="">${badge}</div>
+          <div><div class="t1">${i.name}<span>${i.lv ? `Lv${i.lv}` : i.id === 'house' ? '破損' : '還沒蓋'}</span></div>${t2}</div><div class="cs">${cs}</div>${btn}</div>`;
+      }).join('')}</div><div class="foot"><kbd>Q</kbd><kbd>E</kbd> 換分頁 · W S 選擇 · F 開建築卡 · U 升級／修理 · M 移動建築 · <kbd>B</kbd> 或 <kbd>Esc</kbd> 關閉</div>`;
     } else {
       const why = h.placeBlock().trim(), p = h.posts();
       if (this.tab === 'post') {

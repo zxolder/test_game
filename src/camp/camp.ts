@@ -35,6 +35,7 @@ import { BuildCard, BuildPanel, askNight, buildTip, diffLine, short, type BInfo,
 import { settings, saveSettings } from '../core/settings';
 import { ELEMENT_INFO } from '../creatures/species';
 import { LAYOUT, segDist } from './defense';
+import { tipOnce } from './tips';
 import { inHouse, HOUSE_SPOTS, type House } from '../world/house';
 const { bed: HOUSE_BED, desk: HOUSE_DESK, door: HOUSE_DOOR, stairs: HOUSE_STAIRS, inside: HOUSE_IN } = HOUSE_SPOTS;
 import { heightAt } from '../world/height';
@@ -70,7 +71,7 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
   tower: l => [['塔周圍視野', l ? `${TOWER_R[l]} m` : '—'], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
   farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—'], ['蜜漿果', l >= 3 ? '每天 1 顆' : l >= 2 ? '每 2 天 1 顆' : '—']],
-  house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['睡覺回復', l ? '再 +15%（營火或屋內床）' : '—'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
+  house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['睡覺回復', l ? '再 +15%（營火或屋內床）' : '—'], ['闖營 ≥3 次', l ? '隔天睡覺回復不扣' : '隔天回復 -25%'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
   wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
 };
 /** diary pages found: one per lit ruin (old house spec) */
@@ -90,6 +91,10 @@ const PLOTS: Record<string, [number, number]> = {
   forge: [CAMP.x - 5.5, CAMP.z + 5], farm: [CAMP.x + 5.5, CAMP.z + 5], tower: [CAMP.x, CAMP.z + 8.5], wall: [CAMP.x - 8.5, CAMP.z + 1],
 };
 const MENUS = ['campfire', 'forge'];
+/** buildings the player places (spec: small ones within 10 m of the fire, the tower 6–24 m); the fire and the old house stay put */
+const MOVABLE = ['den', 'storage', 'forge', 'farm', 'wall', 'tower'];
+const NEAR_R: Record<string, [number, number]> = { tower: [6, 24] };
+const near = (id: string) => NEAR_R[id] ?? [3.8, 16];
 /** the old starting beasts (not 「new」 for the day-1 goal) */
 const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
@@ -143,13 +148,74 @@ export class Camp {
   private uiT = 0;
   private clockHtml = '';
   private tipCalm = 0;
+  /** each plot's grass clearing (follows the building when it moves) */
+  private clearing = new Map<string, { x: number; z: number; r: number }>();
+  /** a building stands on the ground once built (no empty plots: you pick the spot when you build it) */
+  private onGround(id: string) { return id === 'campfire' || id === 'house' || (this.lv[id] ?? 0) > 0; }
+  /** set while the player picks where a new building goes */
+  private placingNew = ''; private buildNow = false;
+  /** the panel opens on this building once (today's newly opened one) */
+  private panelFocus = '';
+  private openFocus() { const id = ['house', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'].find(k => UNLOCK_DAY[k] === this.day && !(this.lv[k] ?? 0)); this.panelFocus = id ?? ''; return this.panelFocus; }
+  /** 「可以蓋○○了（B）」: once per building, in camp by day, when its cost is in the bag */
+  private canTold = (() => { try { return new Set(JSON.parse(localStorage.getItem('bf.tip.can') ?? '[]') as string[]); } catch { return new Set<string>(); } })();
+  private canBuildNudge() {
+    if (!this.inCamp || this.isNight || this.battle.active || this.over || this.panel.open || this.placement?.open) return;
+    for (const id of ['storage', 'house', 'den', 'farm', 'tower', 'wall', 'forge']) {
+      if (this.canTold.has(id) || (this.lv[id] ?? 0)) continue;
+      const i = this.binfo(id); if (i.state !== 'ok' || !this.upNow(i)) continue;
+      this.canTold.add(id); try { localStorage.setItem('bf.tip.can', JSON.stringify([...this.canTold])); } catch { /* ignore */ }
+      this.toast(`可以${id === 'house' ? '修' : '蓋'}${i.name}了（按 B）`, '#ffe7a0'); return;
+    }
+  }
+  /** rows that glow in the panel: day 1's storehouse goal */
+  glowIds() { return this.day === 1 && !(this.lv.storage ?? 0) ? ['storage'] : []; }
   /** the old house (world/house.ts): its look and door follow the level */
   house?: House;
-  attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); }
+  attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); this.syncNote(); }
   /** set by the world: read the diary pages at the desk */
   onDiary?: () => void;
   private atBed = false; private atDesk = false;
   private get raidOn() { return this.defense.active && !this.defense.done || this.raiders().length > 0; }
+  /** set by the world: show a narration line (Olla's note) */
+  onNote?: (text: string) => void;
+  private noteMesh?: THREE.Mesh;
+  private readNote() {
+    this.bldCard.close(); try { localStorage.setItem('bf.house.note', '1'); } catch { /* ignore */ }
+    this.onNote?.('門板上釘著一張字條：「這屋子交給你了。第 2 天起找些木頭石頭來修吧。——歐拉」');
+  }
+  /** Lv0: a paper pinned on the boarded door */
+  private syncNote() {
+    if (!this.noteMesh) {
+      this.noteMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.52), new THREE.MeshBasicMaterial({ color: 0xf0e4c4 }));
+      this.noteMesh.position.set(HOUSE_DOOR.x + 0.35, 1.35, -3.88); this.noteMesh.rotation.z = 0.08; this.stage.scene.add(this.noteMesh);
+    }
+    this.noteMesh.visible = (this.lv.house ?? 0) < 1;
+  }
+  /** 2 s of building work (scaffolding and flying wood chips), then the new look */
+  private houseWork(lv: number) {
+    const vb = new VoxelBuilder(new Rng(lv)), [x0, x1, z0, z1] = [3.6, 12.4, -10.4, -3.6];
+    for (const x of [x0, (x0 + x1) / 2, x1]) for (const z of [z0, z1]) vb.add(x, 2.6, z, 0.12, 0x9a7a50, { sy: 5.2 });
+    for (const z of [z0, z1]) for (const y of [1.2, 2.6, 4]) vb.add((x0 + x1) / 2, y, z, 0.1, 0xb08a58, { sx: x1 - x0, sz: 0.5 });
+    for (const x of [x0, x1]) for (const y of [1.2, 2.6, 4]) vb.add(x, y, (z0 + z1) / 2, 0.1, 0xb08a58, { sz: z1 - z0, sx: 0.5 });
+    const g = vb.build(this.stage.scene, { cutout: true });
+    const mat = new THREE.MeshLambertMaterial({ color: 0xd8b880 }), chips: { m: THREE.Mesh; v: THREE.Vector3 }[] = [];
+    let t = 0, tap = 0, last = performance.now();
+    const tick = () => {
+      const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; t += dt; tap -= dt;
+      if (tap <= 0) { tap = 0.28; sfx('hit'); }
+      if (t < 1.8) for (let i = 0; i < 3; i++) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.1), mat);
+        m.position.set(x0 + Math.random() * (x1 - x0), 0.5 + Math.random() * 4, Math.random() < 0.5 ? z1 + 0.1 : z0 - 0.1); this.stage.scene.add(m);
+        chips.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3) });
+      }
+      for (const c of chips) { c.v.y -= 9 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += 0.3; c.m.rotation.y += 0.2; }
+      if (t < 2) { requestAnimationFrame(tick); return; }
+      for (const c of chips) { c.m.removeFromParent(); c.m.geometry.dispose(); }
+      disposeGroup(g); this.house?.setLevel(lv); this.syncNote(); sfx('levelup');
+    };
+    requestAnimationFrame(tick);
+  }
   private enterHouse() {
     if ((this.lv.house ?? 0) < 1) return this.toast('舊屋還沒修好，進不去', '#ffd27a');
     if (this.raidOn) return this.toast('夜襲中不能進屋', '#ff8a7a');
@@ -185,8 +251,9 @@ export class Camp {
     this.damaged = (saved as { damaged?: string[] }).damaged ?? []; this.breaks = (saved as { breaks?: number }).breaks ?? 0; this.towerHits = (saved as { towerHits?: number }).towerHits ?? 0;
     for (const b of BUILDINGS) {
       // the watchtower can stand anywhere 6–24 m from the fire (spec 五之一); the others keep their plot for now
-      const tw = (saved as { tower?: [number, number] }).tower, [x, z] = b.id === 'tower' && tw ? tw : PLOTS[b.id];
-      terrain.clearings.push({ x, z, r: b.id === 'campfire' ? 2.6 : 3 });
+      const tw = (saved as { tower?: [number, number] }).tower, pos = (saved as { pos?: Record<string, [number, number]> }).pos ?? {};
+      const [x, z] = pos[b.id] ?? (b.id === 'tower' && tw ? tw : PLOTS[b.id]);
+      const clr = { x, z, r: b.id === 'campfire' ? 2.6 : (saved.lv[b.id] ?? 0) > 0 ? 3 : 0 }; terrain.clearings.push(clr); this.clearing.set(b.id, clr);
       this.plots.push({ id: b.id, x, z, rot: b.id === 'campfire' ? 0 : Math.atan2(CAMP.x - x, CAMP.z - z), lights: [] });
     }
     // the old house stands where it always did; its plot is the door (not a building site)
@@ -199,9 +266,12 @@ export class Camp {
       if (e.code === 'KeyB' && !this.placement?.open && !this.panel.open && !e.repeat) {
         if (this.over || this.battle.active) return;
         if (Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24) return this.toast('回營地才能開營地建設', '#ffd27a');
-        this.bldCard.close(); this.menuEl.remove(); this.panel.toggle();
+        this.bldCard.close(); this.menuEl.remove(); const f = this.panelFocus; this.panelFocus = ''; this.panel.toggle(f || undefined);
       }
-      if (e.code === 'KeyF' && !e.repeat && this.near && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) this.bldCard.show(this.near.id);
+      if (e.code === 'KeyF' && !e.repeat && this.near && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) {
+        let seen = true; try { seen = localStorage.getItem('bf.house.note') === '1'; } catch { /* ignore */ }
+        if (this.near.id === 'house' && (this.lv.house ?? 0) < 1 && !seen) this.readNote(); else this.bldCard.show(this.near.id);
+      }
       else if (this.menuEl.isConnected && e.code === 'Escape' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
       else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
       else if (this.menuEl.isConnected && e.code === 'Backspace' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
@@ -215,7 +285,7 @@ export class Camp {
       buildings: () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
     });
     this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
-    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house').map(o => ({ x: o.x, z: o.z }));
+    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && this.onGround(o.id)).map(o => ({ x: o.x, z: o.z }));
     this.defense.towerLv = () => this.lv.tower ?? 0;
     this.defense.towerOk = () => !this.damaged.includes('tower');
     this.defense.wallBuilt = () => this.lv.wall ?? 0;
@@ -223,14 +293,14 @@ export class Camp {
     this.defense.syncHigh();
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
-      block: tab => this.placeWhy(tab), towerWhy: (x, z) => this.towerWhy(x, z), moveTower: (x, z) => this.moveTower(x, z),
+      block: tab => this.placeWhy(tab), whereWhy: (id, x, z) => this.towerWhy(x, z, id), moveTo: (id, x, z) => this.moveTo(id, x, z), label: id => this.moveLabel(id),
     });
     const host: UIHost = {
       ids: ['campfire', 'house', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
       info: id => this.binfo(id), inv: () => this.explore.inv,
-      upgrade: id => this.doUpgrade(id), repair: id => this.doRepair(id), func: id => this.func(id),
+      upgrade: id => this.doUpgrade(id), repair: id => this.doRepair(id), func: id => this.func(id), move: id => { this.placement?.openMove(id); if (this.placement?.open) tipOnce('move'); },
       near: () => this.near?.id ?? null, placeBlock: () => this.placeWhy(),
-      openPlace: t => this.placement?.openTab(t), posts: () => this.postsInfo(),
+      openPlace: t => { this.placement?.openTab(t); if (this.placement?.open) tipOnce(t); }, glow: () => this.glowIds(), posts: () => this.postsInfo(),
       buildPlat: () => { const w = this.placeWhy(); if (w.trim()) return w; const r = this.defense.buildPlatform(); if (!r) this.toast(`高台蓋好了（木材 -${Defense.PLAT_COST.wood}、石材 -${Defense.PLAT_COST.stone}）。進入擺放可以移動它`, '#ffe7a0'); return r; },
       toast: (t, c) => this.toast(t, c),
     };
@@ -295,7 +365,7 @@ export class Camp {
     this.apply();
   }
 
-  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks, weather: weather.now, tower: this.towerPlot ? [+this.towerPlot.x.toFixed(2), +this.towerPlot.z.toFixed(2)] : undefined, towerHits: this.towerHits }); }
+  private save() { store.set('bf.camp', { lv: this.lv, day: this.day, hour: this.hour, stats: this.stats, damaged: this.damaged, breaks: this.breaks, weather: weather.now, tower: this.towerPlot ? [+this.towerPlot.x.toFixed(2), +this.towerPlot.z.toFixed(2)] : undefined, pos: Object.fromEntries(this.plots.filter(o => MOVABLE.includes(o.id)).map(o => [o.id, [+o.x.toFixed(2), +o.z.toFixed(2)]])), towerHits: this.towerHits }); }
 
   // ------------------------------------------------------------------ break-ins (a raider reached the fire)
   lootTag(loot: Loot) { return (Object.keys(loot) as Res[]).map(r => `<img src="${iconURL(r, 2)}" alt="">${loot[r]}`).join(' ') || '空手'; }
@@ -363,6 +433,7 @@ export class Camp {
     const lv = this.lv[p.id] ?? 0, vb = new VoxelBuilder(new Rng(9)), b = BUILDINGS.find(x => x.id === p.id)!;
     let lights: { x: number; y: number; z: number; color: number; power: number }[] = [];
     if (lv > 0) lights = buildInto(vb, b, lv, this.style, 7).lights;
+    else if (MOVABLE.includes(p.id)) { /* not built yet: nothing on the ground */ }
     else {
       // empty plot: four stakes, a rope and a glowing marker
       for (const [x, z] of [[-1.4, -1.1], [1.4, -1.1], [-1.4, 1.1], [1.4, 1.1]]) { vb.add(x, 0.3, z, 0.12, 0x8a5a34, { sy: 0.6 }); vb.add(x, 0.62, z, 0.14, 0xd8c080); }
@@ -417,8 +488,9 @@ export class Camp {
     const j = JOBS.find(o => o.id === id), w = this.worker(id);
     if (w && j) i.work = `${w.nick ?? w.c.name} 工作中：${j.effect}`;
     else if (j && lv > 0 && state !== 'hurt') i.workHint = `可派${j.els.map(e => ELEMENT_INFO[e].name).join('／')}屬性留守契獸：${j.effect}`;
-    if (id === 'tower') i.fn = { label: '移動', key: 'F' };
-    else if (id === 'house') { if (lv > 0) i.fn = { label: '進屋', key: 'F' }; }
+    i.move = MOVABLE.includes(id) && lv > 0;
+    if (id === 'tower') { if (lv > 0) i.fn = { label: '移動', key: 'F' }; }
+    else if (id === 'house') i.fn = lv > 0 ? { label: '進屋', key: 'F' } : { label: '看字條', key: 'F' };
     else if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
     return i;
   }
@@ -434,27 +506,36 @@ export class Camp {
     const cost = i.cost!, cap = this.explore.cap?.() ?? 99, lv = i.lv;
     for (const r of Object.keys(cost) as Res[]) if (cost[r]! > cap) return `${RES_INFO[r].name}要 ${cost[r]}，超過背包上限 ${cap}，先升級倉庫`;
     for (const r of Object.keys(cost) as Res[]) if (this.explore.inv[r] < cost[r]!) return `${RES_INFO[r].name}不夠（差 ${cost[r]! - this.explore.inv[r]}）`;
+    if (lv === 0 && MOVABLE.includes(id) && !this.buildNow) {
+      // pick the spot first: the building goes up where you click (Esc: nothing is spent)
+      const why = this.newWhy(); if (why.trim()) return why;
+      this.bldCard.close(); this.panel.close(); this.placingNew = id; this.placement?.openMove(id); tipOnce('place'); return '　';
+    }
     for (const r of Object.keys(cost) as Res[]) this.explore.spend(r, cost[r]!);
     const oldMax = this.defense.fenceMax;
     this.lv[id] = lv + 1;
-    this.build(p); this.apply(); this.save();
+    if (id === 'house') this.houseWork(lv + 1); else this.build(p);
+    this.apply(); this.save();
     if (id === 'wall') this.defense.rescaleFences(oldMax);
     if (id === 'tower') this.defense.syncHigh();
-    sfx('levelup');
+    sfx('levelup'); if (id !== 'house') setTimeout(() => tipOnce(lv ? 'upgrade' : 'build'), 1500);
     this.toast(`${lv ? '升級' : id === 'house' ? '修好了' : '蓋好了'}：${i.name} Lv${lv + 1}（${diffLine(i, false).replace(/^[^：]*：/, '')}）`, '#ffe7a0');
     if (id === 'tower' && this.defense.platBuildable) setTimeout(() => this.toast(`可以多蓋 1 座遠程高台（B → 防守點，木材 ${Defense.PLAT_COST.wood}、石材 ${Defense.PLAT_COST.stone}）`, '#bfe6ff'), 1200);
     return '';
   }
   /** a building's own function from its card */
   private func(id: string) {
-    if (id === 'tower') { this.placement?.openTab('tower'); return; }
-    if (id === 'house') return this.enterHouse();
+    if (id === 'tower') { this.placement?.openMove('tower'); if (this.placement?.open) tipOnce('move'); return; }
+    if (id === 'house') return (this.lv.house ?? 0) < 1 ? this.readNote() : this.enterHouse();
     if (id === 'den') { if (!this.roster.open) this.roster.toggle(); }
     else if (MENUS.includes(id)) this.openMenu(id);
   }
+  /** why a new building can't be placed now ('' = it can; night is fine, a raid is not) */
+  private newWhy() { return this.over ? '　' : this.defense.active && !this.defense.done ? '夜襲中不能蓋建築' : this.battle.active ? '戰鬥中不能蓋' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 30 ? '回營地才能蓋' : ''; }
   /** why posts and fences can't be placed now ('' = they can) */
   private placeWhy(tab = '') {
-    if (tab === 'tower') return this.over ? '　' : this.defense.active || this.isNight ? '入夜後瞭望塔鎖住，天亮解鎖' : this.battle.active ? '戰鬥中不能移動' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 30 ? '回營地才能移動瞭望塔' : '';
+    if (tab === 'tower' && this.placingNew) return this.newWhy();
+    if (tab === 'tower') return this.over ? '　' : this.defense.active || this.isNight ? '入夜後建築鎖住，天亮才能移動' : this.battle.active ? '戰鬥中不能移動' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 30 ? '回營地才能移動建築' : '';
     return this.over ? '　' : this.day < 3 ? '第 1–2 夜由你帶出營隊伍迎擊；防守點和柵欄第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
       : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '';
   }
@@ -463,22 +544,31 @@ export class Camp {
   private towerHits = 0;
   private towerCd = new WeakMap<object, number>();
   /** why the tower can't stand at x,z ('' = it can) */
-  private towerWhy(x: number, z: number) {
-    const r = Math.hypot(x - CAMP.x, z - CAMP.z);
-    if (r < 6) return '離營火太近（至少 6 公尺）';
-    if (r > 24) return '離營火太遠（最多 24 公尺）';
-    if (this.plots.some(o => o.id !== 'tower' && Math.hypot(o.x - x, o.z - z) < 4.6)) return '壓到其他建築';
+  private towerWhy(x: number, z: number, id = 'tower') {
+    const r = Math.hypot(x - CAMP.x, z - CAMP.z), [r0, r1] = near(id);
+    if (r < r0) return `離營火太近（至少 ${r0} 公尺）`;
+    if (r > r1) return `離營火太遠（最多 ${r1} 公尺）`;
+    if (this.plots.some(o => o.id !== id && o.id !== 'house' && this.onGround(o.id) && Math.hypot(o.x - x, o.z - z) < 4.6)) return '壓到其他建築';
     if (inHouse(x, z, 2.4)) return '壓到房子';
     if (Math.hypot(x - CAMP.x - 4, z - CAMP.z) < 2.6) return '壓到委託板';
     if (this.defense.slots.some(o => Math.hypot(o.x - x, o.z - z) < 3)) return '壓到防守點';
     if (this.defense.fences.some(f => segDist(f, x, z) < 2)) return '壓到柵欄';
     return '';
   }
-  private moveTower(x: number, z: number) {
-    const p = this.towerPlot; if (!p) return;
+  private moveTo(id: string, x: number, z: number) {
+    const p = this.plots.find(o => o.id === id); if (!p) return;
     p.x = x; p.z = z; p.rot = Math.atan2(CAMP.x - x, CAMP.z - z);
+    const c = this.clearing.get(id); if (c) { c.x = x; c.z = z; c.r = 3; }
+    if (!(this.lv[id] ?? 0)) { this.buildNow = true; const why = this.doUpgrade(id); this.buildNow = false; this.placingNew = ''; if (why.trim()) this.toast(why, '#ff8a7a'); return; }
     this.build(p); this.apply(); this.save();
-    this.toast(`瞭望塔移好了（離營火 ${Math.round(Math.hypot(x - CAMP.x, z - CAMP.z))} 公尺）`, '#ffe7a0');
+    this.toast(`${this.binfo(id).name}移好了（離營火 ${Math.round(Math.hypot(x - CAMP.x, z - CAMP.z))} 公尺）`, '#ffe7a0');
+  }
+  private moveLabel(id: string): [string, string] {
+    const [r0, r1] = near(id);
+    const i = this.binfo(id);
+    if (!i.lv) return [`蓋${i.name}`, `點地面選位置，放下就蓋（花費 ${this.costText(i.cost ?? {})}）。離營火 ${r0}–${r1} m，不能壓到其他建築、防守點、柵欄`];
+    return [`移動${i.name}`, id === 'tower' ? `離營火 ${r0}–${r1} m，不能壓到建築、防守點、柵欄。放越遠看越遠，但放在柵欄外會被路過的敵人打壞`
+      : `離營火 ${r0}–${r1} m，不能壓到其他建築、防守點、柵欄。${(this.lv[id] ?? 0) ? '' : '還沒蓋也可以先選好位置。'}`];
   }
   /** raiders passing within 2 m of the tower hit it on the way; the third hit damages it */
   private towerRaid() {
@@ -676,7 +766,7 @@ export class Camp {
     if (wk('storage')) { const n = 1 + more(); this.explore.give('stone', n); made.push(`${wk('storage')!.c.name} 石材 +${n}`); }
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
-    const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy ? 0.25 : 0));
+    const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy && (this.lv.house ?? 0) < 1 ? 0.25 : 0));
     this.battle.healAll(heal);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
@@ -685,7 +775,7 @@ export class Camp {
     if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
     this.battle.dayXp = 0;
     this.battle.save();
-    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? ((this.lv.house ?? 0) >= 1 ? '營地被翻亂了（昨晚被闖 3 次以上：留守產出減半；有舊屋可睡，回復不扣）' : '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）') : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ? OPEN_TODAY[this.day] + (this.openFocus() ? '（按 B 查看）' : '') : '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save(); this.snapshot();
   }
 
@@ -827,6 +917,7 @@ export class Camp {
       }
     }
 
+    if (this.placingNew && !this.placement?.open) this.placingNew = ''; // Esc: the new building was not placed
     // nearest plot / campfire prompt
     const pp = this.player.p;
     let best: Plot | null = null, bd = 3.2;
@@ -837,7 +928,7 @@ export class Camp {
     this.atBed = indoor && Math.hypot(pp.x - HOUSE_BED.x, pp.z - HOUSE_BED.z) < 1.7;
     this.atDesk = indoor && !this.atBed && Math.hypot(pp.x - HOUSE_DESK.x, pp.z - HOUSE_DESK.z) < 1.6;
     const atStairs = indoor && Math.hypot(pp.x - HOUSE_STAIRS.x, pp.z - HOUSE_STAIRS.z) < 1.6;
-    for (const p of this.plots) { if (indoor && p.id === 'house') continue; const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
+    for (const p of this.plots) { if ((indoor && p.id === 'house') || !this.onGround(p.id)) continue; const d = Math.hypot(p.x - pp.x, p.z - pp.z); if (d < bd) { bd = d; best = p; } }
     this.near = best;
     if (this.menuEl.isConnected && best?.id !== this.menuId) this.menuEl.remove();
     if (this.bldCard.open && ((!this.bldCard.remote && best?.id !== this.bldCard.id) || this.battle.active || this.over)) this.bldCard.close();
@@ -855,6 +946,7 @@ export class Camp {
     const busy = this.battle.active || this.over, ui = this.bldCard.open || this.panel.open || this.menuEl.isConnected || this.bag.open;
     for (const p of this.plots) {
       let o = this.headEls.get(p.id);
+      if (!this.onGround(p.id)) { if (o) o.el.style.display = 'none'; continue; }
       if (!o) { o = { el: Object.assign(document.createElement('div'), { className: 'bhead' }), html: '' }; this.heads.appendChild(o.el); this.headEls.set(p.id, o); }
       const i = this.binfo(p.id), isNear = best === p && !ui && !this.quiet;
       const mark = i.state === 'hurt' ? 'hurt' : this.upNow(i) ? 'up' : '';
@@ -867,7 +959,7 @@ export class Camp {
       o.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
     }
     this.uiT -= dt;
-    if (this.uiT <= 0) { this.uiT = 0.25; this.bldCard.render(); this.panel.render(); }
+    if (this.uiT <= 0) { this.uiT = 0.25; this.bldCard.render(); this.panel.render(); this.canBuildNudge(); }
     // day 2, the first build day: one small card on F and B
     // wait for 4 quiet seconds (no story, banner or fade), so it never lands on the opening scene
     const calm = !this.tipDone && this.inCamp && !this.isNight && !busy && !ui && !document.body.classList.contains('talking') && !document.querySelector('.banner.show, .dlg, .fade.on');
@@ -888,7 +980,7 @@ export class Camp {
     let goals = '';
     if (this.day === 1 && !this.over) {
       if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
-      const g: [string, boolean][] = [['蓋倉庫（<kbd>B</kbd> 營地建設，或走到倉庫空地按 F）', (this.lv.storage ?? 0) > 0],
+      const g: [string, boolean][] = [['蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造，再點地面放', (this.lv.storage ?? 0) > 0],
         ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !FIRST.has(m.sp) && !spById(m.sp).partner)], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
