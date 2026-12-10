@@ -70,7 +70,7 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
   tower: l => [['塔周圍視野', l ? `${TOWER_R[l]} m` : '—'], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
   farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—'], ['蜜漿果', l >= 3 ? '每天 1 顆' : l >= 2 ? '每 2 天 1 顆' : '—']],
-  house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['睡覺回復', l ? '再 +15%（營火或屋內床）' : '—'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
+  house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['睡覺回復', l ? '再 +15%（營火或屋內床）' : '—'], ['闖營 ≥3 次', l ? '隔天睡覺回復不扣' : '隔天回復 -25%'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
   wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
 };
 /** diary pages found: one per lit ruin (old house spec) */
@@ -145,11 +145,50 @@ export class Camp {
   private tipCalm = 0;
   /** the old house (world/house.ts): its look and door follow the level */
   house?: House;
-  attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); }
+  attachHouse(h: House) { this.house = h; h.setLevel(this.lv.house ?? 0); this.syncNote(); }
   /** set by the world: read the diary pages at the desk */
   onDiary?: () => void;
   private atBed = false; private atDesk = false;
   private get raidOn() { return this.defense.active && !this.defense.done || this.raiders().length > 0; }
+  /** set by the world: show a narration line (Olla's note) */
+  onNote?: (text: string) => void;
+  private noteMesh?: THREE.Mesh;
+  private readNote() {
+    this.bldCard.close(); try { localStorage.setItem('bf.house.note', '1'); } catch { /* ignore */ }
+    this.onNote?.('門板上釘著一張字條：「這屋子交給你了。第 2 天起找些木頭石頭來修吧。——歐拉」');
+  }
+  /** Lv0: a paper pinned on the boarded door */
+  private syncNote() {
+    if (!this.noteMesh) {
+      this.noteMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.52), new THREE.MeshBasicMaterial({ color: 0xf0e4c4 }));
+      this.noteMesh.position.set(HOUSE_DOOR.x + 0.35, 1.35, -3.88); this.noteMesh.rotation.z = 0.08; this.stage.scene.add(this.noteMesh);
+    }
+    this.noteMesh.visible = (this.lv.house ?? 0) < 1;
+  }
+  /** 2 s of building work (scaffolding and flying wood chips), then the new look */
+  private houseWork(lv: number) {
+    const vb = new VoxelBuilder(new Rng(lv)), [x0, x1, z0, z1] = [3.6, 12.4, -10.4, -3.6];
+    for (const x of [x0, (x0 + x1) / 2, x1]) for (const z of [z0, z1]) vb.add(x, 2.6, z, 0.12, 0x9a7a50, { sy: 5.2 });
+    for (const z of [z0, z1]) for (const y of [1.2, 2.6, 4]) vb.add((x0 + x1) / 2, y, z, 0.1, 0xb08a58, { sx: x1 - x0, sz: 0.5 });
+    for (const x of [x0, x1]) for (const y of [1.2, 2.6, 4]) vb.add(x, y, (z0 + z1) / 2, 0.1, 0xb08a58, { sz: z1 - z0, sx: 0.5 });
+    const g = vb.build(this.stage.scene, { cutout: true });
+    const mat = new THREE.MeshLambertMaterial({ color: 0xd8b880 }), chips: { m: THREE.Mesh; v: THREE.Vector3 }[] = [];
+    let t = 0, tap = 0, last = performance.now();
+    const tick = () => {
+      const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; t += dt; tap -= dt;
+      if (tap <= 0) { tap = 0.28; sfx('hit'); }
+      if (t < 1.8) for (let i = 0; i < 3; i++) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.1), mat);
+        m.position.set(x0 + Math.random() * (x1 - x0), 0.5 + Math.random() * 4, Math.random() < 0.5 ? z1 + 0.1 : z0 - 0.1); this.stage.scene.add(m);
+        chips.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3) });
+      }
+      for (const c of chips) { c.v.y -= 9 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += 0.3; c.m.rotation.y += 0.2; }
+      if (t < 2) { requestAnimationFrame(tick); return; }
+      for (const c of chips) { c.m.removeFromParent(); c.m.geometry.dispose(); }
+      disposeGroup(g); this.house?.setLevel(lv); this.syncNote(); sfx('levelup');
+    };
+    requestAnimationFrame(tick);
+  }
   private enterHouse() {
     if ((this.lv.house ?? 0) < 1) return this.toast('舊屋還沒修好，進不去', '#ffd27a');
     if (this.raidOn) return this.toast('夜襲中不能進屋', '#ff8a7a');
@@ -201,7 +240,10 @@ export class Camp {
         if (Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24) return this.toast('回營地才能開營地建設', '#ffd27a');
         this.bldCard.close(); this.menuEl.remove(); this.panel.toggle();
       }
-      if (e.code === 'KeyF' && !e.repeat && this.near && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) this.bldCard.show(this.near.id);
+      if (e.code === 'KeyF' && !e.repeat && this.near && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) {
+        let seen = true; try { seen = localStorage.getItem('bf.house.note') === '1'; } catch { /* ignore */ }
+        if (this.near.id === 'house' && (this.lv.house ?? 0) < 1 && !seen) this.readNote(); else this.bldCard.show(this.near.id);
+      }
       else if (this.menuEl.isConnected && e.code === 'Escape' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
       else if (this.menuEl.isConnected && (e.code === 'Escape' || e.code === 'KeyF')) this.menuEl.remove();
       else if (this.menuEl.isConnected && e.code === 'Backspace' && this.forgeFor) { this.forgeFor = undefined; this.menuMsg = ''; this.renderMenu(); }
@@ -418,7 +460,7 @@ export class Camp {
     if (w && j) i.work = `${w.nick ?? w.c.name} 工作中：${j.effect}`;
     else if (j && lv > 0 && state !== 'hurt') i.workHint = `可派${j.els.map(e => ELEMENT_INFO[e].name).join('／')}屬性留守契獸：${j.effect}`;
     if (id === 'tower') i.fn = { label: '移動', key: 'F' };
-    else if (id === 'house') { if (lv > 0) i.fn = { label: '進屋', key: 'F' }; }
+    else if (id === 'house') i.fn = lv > 0 ? { label: '進屋', key: 'F' } : { label: '看字條', key: 'F' };
     else if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
     return i;
   }
@@ -437,7 +479,8 @@ export class Camp {
     for (const r of Object.keys(cost) as Res[]) this.explore.spend(r, cost[r]!);
     const oldMax = this.defense.fenceMax;
     this.lv[id] = lv + 1;
-    this.build(p); this.apply(); this.save();
+    if (id === 'house') this.houseWork(lv + 1); else this.build(p);
+    this.apply(); this.save();
     if (id === 'wall') this.defense.rescaleFences(oldMax);
     if (id === 'tower') this.defense.syncHigh();
     sfx('levelup');
@@ -448,7 +491,7 @@ export class Camp {
   /** a building's own function from its card */
   private func(id: string) {
     if (id === 'tower') { this.placement?.openTab('tower'); return; }
-    if (id === 'house') return this.enterHouse();
+    if (id === 'house') return (this.lv.house ?? 0) < 1 ? this.readNote() : this.enterHouse();
     if (id === 'den') { if (!this.roster.open) this.roster.toggle(); }
     else if (MENUS.includes(id)) this.openMenu(id);
   }
@@ -676,7 +719,7 @@ export class Camp {
     if (wk('storage')) { const n = 1 + more(); this.explore.give('stone', n); made.push(`${wk('storage')!.c.name} 石材 +${n}`); }
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
-    const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy ? 0.25 : 0));
+    const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy && (this.lv.house ?? 0) < 1 ? 0.25 : 0));
     this.battle.healAll(heal);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
@@ -685,7 +728,7 @@ export class Camp {
     if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
     this.battle.dayXp = 0;
     this.battle.save();
-    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）' : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
+    this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? ((this.lv.house ?? 0) >= 1 ? '營地被翻亂了（昨晚被闖 3 次以上：留守產出減半；有舊屋可睡，回復不扣）' : '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）') : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ?? '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
     this.save(); this.snapshot();
   }
 
