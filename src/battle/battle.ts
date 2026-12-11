@@ -1016,7 +1016,7 @@ export class Battle {
       const lines: string[] = [];
       let xpShown = 0;
       for (const u of members) if (u.alive) {
-        const m = u.member!, xp = foes.reduce((s, f) => s + xpFor(m.lv, f.c.level, f.c.species.rarity ?? 0), 0);
+        const m = u.member!, xp = Math.round(foes.reduce((s, f) => s + xpFor(m.lv, f.c.level, f.c.species.rarity ?? 0), 0) * (perk('k_friend') ? 0.7 : 1)); // 萬獸之友: knock-outs give 30% less
         xpShown = Math.max(xpShown, xp);
         lines.push(...grantXp(m, xp));
       }
