@@ -137,7 +137,7 @@ export class BeastCard {
       ? `<div class="slot full ci" title="${c.name}護符：${c.desc}">${charmImg(k, 40)}<small>${c.name}</small></div>`
       : `<div class="slot empty">${i === 0 ? '鍛造爐打造' : i === 1 ? '第 2 枚要純晶' : '最多 3 枚'}</div>`; }).join('')
       + (m.rare ? `<div class="slot full ci rare" title="${rareName(m.rare)}：${[m.rare.startsWith('lord_') ? '' : '生命、攻擊各 +10%', `專屬 ${rareDesc(m.rare)}`, ...(CHARM_ROLLS[m.rare] ?? []).map(n => ROLLS[n])].filter(Boolean).join('、')}">${rareImg(m.rare, 40)}<small>${rareName(m.rare)}</small></div>`
-        : '<div class="slot empty rare">稀有</div>');
+        : '<div class="slot empty rare">稀有護符</div>');
     const hh = hearts(m), core = this.lootCount?.(`core_${m.sp}`) ?? 0, cr = this.lootCount?.(`cr_${el}`) ?? 0;
     const pf = m.form ?? 0, pe = sp.partner?.evo[pf - 1];
     const reqs: [string, string, number][] = sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
