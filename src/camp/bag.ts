@@ -61,6 +61,7 @@ export class Bag {
   get open() { return this.el.isConnected; }
   toggle() { if (this.open) this.el.remove(); else { this.render(); document.body.appendChild(this.el); } }
 
+  take(d: Dish) { if (this.items[d] > 0) { this.items[d]--; this.save(); if (this.open) this.render(); } }
   add(d: Dish, n = 1) { this.items[d] = Math.min(this.cap(), this.items[d] + n); this.save(); if (this.open) this.render(); this.pop(); }
   /** Add dropped materials; returns how many actually fit. */
   addLoot(id: string, n: number) {

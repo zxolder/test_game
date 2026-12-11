@@ -28,7 +28,7 @@ export class Placement {
   private ray = new THREE.Raycaster();
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, private canvas: HTMLElement, private d: Defense,
-    private ui: { toast(t: string, c: string): void; inv(): number; block(tab: string): string; whereWhy(id: string, x: number, z: number): string; moveTo(id: string, x: number, z: number): void; label(id: string): [string, string] }) {
+    private ui: { toast(t: string, c: string): void; inv(): string; block(tab: string): string; whereWhy(id: string, x: number, z: number): string; moveTo(id: string, x: number, z: number): void; label(id: string): [string, string] }) {
     addEventListener('pointermove', e => { this.px = e.clientX; this.py = e.clientY; this.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
     canvas.addEventListener('pointerdown', e => { if (this.open) this.down = { x: e.clientX, y: e.clientY }; });
     canvas.addEventListener('pointerup', e => {
@@ -69,7 +69,7 @@ export class Placement {
     const used = this.d.fences.length, max = this.d.segBudget();
     if (this.tab === 'tower') { const [nm, rule] = this.ui.label(this.moving); this.bar.innerHTML = `<b>${nm}</b><span>${rule}</span><small>左鍵放下 · <kbd>Esc</kbd> ${nm.startsWith('蓋') ? '取消（不花材料）' : '離開（移動免費）'}</small>`; return; }
     this.bar.innerHTML = `<b>營地擺放</b><span class="${this.tab === 'post' ? 'on' : ''}"><kbd>1</kbd> 防守點</span><span class="${this.tab === 'fence' ? 'on' : ''}"><kbd>2</kbd> 柵欄</span>`
-      + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 <kbd>X</kbd> 拆除（退木材，壞的不退）· 自動沿營火圓弧擺，滾輪或 <kbd>R</kbd> 再轉 15°（Shift+R 反轉）· <kbd>Esc</kbd> 離開</small>`
+      + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}、石材 ${LAYOUT.segStone}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 <kbd>X</kbd> 拆除（材料全退）· 被打垮的柵欄會整段消失 · 自動沿營火圓弧擺，滾輪或 <kbd>R</kbd> 再轉 15°（Shift+R 反轉）· <kbd>Esc</kbd> 離開</small>`
         : `<span>${this.held ? `移動中：${this.held.name}` : '點一個防守點拿起來'}</span><small>左鍵拿起／放下 · 右鍵取消 · 近戰點離營火 ${LAYOUT.melee[0]}–${LAYOUT.melee[1]} m、互隔 ${LAYOUT.meleeGap} m；高台 ${LAYOUT.high[0]}–${LAYOUT.high[1]} m、互隔 ${LAYOUT.highGap} m · <kbd>Esc</kbd> 離開</small>`);
   }
 
@@ -87,13 +87,13 @@ export class Placement {
     }
     if (!this.ok) return this.ui.toast(this.why, '#ff8a7a');
     const strong = this.d.addFence(a.x, a.z, this.dir); this.paintBar();
-    this.ui.toast(`柵欄 +1 段（木材 -${LAYOUT.segWood}${strong ? '、紋石 -1，耐久 ×2' : ''}）`, '#ffe7a0');
+    this.ui.toast(`柵欄 +1 段（木材 -${LAYOUT.segWood}、石材 -${LAYOUT.segStone}${strong ? '、紋石 -1，耐久 ×2' : ''}）`, '#ffe7a0');
   }
   private cancel() {
     if (this.tab === 'post') { if (this.held) { this.held = null; this.clearGhost(); this.paintBar(); } return; }
     const h = this.hover; if (!h || 'kind' in h) return;
     const back = this.d.removeFence(h); this.paintBar();
-    this.ui.toast(back ? `拆掉一段柵欄（木材 +${LAYOUT.segWood}）` : '拆掉一段壞掉的柵欄（不退木材）', '#c8c8c8');
+    this.ui.toast(back ? `拆掉一段柵欄（木材 +${LAYOUT.segWood}、石材 +${LAYOUT.segStone}）` : '拆掉一段柵欄', '#c8c8c8');
   }
 
   update() {
@@ -131,7 +131,7 @@ export class Placement {
     }
     // the reason (or what a click does) next to the cursor
     const h = this.hover;
-    const txt = this.tab === 'fence' && h && !('kind' in h) ? `右鍵拆除${h.broke ? '（壞的，不退木材）' : `（退木材 ${LAYOUT.segWood}）`}${ok ? '' : ''}`
+    const txt = this.tab === 'fence' && h && !('kind' in h) ? `右鍵拆除（退木材 ${LAYOUT.segWood}、石材 ${LAYOUT.segStone}）`
       : this.tab === 'post' && !this.held ? (h && 'kind' in h ? `左鍵拿起 ${h.name}` : '') : key ? (ok ? '可以放' : why2) : '';
     this.tip.textContent = txt; this.tip.style.display = txt ? '' : 'none';
     this.tip.style.color = (this.tab === 'fence' && h && !('kind' in h)) || (this.tab === 'post' && !this.held) ? '#ffe7a0' : ok ? GHOST_TEXT.ok : GHOST_TEXT.bad;

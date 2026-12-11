@@ -10,6 +10,7 @@ import { Rng } from '../core/rng';
 import { heightAt } from '../world/height';
 import { CAMP } from '../world/zones';
 import { spById, gradeOf, type Battle, type Member } from '../battle/battle';
+import { knowsRecipe, learnRecipe } from '../cooking';
 import { CHARM_ROLLS, LORD_CHARM, ROLLS, rareDesc, rareName, reroll, rollTwo, saveRolls } from '../battle/charms';
 import { TABLE } from '../world/wildlife';
 import { rareImg } from '../camp/charmIcons';
@@ -51,6 +52,7 @@ const TRADES: { id: string; give: string; take: string; get: string; getName: st
   { id: 'fstone', give: 'stone:6', take: '石材 6', get: 'fine_stone', getName: '紋石 1', max: 2 },
   { id: 'fwood', give: 'wood:6', take: '木材 6', get: 'fine_wood', getName: '香木 1', max: 2 },
   { id: 'pure', give: 'crystal:5', take: '晶石 5', get: 'purecrystal', getName: '純晶 1', max: 1 },
+  { id: 'rglow', give: 'berry:3', take: '漿果 3', get: 'recipe:glowcandy', getName: '食譜：螢光蜜糖', max: 1, note: '學會後在營火做' },
   { id: 'core', give: 'core', take: '任一物種之核 1', get: 'crystal:4', getName: '晶石 4', max: 2, note: '物種之核第 2 章進化會用到' },
 ];
 const NPC_Q: Partial<Record<QId, NpcId>> = { kuri2: 'kuri', kuri3: 'kuri', ola1: 'ola' };
@@ -235,6 +237,7 @@ export class Chapter {
     const d = this.camp.day; if (this.s.trade?.day !== d) this.s.trade = { day: d, n: {} };
     const inv = this.explore.inv, core = Object.keys(this.camp.bag.loot).find(k => k.startsWith('core_') && (this.camp.bag.loot[k] ?? 0) > 0);
     this.menu.innerHTML = `<h3>鈴姐的行商攤</h3><p>「這座島上沒有錢喔，拿東西來換～」每樣每天限換 ${2} 次（純晶 1 次）。</p>` + TRADES.map((t, i) => {
+      if (t.get.startsWith('recipe:') && knowsRecipe(t.get.slice(7))) return '';
       const used = this.s.trade!.n[t.id] ?? 0, [r, k] = t.give.split(':'), have = t.give === 'core' ? !!core : inv[r as 'wood'] >= +k;
       return `<div class="opt ${used >= t.max || !have ? 'off' : ''}" data-i="${i}"><kbd>${i + 1}</kbd>${t.take} → ${t.getName}<small>今天還能換 ${t.max - used} 次${t.note ? ` · ${t.note}` : ''}</small></div>`;
     }).join('') + `<p class="have">持有：木材 ${inv.wood}　石材 ${inv.stone}　漿果 ${inv.berry}　晶石 ${inv.crystal}</p><p><kbd>F</kbd> 關閉</p>`;
@@ -251,7 +254,8 @@ export class Chapter {
       if (this.explore.inv[r] < +k) return this.camp.toast(`${t.take.split(' ')[0]}不夠`, '#ff8a7a');
       this.explore.spend(r, +k);
     }
-    if (t.get.includes(':')) { const [r, k] = t.get.split(':') as ['crystal', string]; this.explore.give(r, +k); } else this.camp.bag.addLoot(t.get, 1);
+    if (t.get.startsWith('recipe:')) learnRecipe(t.get.slice(7));
+    else if (t.get.includes(':')) { const [r, k] = t.get.split(':') as ['crystal', string]; this.explore.give(r, +k); } else this.camp.bag.addLoot(t.get, 1);
     this.s.trade!.n[t.id] = used + 1; this.save();
     this.camp.toast(`換到了 ${t.getName}`, '#ffe7a0'); this.renderTrade();
   }

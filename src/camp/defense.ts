@@ -45,7 +45,7 @@ interface Slot { /** the hero holds it (主戰 all five big cells) */ hero?: boo
 /** a straight 6 m fence segment (camp layout spec v1): centre, rotation in degrees (15° steps) */
 interface Fence { x: number; z: number; rot: number; hp: number; strong?: boolean; broke?: boolean; g?: THREE.Group }
 /** camp layout rules (spec 營地自由擺放 v1, numbers line checked) */
-export const LAYOUT = { melee: [8, 16], high: [6, 14], fence: [10, 18], meleeGap: 6, highGap: 10, seg: 6, join: 1, baseSegs: 10, segWood: 2 } as const;
+export const LAYOUT = { melee: [8, 16], high: [6, 14], fence: [10, 18], meleeGap: 6, highGap: 10, seg: 6, join: 1, baseSegs: 10, segWood: 1, segStone: 1 } as const;
 const dirName = (deg: number) => COMPASS[Math.round(deg / 45) % 8];
 /** distance from a point to a fence segment */
 export function segDist(f: { x: number; z: number; rot: number }, x: number, z: number) {
@@ -72,6 +72,8 @@ export class Defense {
   /** Set by the camp: the watchtower level (platforms allowed, Lv3 earlier raid warning). */
   towerLv?: () => number;
   fences: Fence[] = [];
+  /** segments knocked down last night (the thunder wall job puts one back in the morning) */
+  lost: Fence[] = [];
   foes: Foe[] = [];
   /** tonight's plan, announced at dusk */
   plan: { dirs: Dir[]; n: number; lv: number; boss: boolean; /** main elements of the wave (told at dusk unless foggy) */ els: Element[]; /** 側襲: from behind, not told at dusk */ flank?: boolean }[] = [];
@@ -152,7 +154,9 @@ export class Defense {
     // platforms built beyond the first (paid); an old save had two free ones, so it keeps the second as built
     const oldDay = (() => { try { return JSON.parse(localStorage.getItem('bf.camp') ?? '{}').day ?? 1; } catch { return 1; } })();
     this.plat = lay?.plat ?? (lay || oldDay >= 3 ? 1 : 0);
-    for (const f of lay?.fences ?? []) this.fences.push({ x: f.x, z: f.z, rot: f.rot, hp: f.hp, strong: f.strong, broke: f.broke });
+    // a fence knocked down is gone (cooking spec 7): old saves' broken stumps are cleared
+    for (const f of lay?.fences ?? []) if (!f.broke) this.fences.push({ x: f.x, z: f.z, rot: f.rot, hp: f.hp, strong: f.strong });
+    this.lost = (lay as { lost?: Fence[] } | null)?.lost ?? [];
     this.redrawFences();
     // remembered posts from last night (beasts staying at camp only)
     const saved = (() => { try { return JSON.parse(localStorage.getItem('bf.posts') ?? '{}') as Record<string, number>; } catch { return {}; } })();
@@ -260,7 +264,7 @@ export class Defense {
   saveLayout() {
     const posts: Record<string, [number, number]> = {}; for (const sl of [...this.slots.filter(o => o.kind === 'melee'), ...this.highs]) posts[sl.id] = [+sl.x.toFixed(2), +sl.z.toFixed(2)];
     const fences = this.fences.map(f => ({ x: +f.x.toFixed(2), z: +f.z.toFixed(2), rot: f.rot, hp: Math.round(f.hp), strong: f.strong, broke: f.broke }));
-    try { localStorage.setItem('bf.layout', JSON.stringify({ posts, fences, plat: this.plat })); } catch { /* ignore */ }
+    try { localStorage.setItem('bf.layout', JSON.stringify({ posts, fences, plat: this.plat, lost: this.lost.map(f => ({ x: +f.x.toFixed(2), z: +f.z.toFixed(2), rot: f.rot, strong: f.strong })) })); } catch { /* ignore */ }
   }
   private postG = new Map<string, { g: THREE.Group; light?: THREE.PointLight }>();
   /** (re)build a post where it stands: a lamp for melee posts, a stone platform for high ones */
@@ -312,7 +316,7 @@ export class Defense {
     if (r < lo) return `太靠近營火（中心 ${lo}–${hi} 公尺）`;
     if (r > hi) return `離營火太遠（中心 ${lo}–${hi} 公尺）`;
     if (this.fences.length >= this.segBudget()) return `段數用完了（${this.segBudget()} 段）`;
-    if (this.explore.inv.wood < LAYOUT.segWood) return `木材不夠（每段 ${LAYOUT.segWood}）`;
+    if (this.explore.inv.wood < LAYOUT.segWood || this.explore.inv.stone < LAYOUT.segStone) return `材料不夠（每段 木材 ${LAYOUT.segWood}、石材 ${LAYOUT.segStone}）`;
     const seg = { x, z, rot }, pts = Array.from({ length: 13 }, (_, i) => { const [ux, uz] = vec(rot), t = (i / 12 - 0.5) * LAYOUT.seg; return { x: x + ux * t, z: z + uz * t }; });
     if (pts.some(q => inHouse(q.x, q.z, 0.6) || (this.plots?.() ?? []).some(b => Math.hypot(b.x - q.x, b.z - q.z) < 2.2))) return '壓到建築';
     if (this.slots.some(o => segDist(seg, o.x, o.z) < 1.4)) return '跟防守點重疊';
@@ -321,18 +325,18 @@ export class Defense {
     return '';
   }
   addFence(x: number, z: number, rot: number) {
-    this.explore.spend('wood', LAYOUT.segWood);
+    this.explore.spend('wood', LAYOUT.segWood); this.explore.spend('stone', LAYOUT.segStone);
     const strong = this.useFineStone?.() ?? false;
     const f: Fence = { x, z, rot, hp: this.fenceMax * (strong ? 2 : 1), strong };
     this.fences.push(f); this.redrawFences(); this.saveLayout();
     return strong;
   }
-  /** take a segment down by day: its wood back unless it was broken */
+  /** take a standing segment down by day: everything back (broken ones are already gone) */
   removeFence(f: Fence) {
     if (f.g) disposeGroup(f.g); this.fences.splice(this.fences.indexOf(f), 1);
-    if (!f.broke) this.explore.give('wood', LAYOUT.segWood);
+    this.explore.give('wood', LAYOUT.segWood); this.explore.give('stone', LAYOUT.segStone);
     this.redrawFences();
-    this.saveLayout(); return !f.broke;
+    this.saveLayout(); return true;
   }
   /** a straight 6 m fence (art: fenceArt.ts): whole, damaged under half, broken stumps until mended; joined ends share a post */
   private buildFenceMesh(f: Fence) {
@@ -383,13 +387,16 @@ export class Defense {
   }
   /** Which way tonight's sub-boss comes (the watchtower beast spots it). */
   bossRoute() { const w = this.plan.find(o => o.boss); return w ? w.dirs.map(d => d.name).join('和') : ''; }
-  /** A thunder beast on the wall mends one broken or damaged fence each night. */
+  /** A thunder beast on the wall puts back, free and on the same spot, one segment knocked down last night. */
   repairOne() {
-    const f = this.fences.find(o => o.broke) ?? this.fences.find(o => o.hp > 0 && o.hp < this.fenceMax * (o.strong ? 2 : 1));
-    if (!f) return '';
-    f.broke = false; f.hp = this.fenceMax * (f.strong ? 2 : 1); this.buildFenceMesh(f); this.saveLayout();
+    const lost = this.lost; this.lost = [];
+    const f = lost.find(o => this.fences.length < this.segBudget() && !this.fences.some(g => Math.hypot(g.x - o.x, g.z - o.z) < 0.5));
+    if (!f) { this.saveLayout(); return ''; }
+    this.fences.push({ x: f.x, z: f.z, rot: f.rot, hp: this.fenceMax * (f.strong ? 2 : 1), strong: f.strong }); this.redrawFences(); this.saveLayout();
     return `${dirName(angOf(f.x, f.z))}的柵欄`;
   }
+  /** morning: last night's lost segments are only remembered for the thunder job */
+  forgetLost() { if (this.lost.length) { this.lost = []; this.saveLayout(); } }
   /** A released beast leaves its night post. */
   forget(m: Member) { for (const sl of this.slots) if (sl.member === m) sl.member = undefined; m.post = undefined; m.roam = false; this.savePosts(); }
   start() {
@@ -852,7 +859,9 @@ export class Defense {
       if (fence) {
         if (f.cd <= 0) { f.cd = 1 / f.rate; f.mana = Math.min(99, (f.mana ?? 0) + 25); fence.hp -= f.atk; this.float(new THREE.Vector3(pos.x, 0, pos.z), 1, `${Math.round(f.atk)}`, '#ffb070');
           if (fence.hp < this.fenceMax * (fence.strong ? 2 : 1) * 0.5 && (fence as { look?: string }).look === 'ok') this.buildFenceMesh(fence);
-          if (fence.hp <= 0) { fence.hp = 0; fence.broke = true; this.buildFenceMesh(fence); this.ui.toast(`${dirName(angOf(fence.x, fence.z))}的柵欄被打壞了`, '#ff8a7a'); this.saveLayout(); } }
+          if (fence.hp <= 0) { // knocked down: the whole segment is gone (rebuild it by day)
+            if (fence.g) disposeGroup(fence.g); this.fences.splice(this.fences.indexOf(fence), 1); this.lost.push(fence); this.redrawFences();
+            this.ui.toast(`${dirName(angOf(fence.x, fence.z))}的柵欄被打垮了（整段消失，白天要重蓋）`, '#ff8a7a'); this.saveLayout(); } }
         continue;
       }
       pos.x = nx; pos.z = nz;

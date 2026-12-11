@@ -253,7 +253,7 @@ export class BuildPanel {
           <div class="go"><button class="wbtn gold" data-act="place" ${why ? 'disabled' : ''}>進入擺放：移動防守點 <kbd>Enter</kbd></button></div></div>`;
       } else {
         const f = p.fence;
-        body = `<div class="place"><p>已擺 <b>${f.used}</b> / ${f.max} 段 · 每段木材 ${f.wood} · 每段耐久 ${f.hp}（圍牆工坊 ${f.wallLv ? `Lv${f.wallLv}` : '未蓋'}）</p>
+        body = `<div class="place"><p>已擺 <b>${f.used}</b> / ${f.max} 段 · 每段 木材 ${f.wood}、石材 1 · 每段耐久 ${f.hp}，被打垮會整段消失（圍牆工坊 ${f.wallLv ? `Lv${f.wallLv}` : '未蓋'}）</p>
           <div class="meter">${Array.from({ length: f.max }, (_, k) => `<i class="${k < f.used ? '' : 'off'}"></i>`).join('')}</div>
           ${f.next ? `<p>${f.next}</p>` : ''}${why ? `<p class="why">${esc(why)}</p>` : ''}
           <div class="go"><button class="wbtn gold" data-act="place" ${why ? 'disabled' : ''}>進入擺放：擺柵欄 <kbd>Enter</kbd></button></div></div>`;
