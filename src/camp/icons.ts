@@ -12,6 +12,8 @@ const PAL: Record<string, string> = {
   e: '#3a6a5a', E: '#6aa88a', a: '#b8e0c8', h: '#e8e0d0', // tea
   L: '#b8f08a', d: '#2a5aa8', D: '#4a9af0', i: '#a8e0ff', T: '#6ff0e0', N: '#3a3230', // charms
   1: '#ff8a2a', 2: '#ffd25a', 3: '#c08a20', // building icons (flame, lock)
+  // cooking (12/11): chilli, night grass, salt, pot, rice, favourite heart
+  4: '#ff5a3a', 5: '#2a2448', 6: '#5a4a9a', 7: '#ffe0f0', 8: '#e8a0b8', 9: '#ff6a9a', A: '#3a2a1c', H: '#fffaf0',
 };
 const MAPS: Record<string, string[]> = {
   // 舊屋 diary page (torn out, five of them hidden in the ruins): parchment, ink lines, a torn left edge, red wax seal
@@ -113,6 +115,56 @@ MAPS.b_farm = ['............', '..kkk..kkk..', '.kGGGkkGGGk.', 'kGRGGGGGRGGk', '
 MAPS.b_wall = ['.k...k...k..', 'kBk.kBk.kBk.', 'kBk.kBk.kBk.', 'kBkkkBkkkBkk', 'klbbblbbblbk', 'kBkkkBkkkBkk', 'kBk.kBk.kBk.', 'kBk.kBk.kBk.', 'kBkkkBkkkBkk', 'klbbblbbblbk', 'kBk.kBk.kBk.', 'kkk.kkk.kkk.'];
 MAPS.b_house = ['.....kk.....', '....kMMk..k.', '...kMMMMkkSk', '..kMMmmMMkSk', '.kMMMMMMMMk.', 'kkkkkkkkkkkk', '.kBBBBBBBBk.', '.kBNkBBkNBk.', '.kBkkBBkkBk.', '.kBBBkkBBBk.', '.kBBBkNkBBk.', '.kkkkkkkkkk.'];
 MAPS.b_lock = ['............', '....kkkk....', '...kShhSk...', '...kS..Sk...', '..kkkkkkkk..', '..k222222k..', '..k23kk32k..', '..k23kk32k..', '..k223322k..', '..kkkkkkkk..', '............', '............'];
+// Cooking (烹飪與締約供品規格 v1, 12/11): ing_* = beast ingredients (dropped on KO), dish_* = campfire / recipe dishes, fav = pink favourite heart.
+// Source of truth: tools/food/maps.py (preview: tools/food/preview.py).
+MAPS.ing_chili = [ // 焰椒
+  '..........g.', '.........gG.', '........kgk.', '......kkRk..', '.....kR4Rk..', '....kR4RRk..', '...kR4RRrk..', '..kRRRRrk...', '..kRRRrk....', '.kRRrkk.....', 'k1Ykk.......', '.11.........'];
+MAPS.ing_sprout = [ // 苔芽
+  '............', '..kk....kk..', '.kGLk..kLGk.', '.kGGLkkLGgk.', '..kgGGkGgk..', '...kkGgkk...', '....kgGk....', '..kkkgGkkk..', '.kbxBbbBxbk.', '.kbbbxxbbbk.', '..kkkkkkkk..', '............'];
+MAPS.ing_milk = [ // 雷乳
+  '....kkkk....', '....kSSk....', '....kttk....', '...khhhwk...', '..khhhhhwk..', '..khhhh3hk..', '..khhh32hk..', '..khh3222k..', '..khhh23hk..', '..khh3hhqk..', '...kkkkkk...', '............'];
+MAPS.ing_shroom = [ // 暗菇
+  '............', '....kkkk....', '..kkCvCCkk..', '.kCvCCCCvCk.', 'kCCCCcCCCCck', 'kccvccccvcck', '.kkkkkkkkkk.', '....khqk....', '....khqk....', '...khhhqk...', '...kkkkkk...', '............'];
+MAPS.ing_algae = [ // 泡泡藻
+  '...kkkk.....', '..kiwiik....', '.kiwDDDik...', '.kiDxXDik...', '.kiDXxDik.k.', '.kiDxXDikkik', '..kiDDik.kk.', '...kkkk.kk..', '.......kwik.', '.......kiDk.', '........kk..', '............'];
+MAPS.ing_nectar = [ // 風鈴花蜜
+  '...v....v...', '..vuv..vuv..', '...v.kk.v...', '....kbbk....', '...kkkkkk...', '..kYyyyyyk..', '..kyYyyyok..', '..kyyyyyok..', '..kyyyyook..', '...kooook...', '....kkkk....', '............'];
+MAPS.ing_salt = [ // 岩鹽
+  '............', '.....kk.....', '....k77k....', '...k7w78k...', '..kk778kk...', '.k77k88k7k..', 'k7w78kkk78k.', 'k7778k.k788k', '.k788k.k88k.', '..kkk...kk..', '............', '............'];
+MAPS.ing_glow = [ // 螢光粉蜜
+  '..T.....L...', '.....T......', '...kkkkkk.T.', '..kTLLLLTk..', '.kTLwLLLLTk.', '.kTLLLLLLTk.', 'L.kTTLLTTk..', '...kTTTTk...', '..T.kkkk..L.', '......L.....', '..L.......T.', '............'];
+MAPS.ing_dewgrass = [ // 夜露草
+  '.......kk...', '......kiik..', '..k...kDik..', '.k6k...kk...', '.k6k.k..k...', '.k66kdk.k6k.', '..k6kdkk66k.', '..k6kddk6k..', '..kk6kdk6k..', '...k66d66k..', '...kk55kkk..', '............'];
+MAPS.ing_mossfruit = [ // 古苔果
+  '.....kk.....', '...kkbbkk...', '..kXxXXxXk..', '.kxXxGGXxXk.', '.kGGGLGGGgk.', 'kGLGGGGGGgGk', 'kGGGGGGGggGk', 'kgGGGGGGgggk', '.kgGGGgggggk', '..kgggggggk.', '...kkkkkkk..', '............'];
+MAPS.ing_crystalbone = [ // 晶骨
+  '........kk..', '..kk...kvCk.', '.khhk.kvCck.', '.khqkkCvck..', '..khhqkck...', '...khhqk....', '....khhqk...', '.....khhqkk.', '.....kqkhhhk', '......kkhqhk', '.........kk.', '............'];
+MAPS.ing_grain = [ // 天光羽穀
+  '.....kk.....', '....kYyk....', '...kYyk.kk..', '...kyyk.kzk.', '..kYyk.kzZk.', '..kyyk.kzZk.', '..kYyk.kzk..', '..kyyk..kk..', '...kok......', '...kok......', '...kok......', '....k.......'];
+MAPS.dish_honeyberry = [ // 蜜烤漿果
+  '............', '...kk.kk....', '..kRRkRpk...', '.kRpRkRRRk..', '.kRyyRyyRk..', '..kRRyRRk...', '.kkkkykkkkk.', 'khhhhyhhhhhk', '.kttttttttk.', '..kkkkkkkk..', '............', '............'];
+MAPS.dish_salad = [ // 苔芽沙拉
+  '............', '...kk..kk...', '..kLGk.kGLk.', '.kGLGkkLGgk.', '.kGgRGGGRgk.', 'kkGGGgGGGGkk', 'kOyGGGGGGyOk', '.kOOOOOOOOk.', '.koOOOOOOok.', '..kooooook..', '...kkkkkk...', '............'];
+MAPS.dish_saltshroom = [ // 岩鹽烤菇
+  '...w.....w..', '....kkk.....', '..kkCCCk.kk.', '.kC7CC7CkCCk', '.kcccccck7Ck', '..kkhhkkcck.', '...khqk.kk..', 'kkkkkkkkkkkk', 'kSStttttttSk', '.kSSSSSSSSk.', '..kkkkkkkk..', '............'];
+MAPS.dish_chilistew = [ // 焰椒燉鍋
+  '..w..w..w...', '...w..w..w..', '.kkkkkkkkkk.', 'kR4RRgR4RRRk', 'kRRGRRRRgRRk', 'kAAAAAAAAAAk', 'kAsAAAAAAsAk', '.kAAAAAAAAk.', '..kAAAAAAk..', '..k1kkkk1k..', '...1Y11Y1...', '....1..1....'];
+MAPS.dish_algaesoup = [ // 泡泡藻湯
+  '....w...w...', '...kik.kik..', '....k...k...', '.kkkkkkkkkk.', 'kiDDxDDDiDDk', 'kOiDDXxDDiOk', '.kOOOOOOOOk.', '.koOOOOOOok.', '..kooooook..', '...kkkkkk...', '............', '............'];
+MAPS.dish_pudding = [ // 雷乳布丁
+  '............', '.....3......', '....k32kk...', '...ko3ooOk..', '..kYYYyYYk..', '.kYYYyYYYYk.', '.kYYyYYYYqk.', '.kYYYYYYqqk.', 'kkkkkkkkkkkk', 'khhhhhhhhhhk', '.kkkkkkkkkk.', '............'];
+MAPS.dish_glowcandy = [ // 螢光蜜糖
+  '.T.......L..', '..kk....kk..', '.kvukkkkuvk.', '.kuvkLLkvuk.', '..kkTwLTkk..', '...kTLLTk...', '..kkTTTTkk..', '.kvukTTkuvk.', '.kuvkkkkvuk.', '..kk....kk..', 'L.......T...', '............'];
+MAPS.dish_mosstart = [ // 古苔果塔
+  '............', '.....kk.....', '....kbGk....', '..kkGLGGkk..', '.kXGGGGGgXk.', '.kxXGGGgXxk.', 'kkOkOkOkOkkk', 'kOlOlOlOlOOk', 'kooooooooook', '.kkkkkkkkkk.', '............', '............'];
+MAPS.dish_riceball = [ // 夜露飯糰
+  '.....kk.....', '....kHHk.kk.', '...kHwHHkiik', '...kHHHHkDik', '..kHHHHHHkk.', '..kHHHHHHHk.', '.kHHk555kHHk', '.kHk55655kHk', 'kHHk55565kHk', 'kkkk55555kkk', '...kkkkkkk..', '............'];
+MAPS.dish_bonebroth = [ // 晶骨高湯
+  '.kk.........', 'kvCk..w..w..', 'kCck...w..w.', '.kkhk.......', '.kkhqkkkkkk.', 'kYYkhqYYYYYk', 'kOYYkhkYYYOk', '.kOOOOOOOOk.', '.koOOOOOOok.', '..kooooook..', '...kkkkkk...', '............'];
+MAPS.dish_porridge = [ // 天光羽穀粥
+  '..Y......Y..', '.......kk...', '...Y..kzZk..', '......kzk...', '.kkkkkkzkkk.', 'kHHyHHHkyHHk', 'kOHHHyHHHHOk', '.kOOOOOOOOk.', '.koOOOOOOok.', '..kooooook..', '...kkkkkk...', 'Y..........Y'];
+MAPS.fav = [ // 最愛料理已揭曉（供品卡、圖鑑喜好欄）
+  '............', '..kkk..kkk..', '.k9wpkk999k.', 'k9wpp99999pk', 'k9p9999999pk', 'k999999999pk', '.k9999999pk.', '..k99999pk..', '...k999pk...', '....k9pk....', '.....kk.....', '............'];
 const cache = new Map<string, string>();
 /** Data URL of a pixel icon, scaled up with hard edges. */
 export function iconURL(id: string, scale = 4, tint?: string): string {
