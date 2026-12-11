@@ -2,6 +2,8 @@ import { CHARM, CHARM_ROLLS, ROLLS, charmList, charmMods, rareDesc, rareName } f
 import { charmImg, rareImg } from './charmIcons';
 import * as THREE from 'three';
 import { ELEMENT_INFO, RARITY, SPECIES, type Element } from '../creatures/species';
+import { BERRY_OK, favOf, likeHTML } from '../cooking';
+const hasLike = (sp: string) => !!favOf(sp) || BERRY_OK.includes(sp);
 import { PIXEL_IDS, beastSheet } from '../creatures/pixelBeast';
 import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, isPartner, spById, statsOf, xpNeed, MAX_LV, type Battle, type Member } from '../battle/battle';
 import type { Wild } from '../world/wildlife';
@@ -150,7 +152,7 @@ export class BeastCard {
         <div class="stage" title="拖曳轉動"><canvas width="64" height="64"></canvas>${m.shiny ? '<span class="shiny">✦ 閃光</span>' : ''}<span class="hint">拖曳轉動</span><b class="fallback" style="color:${ELEMENT_INFO[el].color}">${ELEMENT_INFO[el].name}</b></div>
         <div><div class="name">${this.renaming ? `<input class="nick" maxlength="8" value="${name}">` : `<b>${name}</b><button class="edit" data-rename title="改名">✎</button>`}</div>
           <div class="sub">${m.nick ? `${m.c.name} · ` : ''}<span class="stars" title="${RARITY[r].name}">${stars(r)}</span></div></div>
-        <div class="sub">${chip(el, ELEMENT_INFO[el].name + '屬性')}<span class="ico role"><i>${role(m.sp)[0]}</i>${role(m.sp)[1]}</span></div>
+        <div class="sub">${chip(el, ELEMENT_INFO[el].name + '屬性')}<span class="ico role"><i>${role(m.sp)[0]}</i>${role(m.sp)[1]}</span></div>${hasLike(m.sp) ? `<div class="sub">${likeHTML(m.sp)}</div>` : ''}
         <div><div class="row2"><span class="lv">Lv ${m.lv}</span><span class="small">${m.lv >= MAX_LV ? '已滿級' : `到下一級還差 ${xpn - m.xp}`}</span></div><div class="xpbar"><div style="width:${m.lv >= MAX_LV ? 100 : m.xp / xpn * 100}%"></div></div></div>
         <div class="row2"><span class="tip"><span class="small">羈絆</span> <span class="hrt">${[0, 1, 2, 3, 4].map(i => `<span class="${i < hh ? 'f' : ''}">♥</span>`).join('')}</span>
             <span class="tt"><b style="color:#ff8aa0">每顆心：全能力 +2%</b><br>一起出營、派駐、吃料理都會加羈絆（${(m.bond ?? 0) % heartCost(m.sp)}/${heartCost(m.sp)} 到下一顆）。</span></span>
@@ -200,7 +202,7 @@ export class BeastCard {
       const mine = this.battle.party.filter(m => !m.stay && !m.away);
       const up = mine.filter(m => mult(spById(m.sp).element, el) > 1), dn = mine.filter(m => mult(el, spById(m.sp).element) > 1);
       this.mini.innerHTML = `<div class="top"><b>${w.c.name}${w.c.shiny ? ' ✦' : ''}</b><span class="lv">Lv ${w.c.level}</span></div>
-        <div class="sub"><span class="stars" title="稀有度：${RARITY[r].name}">${stars(r)} <small style="color:${RARITY[r].color}">${RARITY[r].name}</small></span>${chip(el)}<span class="ico role"><i>${role(sp.id)[0]}</i>${role(sp.id)[1]}</span></div>
+        <div class="sub"><span class="stars" title="稀有度：${RARITY[r].name}">${stars(r)} <small style="color:${RARITY[r].color}">${RARITY[r].name}</small></span>${chip(el)}<span class="ico role"><i>${role(sp.id)[0]}</i>${role(sp.id)[1]}</span></div>${hasLike(sp.id) ? `<div class="sub">${likeHTML(sp.id)}</div>` : ''}
         <div class="mhp"><div style="width:${hp * 100}%"></div></div>
         <div class="tips">${up.map(m => `<span class="up">▲ 你的${m.nick ?? m.c.name}剋牠（打牠 ×1.5）</span>`).join('')}${dn.map(m => `<span class="dn">▼ 牠剋你的${m.nick ?? m.c.name}（受到 ×1.5）</span>`).join('')}</div>
         ${w.tame ? '<span class="can">可締約（不用打）</span>' : w.battle && hp <= 0.4 ? '<span class="can">可締約</span>' : ''}

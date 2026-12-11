@@ -9,5 +9,5 @@ export const JOBS: Job[] = [
   { id: 'forge', name: '鍛造爐', els: ['fire'], effect: '打護符的石材 −25%' },
   { id: 'campfire', name: '營火', els: ['water'], effect: '睡覺回復 +25%' },
   { id: 'tower', name: '瞭望塔', els: ['wind', 'light'], effect: '黃昏預告多顯示頭目路線' },
-  { id: 'wall', name: '圍牆工坊', els: ['thunder'], effect: '每晚自動修好 1 段柵欄' },
+  { id: 'wall', name: '圍牆工坊', els: ['thunder'], effect: '每天早上在原位免費重蓋 1 段昨晚被打垮的柵欄' },
 ];

@@ -8,6 +8,8 @@ import { CAMP, zoneAt } from '../world/zones';
 import { sfx } from '../core/sfx';
 import { elMod, moveMod } from '../world/weather';
 import { HERO, perk } from '../world/heroPerks';
+import { iconURL } from '../camp/icons';
+import { BERRY_OK, TIER_BASE, TIER_CAP, TIER_NAME, dishId, favOf, likeHTML, likeKnown, revealLike, type Offer } from '../cooking';
 
 // Step 3, battles happen right where you meet the creature: a ring lights up on the ground,
 // your contracted beasts fight on their own, and you decide when to contract (capture) or retreat.
@@ -349,20 +351,60 @@ export class Battle {
   }
 
   // ------------------------------------------------------------------ player actions
+  /** what can be offered at a contract (set by the camp: berries, 蜜漿果, cooked dishes) */
+  offers?: () => Offer[];
+  private foods(): Offer[] {
+    return this.offers?.() ?? (this.explore.inv.berry > 0 ? [{ id: 'berry', icon: 'berry', name: '漿果', tier: 0, n: this.explore.inv.berry, berry: true, spend: () => this.explore.spend('berry', 1) }] : []);
+  }
+  /** cooking spec 4: offering base + (1 − hp) × 0.7 − (Lv − 1) × 0.08 − 10%/level over the offering's cap + rarity + favourite 25% + bonuses;
+   *  raw berries to a beast that does not eat them × 0.5; cap 95%. `known` false leaves the liking out (shown as 「＋?」). */
+  private chance(u: Unit, f: Offer, known = true) {
+    const sp = u.c.species, lv = u.c.level, fav = favOf(sp.id);
+    let c = TIER_BASE[f.tier] + (1 - u.hp / u.max) * 0.7 - (lv - 1) * 0.08 - Math.max(0, lv - TIER_CAP[f.tier]) * 0.1
+      + RARITY[sp.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind - (u.wild?.lord ? 0.15 : 0);
+    if (known && fav && (f.id === dishId(fav.id))) c += 0.25;
+    if (known && f.berry && !BERRY_OK.includes(sp.id)) c *= 0.5;
+    return Math.max(0.01, Math.min(0.95, c));
+  }
+  /** rare beasts need at least a campfire dish, legendary ones a recipe dish */
+  private gate(u: Unit, f: Offer) { const r = u.c.species.rarity ?? 0, need = r >= 3 ? 2 : r >= 2 ? 1 : 0; return f.tier >= need ? '' : `${RARITY[r].name}契獸至少要${TIER_NAME[need]}`; }
+  /** C: the fight stops and a list of what you can feed it opens; the pick is judged at once (fail = the fight goes on) */
   private contract() {
-    if (this.casting || this.hero.down > 0) return;
+    if (this.paused || this.hero.down > 0 || this.outcome) return;
     const foes = this.units.filter(u => u.side === 1 && u.alive).sort((a, b) => a.hp / a.max - b.hp / b.max);
     const u = foes[0]; if (!u || !u.wild) return;
-    const honey = this.useHoney?.(true) ?? false;
-    if (!honey && this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
     if (u.hp / u.max > this.bindAt(u)) return this.toast(`${u.c.name} 還太有精神，先打到血量 ${Math.round(this.bindAt(u) * 100)}% 以下`, '#ffd27a');
-    // a 1 s cast: a rope of light reaches out; getting hit or walking off breaks it (the berry is kept)
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-      new THREE.LineBasicMaterial({ color: new THREE.Color('#ffe7a0').multiplyScalar(3), transparent: true }));
-    this.scene.add(line);
-    const T = (perk('chant') ? 0.6 : 1) + (perk('k_friend') ? 0.5 : 0);
-    this.casting = { u, t: T, T, at: this.player.p.clone(), line };
-    this.ring(this.player.p, '#ffe7a0', 0.9); sfx('charge');
+    const list = this.foods();
+    if (!list.length) return this.toast('締約要餵牠吃的：身上沒有漿果或料理', '#ff8a7a');
+    const known = likeKnown(u.c.species.id);
+    this.paused = true; sfx('charge');
+    const el = document.createElement('div'); el.className = 'offer-wrap';
+    const sp = u.c.species, fav = favOf(sp.id);
+    const card = (f: Offer, i: number) => {
+      const no = this.gate(u, f), r = Math.round(this.chance(u, f, known) * 100), loved = known && !!fav && f.id === dishId(fav.id);
+      return `<button class="ocard${no ? ' off' : ''}${loved ? ' fav' : ''}" data-i="${i}"><img class="oi" src="${iconURL(f.icon, 4)}" alt=""><i class="ocount">×${f.n}</i><b class="on">${f.name}</b><span class="otier">${TIER_NAME[f.tier]}</span>` +
+        `<span class="orate ${no ? '' : r >= 60 ? 'hi' : r >= 30 ? 'mid' : 'lo'}">${no ? '—' : `${r}%${known ? '' : '<q>＋?</q>'}`}</span>${no ? `<span class="owhy">${no}</span>` : ''}${loved ? `<img class="oheart" src="${iconURL('fav', 2)}" alt="">` : ''}</button>`;
+    };
+    el.innerHTML = `<div class="offer"><div class="ohd"><b>選擇供品</b><span class="otgt">${u.c.name} Lv${u.c.level} · ${RARITY[sp.rarity ?? 0].name}</span>${likeHTML(sp.id)}<em class="opause">遊戲暫停</em></div>` +
+      `<div class="ocards">${list.map(card).join('')}</div><div class="oft"><span><kbd>←</kbd><kbd>→</kbd>選擇</span><span><kbd>Enter</kbd>送出</span><span><kbd>Esc</kbd>不送</span></div></div>`;
+    let sel = Math.max(0, list.findIndex(f => !this.gate(u, f)));
+    const paint = () => el.querySelectorAll('.ocard').forEach((c, i) => c.classList.toggle('sel', i === sel));
+    const done = (i: number) => {
+      removeEventListener('keydown', key, true); el.remove(); this.paused = false;
+      const f = list[i]; if (f && !this.gate(u, f) && u.alive && !this.outcome) this.resolveContract(u, f);
+    };
+    const pick = (i: number) => { if (list[i] && !this.gate(u, list[i])) done(i); };
+    const key = (e: KeyboardEvent) => {
+      if (e.code === 'F1') return;
+      e.stopImmediatePropagation(); e.preventDefault(); if (e.repeat) return;
+      if (e.code === 'Escape' || e.code === 'KeyC') return done(-1);
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { sel = (sel + list.length - 1) % list.length; return paint(); }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { sel = (sel + 1) % list.length; return paint(); }
+      if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyF') return pick(sel);
+      const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code); if (m) pick(+m[1] - 1);
+    };
+    el.onclick = e => { const o = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (o) pick(+o.dataset.i!); else if (e.target === el) done(-1); };
+    paint(); addEventListener('keydown', key, true); document.body.appendChild(el);
   }
   private stopCasting(why?: string) {
     if (!this.casting) return;
@@ -379,23 +421,24 @@ export class Battle {
     const pos = c.line.geometry.attributes.position as THREE.BufferAttribute;
     pos.setXYZ(0, a.x, a.y + 0.9, a.z); pos.setXYZ(1, a.x + (b.x - a.x) * k, a.y + 0.9 + (b.y + c.u.c.height * 0.5 - a.y - 0.9) * k, a.z + (b.z - a.z) * k); pos.needsUpdate = true;
     (c.line.material as THREE.LineBasicMaterial).opacity = 0.6 + Math.sin(c.t * 40) * 0.4;
-    if (c.t <= 0) { const u = c.u; this.stopCasting(); this.resolveContract(u); }
+    if (c.t <= 0) this.stopCasting(); // (the cast is gone: C now opens the feed list, judged at once)
   }
-  private resolveContract(u: Unit) {
-    const honey = this.useHoney?.(true) ?? false;
-    if (!honey && this.explore.inv.berry < 1) return this.toast('締約需要 1 個漿果', '#ff8a7a');
-    if (honey) this.useHoney?.(false); else this.explore.spend('berry', 1);
-    const chance = Math.min(0.95, RARITY[u.c.species.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind + (honey ? 0.15 : 0) + 0.35 + (1 - u.hp / u.max) * 0.7 - (u.c.level - 1) * 0.12 - (u.wild?.lord ? 0.15 : 0));
+  private resolveContract(u: Unit, f: Offer) {
+    f.spend();
+    const chance = this.chance(u, f), sp = u.c.species.id, fav = favOf(sp), loved = !!fav && f.id === dishId(fav.id);
+    if (loved) this.float(u, '牠眼睛一亮！', '#ffe46a', true);
+    else if (f.berry && !BERRY_OK.includes(sp)) this.float(u, '牠聞了聞漿果，扭過頭去', '#c9bfae', true);
     this.beam(u);
     if (Math.random() < chance) {
       sfx('bindOk');
+      if (loved) revealLike(sp); else if (f.berry && BERRY_OK.includes(sp) && !fav) revealLike(sp);
       if (perk('mx_bindheal')) this.healHero(0.1);
       if (perk('mx_teamheal')) for (const o of this.units) if (o.side === 0 && o.alive) o.hp = Math.min(o.max, o.hp + o.max * 0.05);
       if (this.party.length >= this.outMax() + this.stayMax()) return this.askRelease(u);
       this.bind(u);
     } else {
       sfx('bindFail');
-      u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
+      u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 吃掉了${f.name}，但掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
     }
   }
 
@@ -906,7 +949,7 @@ export class Battle {
     }
   }
   /** Set by the camp: puts loot from knocked-out beasts into the bag, returns summary text. */
-  onDrops?: (species: Species[]) => string[];
+  onDrops?: (species: Species[], lords?: boolean[]) => string[];
   /** Set by the world: a nest lord was knocked out or contracted (returns drop lines). */
   onLord?: (w: Wild, how: 'ko' | 'contract') => string[];
   /** Set by the world: night makes some skills stronger. */
@@ -978,7 +1021,7 @@ export class Battle {
       }
       const xp = xpShown;
       if (lines.length) setTimeout(() => sfx('levelup'), 500);
-      const dropLines = this.onDrops?.(foes.map(f => f.c.species)) ?? [];
+      const dropLines = this.onDrops?.(foes.map(f => f.c.species), foes.map(f => !!f.wild?.lord)) ?? [];
       this.dayXp += xpShown;
       if (perk('n_rest')) for (const m of this.party) { const mx = memberStats(m).max; if (m.hp > 0) m.hp = Math.min(mx, m.hp + mx * 0.1); } // 休憩
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));

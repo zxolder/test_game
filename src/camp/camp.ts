@@ -3,6 +3,7 @@ import { Beacons } from './beacons';
 import { Roster } from './roster';
 import { BeastCard } from './beastCard';
 import { baseMat, itemDef, rollDrops } from '../items';
+import { DISHES, dishId, knowsRecipe, learnRecipe, offerTier, type Offer } from '../cooking';
 import type { Species } from '../creatures/species';
 import { iconURL } from './icons';
 import { Bag, DISH, Dish } from './bag';
@@ -35,7 +36,7 @@ import { BuildCard, BuildPanel, askNight, buildTip, diffLine, short, type BInfo,
 import { settings, saveSettings } from '../core/settings';
 import { ELEMENT_INFO } from '../creatures/species';
 import { LAYOUT, segDist } from './defense';
-import { tipOnce } from './tips';
+import { tipOnce, tipHold } from './tips';
 import { inHouse, HOUSE_SPOTS, type House } from '../world/house';
 const { bed: HOUSE_BED, desk: HOUSE_DESK, door: HOUSE_DOOR, stairs: HOUSE_STAIRS, inside: HOUSE_IN } = HOUSE_SPOTS;
 import { heightAt } from '../world/height';
@@ -72,7 +73,7 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   tower: l => [['塔周圍視野', l ? `${TOWER_R[l]} m` : '—'], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
   farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—'], ['蜜漿果', l >= 3 ? '每天 1 顆' : l >= 2 ? '每 2 天 1 顆' : '—']],
   house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['睡覺回復', l ? '再 +15%（營火或屋內床）' : '—'], ['闖營 ≥3 次', l ? '隔天睡覺回復不扣' : '隔天回復 -25%'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
-  wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性修柵欄', l ? '可派工作' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
+  wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性守牆', l ? '每天早上重蓋 1 段被毀的' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
 };
 /** diary pages found: one per lit ruin (old house spec) */
 export const diaryPages = () => { try { return Math.min(5, (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length); } catch { return 0; } };
@@ -296,7 +297,7 @@ export class Camp {
     { const back = this.defense.trimFences(); if (back) setTimeout(() => this.toast(`沒有圍牆工坊只能擺 6 段柵欄：多的收起來了，木材 +${back}`, '#ffd27a'), 4000); }
     this.defense.syncHigh();
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
-      toast: (t, c) => this.toast(t, c), inv: () => this.explore.inv.wood,
+      toast: (t, c) => this.toast(t, c), inv: () => `木材 ${this.explore.inv.wood}、石材 ${this.explore.inv.stone}`,
       block: tab => this.placeWhy(tab), whereWhy: (id, x, z) => this.towerWhy(x, z, id), moveTo: (id, x, z) => this.moveTo(id, x, z), label: id => this.moveLabel(id),
     });
     const host: UIHost = {
@@ -319,13 +320,13 @@ export class Camp {
     // the storehouse sets how much of one thing you can carry
     const cap = () => [20, 40, 60, 99][this.lv.storage ?? 0] ?? 99;
     this.bag.cap = cap; explore.cap = cap;
-    const loot = (list: Species[], boss = false) => {
+    const loot = (list: Species[], boss = false, lords: boolean[] = [], day = false) => {
       const got = new Map<string, number>(); let lost = 0;
-      for (const sp of list) for (const [id, n] of rollDrops(sp, boss)) { const k = this.bag.addLoot(id, n); lost += n - k; if (k) got.set(id, (got.get(id) ?? 0) + k); }
+      for (const [i, sp] of list.entries()) for (const [id, n] of rollDrops(sp, boss, !!lords[i])) { if (!day && id.startsWith('ing_')) continue; const k = this.bag.addLoot(id, n); lost += n - k; if (k) got.set(id, (got.get(id) ?? 0) + k); }
       if (lost) this.toast('背包滿了，有些掉落物帶不走（升級倉庫可以多放）', '#ffb060');
       return [...got].map(([id, n]) => `${itemDef(id).name} +${n}`);
     };
-    battle.onDrops = list => loot(list);
+    battle.onDrops = (list, lords) => loot(list, false, lords, true);
     // nest lords (巢主) and the weather
     this.nests = new Nests(stage.scene, wild, terrain); this.nests.day = () => this.day;
     this.puddles = new Puddles(stage.scene); this.puddles.set(this.day);
@@ -343,6 +344,15 @@ export class Camp {
     });
     const spendLoot = (id: string, peek = false) => { if (!(this.bag.loot[id] ?? 0)) return false; if (!peek) this.bag.takeLoot(id); return true; };
     battle.useHoney = peek => spendLoot('honeyberry', peek);
+    // contract offerings: berries, 蜜漿果, 烤肉串/晶光茶 (campfire tier), the beast dishes
+    battle.offers = () => {
+      const L = this.bag.loot, out: Offer[] = [];
+      if (explore.inv.berry > 0) out.push({ id: 'berry', icon: 'berry', name: '漿果', tier: 0, n: explore.inv.berry, berry: true, spend: () => explore.spend('berry', 1) });
+      if ((L.honeyberry ?? 0) > 0) out.push({ id: 'honeyberry', icon: 'berry', name: '蜜漿果', tier: 0, n: L.honeyberry, berry: true, spend: () => this.bag.takeLoot('honeyberry') });
+      for (const d of ['skewer', 'tea'] as Dish[]) if (this.bag.items[d] > 0) out.push({ id: d, icon: d, name: DISH[d].name, tier: 1, n: this.bag.items[d], berry: false, spend: () => this.bag.take(d) });
+      for (const d of DISHES) { const k = dishId(d.id); if ((L[k] ?? 0) > 0) out.push({ id: k, icon: d.icon, name: d.name, tier: offerTier(d), n: L[k], berry: false, spend: () => this.bag.takeLoot(k) }); }
+      return out;
+    };
     this.defense.useFineStone = () => spendLoot('fine_stone');
     this.spendLoot = spendLoot;
     this.roster = new Roster(battle, this.beacons, this);
@@ -610,7 +620,7 @@ export class Camp {
         : { name: `高台 ${k + 1}`, who: '', state: 'lock' as const, need: k < allowed ? '先蓋前一座' : `瞭望塔 Lv${k + 1}${k ? '後可蓋' : ''}` }),
       platCost: { ...Defense.PLAT_COST },
       fence: { used: d.fences.length, max: d.segBudget(), hp: d.fenceMax, wood: LAYOUT.segWood, wallLv: this.lv.wall ?? 0,
-        next: (this.lv.wall ?? 0) < 1 ? '圍牆工坊 Lv1：可擺 10 段（現在 6 段），開放雷屬性契獸每晚修柵欄' : wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
+        next: (this.lv.wall ?? 0) < 1 ? '圍牆工坊 Lv1：可擺 10 段（現在 6 段），開放雷屬性契獸守牆（每天早上重蓋 1 段被毀的柵欄）' : wl < 2 ? '圍牆工坊 Lv2：再 +2 段、耐久 ×1.25' : wl < 3 ? '圍牆工坊 Lv3：再 +2 段、耐久 ×1.5' : '' },
     };
   }
 
@@ -664,6 +674,7 @@ export class Camp {
   }
   private startNight() {
     this.nightStarted = true; this.cheered = false; this.onNightStart?.();
+    tipHold('raid', '夜襲開始'); // the first night: what is at stake (shown once)
     if (this.planDay !== this.day) this.makePlan();
     // no morning copy for today (old save, or first boot this day): take one now so a loss repeats this night
     try { if (this.bossReady() && !this.chapterClear && JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day !== this.day) { this.save(); this.snapshot(false); } } catch { /* ignore */ }
@@ -742,6 +753,8 @@ export class Camp {
 
   private morning() {
     if (this.over) return;
+    // 荒夜過夜: spent the night out in the wild -> the 夜露飯糰 recipe
+    if (!this.inCamp && learnRecipe('nightrice')) setTimeout(() => this.toast('在荒夜撐過了一夜，學會了「夜露飯糰」的做法（營火 Lv3 可做）', '#ffe7a0'), 2500);
     for (const w of this.raiders()) { this.wild.release(w); w.c.dispose(); }
     // held only if nobody broke in; 3+ break-ins turn the camp over (worse sleep, half the overnight work)
     const held = this.nightStarted && !this.breaks;
@@ -768,7 +781,7 @@ export class Camp {
     const more = () => perk('home') ? 1 : 0; // 興家: every working beast makes one more
     if (wk('farm')) { const n = 1 + more(); this.explore.give('berry', n); made.push(`${wk('farm')!.c.name} 漿果 +${n}`); }
     if (wk('storage')) { const n = 1 + more(); this.explore.give('stone', n); made.push(`${wk('storage')!.c.name} 石材 +${n}`); }
-    if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 修好${r}的柵欄`); }
+    if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 把${r}重新立起來了`); } else this.defense.forgetLost();
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
     const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy && (this.lv.house ?? 0) < 1 ? 0.25 : 0));
     this.battle.healAll(heal);
@@ -833,6 +846,20 @@ export class Camp {
     }
     if (id === 'forge' && !this.forgeFor) this.opts.push(...(this.forgeExtra?.() ?? []));
     if (id === 'forge' && this.forgeFor) { const m = this.forgeFor; this.opts.push(...(this.forgeRare?.(m) ?? []), { label: '← 返回契獸清單（Esc）', run: () => { this.forgeFor = undefined; this.menuMsg = ''; } }); }
+    // dishes from beast ingredients (cooking spec v1): campfire ones show greyed until the level, recipe ones stay hidden until found
+    if (id === 'campfire') {
+      const fire = this.lv.campfire ?? 1, inv = this.explore.inv as Record<string, number>;
+      const have = (k: string) => k in inv ? inv[k] : (this.bag.loot[k] ?? 0);
+      let first = true;
+      for (const d of DISHES) {
+        if (d.recipe && !knowsRecipe(d.recipe)) continue;
+        const mats = Object.entries(d.mats), enough = mats.every(([k, n]) => have(k) >= n), open = fire >= d.fire;
+        const list = mats.map(([k, n]) => `<span class="${have(k) >= n ? '' : 'short'}">${k in inv ? ({ berry: '漿果', wood: '木材', stone: '石材', crystal: '晶石' } as Record<string, string>)[k] : itemDef(k).name} ${have(k)}/${n}</span>`).join('、');
+        this.opts.push({ sect: first ? '契獸料理（締約供品）' : undefined, label: `<img class="ico" src="${iconURL(d.icon, 2)}" alt="">${d.name}${d.recipe ? '<small class="rcp">食譜</small>' : ''}（背包裡 ${this.bag.loot[dishId(d.id)] ?? 0} 份）<small>${open ? list : `營火 Lv${d.fire} 解鎖`}</small>`, ok: open && enough,
+          run: () => { for (const [k, n] of mats) { if (k in inv) this.explore.spend(k as Res, n); else for (let i = 0; i < n; i++) this.bag.takeLoot(k); } this.bag.addLoot(dishId(d.id), 1); return `做好了${d.name}，締約時按 C 就能拿來餵`; } });
+        first = false;
+      }
+    }
     // 島心大餐 (day 5 on): berries 4 + 蜜漿果 + 香木, eaten on the spot: heal, attack +20%, contract +10% until morning
     if (id === 'campfire' && this.day >= 5) {
       const has = (this.bag.loot.honeyberry ?? 0) > 0 && (this.bag.loot.fine_wood ?? 0) > 0;
