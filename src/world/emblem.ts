@@ -54,7 +54,7 @@ const SMALL: Record<string, { i: number; name: string }> = { hp: { i: 0, name: '
 const NAMED: Record<string, string> = {
   烈心: 'n_heart', 不屈: 'n_unbowed', 殘火: 'n_ember', 鐵骨: 'n_iron', 迎擊: 'n_parry', 燃步: 'n_step',
   齊心: 'n_unity', 戰鼓: 'n_drum', 盾陣: 'n_wall', 掩護: 'n_cover', 號角聲: 'n_horn', 調和: 'n_calm',
-  親和: 'n_kin', 休憩: 'n_rest', 採集手: 'n_gather', 靈診: 'n_sense', 餵養: 'n_feed', 夜燈: 'n_lamp', 速詠: 'chant',
+  親和: 'n_kin', 休憩: 'n_rest', 採集手: 'n_gather', 靈診: 'n_sense', 餵養: 'n_feed', 夜燈: 'n_lamp', 惜物: 'chant',
   焚身之刃: 'k_blade', 疾風身法: 'k_gust', 統帥: 'k_marshal', 不動壁壘: 'k_bulwark', 家園守望: 'k_home', 萬獸之友: 'k_friend',
 };
 /** mixed cells by their text → perk key */

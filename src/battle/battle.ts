@@ -424,12 +424,13 @@ export class Battle {
     if (c.t <= 0) this.stopCasting(); // (the cast is gone: C now opens the feed list, judged at once)
   }
   private resolveContract(u: Unit, f: Offer) {
-    f.spend();
-    const chance = this.chance(u, f), sp = u.c.species.id, fav = favOf(sp), loved = !!fav && f.id === dishId(fav.id);
+    const chance = this.chance(u, f), ok = Math.random() < chance, kept = !ok && perk('chant') && Math.random() < 0.35; // 惜物: a failed offering is sometimes kept
+    if (!kept) f.spend();
+    const sp = u.c.species.id, fav = favOf(sp), loved = !!fav && f.id === dishId(fav.id);
     if (loved) this.float(u, '牠眼睛一亮！', '#ffe46a', true);
     else if (f.berry && !BERRY_OK.includes(sp)) this.float(u, '牠聞了聞漿果，扭過頭去', '#c9bfae', true);
     this.beam(u);
-    if (Math.random() < chance) {
+    if (ok) {
       sfx('bindOk');
       if (loved) revealLike(sp); else if (f.berry && BERRY_OK.includes(sp) && !fav) revealLike(sp);
       if (perk('mx_bindheal')) this.healHero(0.1);
@@ -438,7 +439,7 @@ export class Battle {
       this.bind(u);
     } else {
       sfx('bindFail');
-      u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 吃掉了${f.name}，但掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
+      u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} ${kept ? `沒吃${f.name}（惜物：供品留著）` : `吃掉了${f.name}`}，但掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
     }
   }
 
