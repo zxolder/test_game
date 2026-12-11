@@ -113,7 +113,7 @@ export class BeastCard {
 
   private render() {
     const m = this.m; if (!m) return this.close();
-    const sp = spById(m.sp), el = sp.element, r = sp.rarity ?? 0, apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
+    const sp = spById(m.sp), el = sp.element, r = sp.partner ? Math.min(3, (m.form ?? 0) + 1) : sp.rarity ?? 0, apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
     const base = statsOf(sp, m.lv, apt, m.form ?? 0), cmod = charmMods(m), ck = cmod.hp - 1, ka = cmod.atk - 1, hk = hearts(m) * 0.02, food = this.battle.atkBuff - 1;
     const next = m.lv < MAX_LV ? statsOf(sp, m.lv + 1, apt, m.form ?? 0) : base, M = maxAt(m.lv);
     // stat bar segments: own value, then charm, bond and today's food, in that order
@@ -151,7 +151,7 @@ export class BeastCard {
       <div class="bcols"><section class="bleft">
         <div class="stage" title="拖曳轉動"><canvas width="64" height="64"></canvas>${m.shiny ? '<span class="shiny">✦ 閃光</span>' : ''}<span class="hint">拖曳轉動</span><b class="fallback" style="color:${ELEMENT_INFO[el].color}">${ELEMENT_INFO[el].name}</b></div>
         <div><div class="name">${this.renaming ? `<input class="nick" maxlength="8" value="${name}">` : `<b>${name}</b><button class="edit" data-rename title="改名">✎</button>`}</div>
-          <div class="sub">${m.nick ? `${m.c.name} · ` : ''}<span class="stars" title="${RARITY[r].name}">${stars(r)}</span></div></div>
+          <div class="sub">${m.nick ? `${m.c.name} · ` : ''}<span class="stars" title="${sp.partner ? `夥伴：能力和${RARITY[r].name}一樣，每次進化多一顆星` : RARITY[r].name}">${stars(r)}</span>${sp.partner ? '<small class="ptag">夥伴</small>' : ''}</div></div>
         <div class="sub">${chip(el, ELEMENT_INFO[el].name + '屬性')}<span class="ico role"><i>${role(m.sp)[0]}</i>${role(m.sp)[1]}</span></div>${hasLike(m.sp) ? `<div class="sub">${likeHTML(m.sp)}</div>` : ''}
         <div><div class="row2"><span class="lv">Lv ${m.lv}</span><span class="small">${m.lv >= MAX_LV ? '已滿級' : `到下一級還差 ${xpn - m.xp}`}</span></div><div class="xpbar"><div style="width:${m.lv >= MAX_LV ? 100 : m.xp / xpn * 100}%"></div></div></div>
         <div class="row2"><span class="tip"><span class="small">羈絆</span> <span class="hrt">${[0, 1, 2, 3, 4].map(i => `<span class="${i < hh ? 'f' : ''}">♥</span>`).join('')}</span>

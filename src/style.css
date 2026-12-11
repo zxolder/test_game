@@ -996,3 +996,4 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 .like.unk b { font-family: "Silkscreen", ui-monospace, monospace; color: #8a7a64; letter-spacing: .15em; font-weight: 400; }
 /* long menus (campfire cooking now lists the beast dishes): centre them so the whole list stays on screen and scrolls */
 .menu { top: 50%; transform: translateY(-50%); }
+.bcard .ptag, small.ptag { margin-left: 6px; padding: 0 6px; border-radius: 3px; font-size: 11px; color: #1a1208; background: #ffd27a; vertical-align: 2px; }

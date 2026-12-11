@@ -96,7 +96,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
     const info = document.createElement('div'); info.className = 'info';
     const el = ELEMENT_INFO[sp.element];
     info.innerHTML = `<div class="name">${sp.name} <span class="arrow">→</span> ${sp.evoName}</div>
-      <div class="el" style="--el:${el.color}">${el.name}屬性</div> <div class="el" style="--el:${RARITY[sp.rarity ?? 0].color}">${RARITY[sp.rarity ?? 0].name}</div><p class="note">出沒：${sp.habitat ?? '—'}</p>${favOf(sp.id) || BERRY_OK.includes(sp.id) ? `<p>${likeHTML(sp.id)}</p>` : ''}<p>${sp.blurb}</p>
+      <div class="el" style="--el:${el.color}">${el.name}屬性</div> ${sp.partner ? `<div class="el" style="--el:${RARITY[1].color}">夥伴（隨進化 少見→傳說）</div>` : `<div class="el" style="--el:${RARITY[sp.rarity ?? 0].color}">${RARITY[sp.rarity ?? 0].name}</div>`}<p class="note">出沒：${sp.habitat ?? '—'}</p>${favOf(sp.id) || BERRY_OK.includes(sp.id) ? `<p>${likeHTML(sp.id)}</p>` : ''}<p>${sp.blurb}</p>
       <p class="note">圖鑑預覽四個外觀階段：幼體、成長、進化型、進化＋光環。遊戲裡幼體會隨等級長大到 Lv8、Lv6 起花紋發光；進化條件之後另外設計。每隻個體的體型、毛色、花紋、耳朵與尾巴長度都略有不同。</p>`;
     panel.appendChild(info);
   }
