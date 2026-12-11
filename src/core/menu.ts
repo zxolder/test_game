@@ -40,7 +40,7 @@ const HELP: [string, [string, string, number?][]][] = [
   ]],
   ['營地與夜晚', [
     [k('F'), '建築旁：建築卡（現在→下一級、升級、修理、料理／護符／總覽）', 2], [k('U'), '建築卡或營地建設裡：升級／修理', 2],
-    [k('B'), '營地任何地方：營地建設（建築／防守點／柵欄）', 2], [k('M'), '建築卡／營地建設：移動建築（營火 10 m 內，瞭望塔 6–24 m）', 2], [k('Q') + k('E') + k('W') + k('S'), '營地建設：Q E 換分頁、W S 選建築、F 開建築卡', 2],
+    [k('B'), '營地任何地方：營地建設（建築／防守點／柵欄）', 2], [k('M'), '建築卡／營地建設：移動建築（離營火 3.8–16 m，瞭望塔 6–24 m）', 2], [k('Q') + k('E') + k('W') + k('S'), '營地建設：Q E 換分頁、W S 選建築、F 開建築卡', 2],
     [W('Enter'), '營地建設的防守點／柵欄分頁：進入擺放', 3], [MOUSE + k('R'), '擺放：左鍵放、右鍵或 X 拆、滾輪或 R 轉', 3], [k('G'), '派留守契獸守防守點', 3], [k('N'), '營火旁、18:00 後：提早入夜（會先確認）'],
     [k('R'), '營火旁睡覺'], [k('Z'), '夜襲時丟石頭'], [k('T') + k('H'), '野外過夜：T 插火把、H 用歸巢羽毛'],
   ]],
@@ -136,7 +136,7 @@ export class GameMenu {
       case 'settings': case 'help': case 'confirm': return this.go(a);
       case 'back': return this.back();
       case 'ui:100': case 'ui:125': case 'ui:150': settings.ui = +a.slice(3); saveSettings(); return this.render();
-      case 'hkeys': case 'htips': this.helpTab = a === 'htips' ? 'tips' : 'keys'; return this.render();
+      case 'hkeys': case 'htips': this.helpTab = a === 'htips' ? 'tips' : 'keys'; this.focus = a === 'htips' ? 1 : 0; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
       case 'new': return this.hasSave() ? this.go('confirm') : this.go('tutq');

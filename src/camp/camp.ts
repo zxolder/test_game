@@ -261,6 +261,8 @@ export class Camp {
     // the old house stands where it always did; its plot is the door (not a building site)
     this.plots.push({ id: 'house', x: HOUSE_DOOR.x, z: HOUSE_DOOR.z, rot: 0, lights: [] });
     this.plots.forEach(p => this.build(p));
+    // things that hang under the clock (story goal, raid fire bar, placement bar) start where the clock ends
+    new ResizeObserver(() => document.documentElement.style.setProperty('--clockb', `${Math.round(this.clock.getBoundingClientRect().bottom)}px`)).observe(this.clock);
     this.clock.className = 'clock'; this.prompt.className = 'prompt'; this.fade.className = 'fade';
     document.body.append(this.clock, this.prompt, this.fade);
     addEventListener('keydown', e => {

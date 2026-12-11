@@ -190,6 +190,9 @@ export class Battle {
   onHeroHit?: () => void;
   /** a foe starts winding up a skill (tutorial: slow-mo and the stone hint) */
   onFoeCharge?: () => void;
+  onStart?: () => void;
+  /** first-time hints as they become useful: tame (foe under 40%), ko (own beast falls), cmd, slash */
+  onHint?: (k: 'tame' | 'ko' | 'cmd' | 'slash') => void;
   /** the weakest wild foe's health fraction, or null outside a fight (tutorial: contract hint) */
   foeLow() { const f = this.units.filter(u => u.side === 1 && u.alive && u.wild); return this.active && f.length ? Math.min(...f.map(u => u.hp / u.max)) : null; }
   /** 號令: allies attack 30% faster while > 0 */
@@ -326,7 +329,7 @@ export class Battle {
     // everyone is on a night post: they leave it to help rather than let you fight alone
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
-    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0; this.unbowed = false;
+    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }
@@ -576,6 +579,11 @@ export class Battle {
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.mfx.update(dt);
     if (this.paused) return;
+    if (this.active && !this.outcome && this.onHint) {
+      if ((this.foeLow() ?? 1) < 0.4) this.onHint('tame');
+      if (perk('rally') || perk('guard') || perk('light')) this.onHint('cmd');
+      if (perk('slash')) this.onHint('slash');
+    }
     if (this.freeze > 0) { this.freeze -= dt; this.tickFx(dt); return; } // hit-stop
     // a skill winding up slows the whole fight a little
     if (this.active && this.units.some(u => u.alive && u.charge > 0)) dt *= 0.6;
@@ -943,7 +951,7 @@ export class Battle {
     if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.c.stand(); t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
     t.hp = 0; t.alive = false; t.charge = 0; t.c.act('down'); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
     if (t.by?.cm?.kill && t.by.alive && t.side !== t.by.side) this.heal(t.by, t.by.max * t.by.cm.kill); // roll: heal on a KO
-    if (t.member) t.member.hp = 0;
+    if (t.member) { t.member.hp = 0; this.onHint?.('ko'); }
     else if (t.by?.member?.log) t.by.member.log.ko++;
     else if (t.c.fogged) { t.c.unfog(); t.fled = true; } // the fog blows away and the little beast runs
   }
