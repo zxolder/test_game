@@ -9,6 +9,7 @@ import { sfx } from '../core/sfx';
 import { elMod, moveMod } from '../world/weather';
 import { HERO, perk } from '../world/heroPerks';
 import { iconURL } from '../camp/icons';
+import { toast as showToast } from '../core/toast';
 import { BERRY_OK, TIER_BASE, TIER_CAP, TIER_NAME, dishId, favOf, likeHTML, likeKnown, revealLike, type Offer } from '../cooking';
 
 // Step 3, battles happen right where you meet the creature: a ring lights up on the ground,
@@ -1087,8 +1088,7 @@ export class Battle {
   }
   toastOut(text: string, color: string) { this.toast(text, color); }
   private toast(text: string, color: string) {
-    const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
-    t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 1600);
+    showToast(text, color, 2000);
   }
   private float(u: Unit, text: string, color: string, big = false) { this.floatAt(u.c.root.position, u.c.height, text, color, big); }
   floatAt(at: THREE.Vector3, h: number, text: string, color: string, big = false) {

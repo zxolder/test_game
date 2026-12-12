@@ -40,6 +40,7 @@ import { tipOnce, tipHold } from './tips';
 import { inHouse, HOUSE_SPOTS, type House } from '../world/house';
 const { bed: HOUSE_BED, desk: HOUSE_DESK, door: HOUSE_DOOR, stairs: HOUSE_STAIRS, inside: HOUSE_IN } = HOUSE_SPOTS;
 import { heightAt } from '../world/height';
+import { toast } from '../core/toast';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
 // fixed plots around the campfire, and every night wild creatures raid the camp. After night five the
@@ -1025,7 +1026,6 @@ export class Camp {
     document.body.appendChild(b); setTimeout(() => b.remove(), long ? 8200 : 3200);
   }
   toast(text: string, color: string) {
-    const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
-    t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
+    toast(text, color);
   }
 }

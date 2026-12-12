@@ -29,6 +29,7 @@ import { mouseSens } from '../core/settings';
 import { inside } from './island';
 import { CAMP } from './zones';
 import { SINK_R } from './sink';
+import { toast } from '../core/toast';
 
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
@@ -56,7 +57,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   battle.onStart = () => tipHold('battle');
   const hinted = new Set(seenTips()); // first-time battle hints, checked every frame so kept in memory
   battle.onHint = k => { if (tipHeld() || hinted.has('b_' + k) || document.body.classList.contains('talking')) return; hinted.add('b_' + k); tipOnce('b_' + k, 'side'); }; // first fight: a short card that stops time until read
-  const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
+  const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => toast(t, c, 2200) });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
   wild.hour = () => camp.hour; wild.day = () => camp.day;
   explore.ruinSpots = () => ruins.sites;
