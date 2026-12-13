@@ -23,7 +23,9 @@ const SKILL_TEXT: Record<string, string> = {
 };
 const ELS = Object.keys(ELEMENT_INFO) as Element[];
 const role = (id: string) => BASE[id].range > 2 ? ['遠', '遠程'] : BASE[id].def >= 7 ? ['坦', '坦'] : ['近', '近戰'];
-const stars = (r: number) => '★'.repeat(r + 1) + '☆'.repeat(Math.max(0, 2 - r));
+/** stage-1 evolution of wild beasts by rarity: [level, crystals, hearts, core] (numbers line P) */
+const EVO_REQ: [number, number, number, number][] = [[10, 3, 2, 0], [12, 5, 3, 1], [15, 8, 3, 1], [18, 12, 4, 1], [22, 15, 5, 1]];
+const stars = (r: number) => '★'.repeat(r + 1) + '☆'.repeat(Math.max(0, 4 - r));
 const chip = (e: Element, text = ELEMENT_INFO[e].name) => `<span class="ico" style="--c:${ELEMENT_INFO[e].color}"><i>${ELEMENT_INFO[e].name[0]}</i>${text}</span>`;
 /** Bar scale: the highest value of that stat among every species at this level (best aptitude), range 6 m. */
 function maxAt(lv: number) {
@@ -144,10 +146,10 @@ export class BeastCard {
     const pf = m.form ?? 0, pe = sp.partner?.evo[pf - 1];
     const reqs: [string, string, number][] = sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
       : pe ? [[`Lv${pe.lv}`, `現在 ${m.lv}`, Math.min(1, m.lv / pe.lv)], pe.item === 'core' ? ['物種之核', `${core}/1`, Math.min(1, core)] : [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], [`羈絆 ${pe.hearts} 顆心`, `${hh}/${pe.hearts}`, Math.min(1, hh / pe.hearts)]] : [])
-      : [[`Lv12`, `現在 ${m.lv}`, Math.min(1, m.lv / 12)], ['物種之核', `${core}/1`, Math.min(1, core)], [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], ['羈絆 3 顆心', `${hh}/3`, Math.min(1, hh / 3)]];
+      : ((q: [number, number, number, number]) => [[`Lv${q[0]}`, `現在 ${m.lv}`, Math.min(1, m.lv / q[0])], ...(q[3] ? [['物種之核', `${core}/1`, Math.min(1, core)]] : []), [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/${q[1]}`, Math.min(1, cr / q[1])], [`羈絆 ${q[2]} 顆心`, `${hh}/${q[2]}`, Math.min(1, hh / q[2])]] as [string, string, number][])(EVO_REQ[sp.rarity ?? 0]);
     const lg = m.log;
     const logs: [string, string][] = [[lg?.day ? `第 ${lg.day} 天` : '最初', lg?.day ? `締約 · ${lg.place}` : '一起出發的夥伴'], [`${lg?.ko ?? 0}`, '擊倒數'], [`${lg?.out ?? 0}`, '一起出營天數'], [`${lg?.boss ?? 0}`, '參加首領夜']];
-    const xpn = xpNeed(m.lv), name = m.nick ?? m.c.name;
+    const xpn = xpNeed(m.lv, m), name = m.nick ?? m.c.name;
     this.el.innerHTML = `<article class="bcard${this.fresh ? ' new' : ''}">
       <div class="nbanner">新夥伴！</div><button class="x" data-x title="關閉（Esc）">✕</button>
       <div class="bcols"><section class="bleft">

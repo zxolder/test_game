@@ -22,14 +22,14 @@ export const BASE: Record<string, Base> = {
   mossshell: { hp: 100, atk: 8, def: 7, rate: 0.8, move: 1.8, range: 1.0, skill: '苔癒' },
   voltrhino: { hp: 85, atk: 14, def: 5, rate: 0.75, move: 2.2, range: 1.2, skill: '雷鳴衝' },
   mushkin: { hp: 65, atk: 11, def: 3, rate: 0.95, move: 2.4, range: 3.6, skill: '孢暗吸' },
-  dawnwing: { hp: 55, atk: 10, def: 2, rate: 1.1, move: 3.0, range: 4.0, skill: '曦光羽' },
+  dawnwing: { hp: 62, atk: 12, def: 2, rate: 1.1, move: 3.0, range: 4.0, skill: '曦光羽' },
   bubblefrog: { hp: 72, atk: 10, def: 3, rate: 1.0, move: 2.6, range: 3.4, skill: '泡泡彈' },
   windweasel: { hp: 52, atk: 11, def: 2, rate: 1.45, move: 3.8, range: 1.0, skill: '疾風連斬' },
   shardcrab: { hp: 110, atk: 9, def: 9, rate: 0.7, move: 1.6, range: 1.0, skill: '硬殼' },
-  glowmoth: { hp: 65, atk: 9, def: 3, rate: 1.0, move: 2.8, range: 3.8, skill: '螢光粉' },
+  glowmoth: { hp: 70, atk: 11, def: 3, rate: 1.0, move: 2.8, range: 3.8, skill: '螢光粉' },
   shadecat: { hp: 58, atk: 12, def: 3, rate: 1.2, move: 4.0, range: 1.0, skill: '影襲' },
   mossdeer: { hp: 80, atk: 10, def: 5, rate: 0.9, move: 3.2, range: 3.0, skill: '森之歌' },
-  stonehound: { hp: 120, atk: 11, def: 10, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
+  stonehound: { hp: 105, atk: 10, def: 8, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
   seraph: { hp: 90, atk: 16, def: 6, rate: 1.0, move: 3.2, range: 1.3, skill: '焰翼斬' },
   // partners (numbers line, 「初始契獸重新設計」)
   hearthbadger: { hp: 70, atk: 13, def: 4, rate: 1.2, move: 3.0, range: 1.0, skill: '爆炎' },
@@ -70,7 +70,10 @@ export const stoneAtk = (lv: number) => statsOf(SPECIES.find(s => s.id === 'embe
 export const defCut = (lv: number, def: number) => { const K = 20 * (1 + 0.12 * (lv - 1)); return K / (K + def); };
 export const MAX_LV = 30;
 /** XP to go from Lv L to L+1. */
-export const xpNeed = (lv: number) => Math.round(50 * lv ** 1.6);
+/** XP for the next level, scaled by rarity (普通 1 … 神話 1.7; partners count as the rarity of their current form) */
+const XP_RARE = [1, 1.1, 1.25, 1.45, 1.7];
+export const rarOf = (m: { sp: string; form?: number }) => { const sp = spById(m.sp); return sp.partner ? Math.min(3, (m.form ?? 0) + 1) : sp.rarity ?? 0; };
+export const xpNeed = (lv: number, m?: { sp: string; form?: number }) => Math.round(50 * lv ** 1.6 * XP_RARE[m ? rarOf(m) : 0]);
 /** XP one beast of level `mine` gets for knocking out a foe: 15 × foe Lv × rarity × level-gap factor. */
 export function xpFor(mine: number, foeLv: number, rarity = 0) {
   const d = foeLv - mine;
@@ -79,10 +82,10 @@ export function xpFor(mine: number, foeLv: number, rarity = 0) {
   return Math.max(1, Math.round(15 * foeLv * RARITY[rarity].mult * gap));
 }
 /** Give XP to a member, levelling up as needed; returns the level-up lines. */
-export function grantXp(m: { lv: number; xp: number; c: { name: string } }, xp: number) {
+export function grantXp(m: { lv: number; xp: number; sp: string; form?: number; c: { name: string } }, xp: number) {
   const lines: string[] = [];
   m.xp += xp;
-  while (m.lv < MAX_LV && m.xp >= xpNeed(m.lv)) { m.xp -= xpNeed(m.lv); m.lv++; lines.push(`${m.c.name} 升到 Lv${m.lv}`); }
+  while (m.lv < MAX_LV && m.xp >= xpNeed(m.lv, m)) { m.xp -= xpNeed(m.lv, m); m.lv++; lines.push(`${m.c.name} 升到 Lv${m.lv}`); }
   if (m.lv >= MAX_LV) m.xp = 0;
   return lines;
 }
@@ -1146,7 +1149,7 @@ export class Battle {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
       return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small></div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
-        <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv)) * 100}%"></i></div></div>`;
+        <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv, m)) * 100}%"></i></div></div>`;
     }).join('');
   }
   private show(title: string, sub: string) {

@@ -66,15 +66,15 @@ export interface Species {
 }
 
 /** Partner beasts: stat multiplier by form (young, 1st, 2nd, final). Not combined with rarity. */
-export const FORM_MULT = [1.1, 1.2, 1.3, 1.4];
+export const FORM_MULT = [1.15, 1.35, 1.5, 1.6]; // form 1 = 少見
 const PARTNER_EVO = [{ lv: 14, item: 'crystal', hearts: 3 }, { lv: 24, item: 'core', hearts: 5 }];
 
 export const RARITY = [
   { name: '普通', color: '#c9c2b4', mult: 1, contract: 0, cost: 1 },
-  { name: '少見', color: '#7cd38a', mult: 1.1, contract: -0.05, cost: 2 },
-  { name: '稀有', color: '#6aa8ff', mult: 1.25, contract: -0.1, cost: 3 },
-  { name: '傳說', color: '#c58aff', mult: 1.4, contract: -0.2, cost: 4 },
-  { name: '神話', color: '#ffc04a', mult: 1.6, contract: -0.35, cost: 5 },
+  { name: '少見', color: '#7cd38a', mult: 1.15, contract: -0.05, cost: 2 },
+  { name: '稀有', color: '#6aa8ff', mult: 1.35, contract: -0.1, cost: 3 },
+  { name: '傳說', color: '#c58aff', mult: 1.6, contract: -0.2, cost: 4 },
+  { name: '神話', color: '#ffc04a', mult: 1.9, contract: -0.35, cost: 5 },
 ];
 
 type DeepPartial<T> = { [K in keyof T]?: NonNullable<T[K]> extends object ? DeepPartial<NonNullable<T[K]>> : T[K] };
