@@ -25,6 +25,7 @@ export class Tutorial {
   private hint = ''; private charged = false; private cmdT = 0;
   private partyN = 0;
   private arrow: THREE.Mesh | null = null;
+  private wasActive = false;
   private steps: Step[];
 
   constructor(private c: Ctx) {
@@ -99,12 +100,15 @@ export class Tutorial {
         : this.cmdT < 9 ? `右下是技能欄：${K('Q')} 閃躲；指令 ${K('1')}–${K('3')} 在紋章盤點出來後就能按`
         : `敵人頭上出現「！」就是在蓄力，這時按 ${K('Z')} 丟石頭能打斷`;
     }
+    // lost the tutorial fight: the hero wakes at camp, so the beast comes back next to them
+    if (this.wasActive && !battle.active && battle.outcome === 'lose' && this.locked) { const f = this.foe!; this.c.wild.release(f); f.c.dispose(); this.foe = null; this.spawnFoe(); }
+    this.wasActive = battle.active;
     // the tutorial beast: a bobbing gold arrow over it, and no other wild beast within 15 m while the step runs
     if (this.locked) {
       const f = this.foe!, fp = f.c.root.position;
       if (!this.arrow) { this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd23a').multiplyScalar(2), toneMapped: false })); this.arrow.rotation.x = Math.PI; }
       if (this.arrow.parent !== f.c.root) f.c.root.add(this.arrow);
-      this.arrow.position.y = f.c.height + 0.7 + Math.sin(performance.now() / 250) * 0.12; this.arrow.visible = !f.battle;
+      this.arrow.position.y = f.c.height + 1.9 + Math.sin(performance.now() / 250) * 0.12; this.arrow.visible = !f.battle;
       for (const w of [...this.c.wild.list]) if (w !== f && !w.battle && !w.lord && !w.kin && !w.raid && w.c.root.position.distanceTo(fp) < 15) { this.c.wild.release(w); w.c.dispose(); }
     } else if (this.arrow?.parent) this.arrow.removeFromParent();
     this.t -= dt; if (this.t > 0) return; this.t = 0.3;

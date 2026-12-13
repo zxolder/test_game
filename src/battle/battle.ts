@@ -186,18 +186,21 @@ export class Battle {
   /** the fight hint bar slides up when it would cover the bag button */
   private dodgeBag(dt: number) {
     if ((this.bagT -= dt) > 0) return; this.bagT = 0.25;
-    const h = this.hint, b = document.querySelector('.bag-btn'); h.style.bottom = '';
-    if (!b || h.style.display === 'none') return;
-    const r = b.getBoundingClientRect(), q = h.getBoundingClientRect();
-    if (r.width && q.left < r.right && q.right > r.left && q.bottom > r.top && q.top < r.bottom) {
-      const z = parseFloat(getComputedStyle(h).zoom) || 1; h.style.bottom = `${(innerHeight - r.top + 6) / z}px`;
+    const h = this.hint; h.style.bottom = '';
+    if (h.style.display === 'none') return;
+    let top = Infinity;
+    for (let i = 0; i < 3; i++) { // the bag button and the resource bar; moving up can land on the next one
+      const q = h.getBoundingClientRect();
+      for (const b of document.querySelectorAll('.bag-btn, .explore .inv')) { const r = b.getBoundingClientRect(); if (r.width && q.left < r.right && q.right > r.left && q.bottom > r.top && q.top < r.bottom) top = Math.min(top, r.top); }
+      if (top === Infinity) return;
+      const z = parseFloat(getComputedStyle(h).zoom) || 1; h.style.bottom = `${(innerHeight - top + 6) / z}px`;
     }
   }
   private banner = document.createElement('div');
   private cool = 0;
   private lastDir = new THREE.Vector3(0, 0, 1);
   private endT = 0;
-  private outcome: '' | 'win' | 'lose' | 'flee' = '';
+  outcome: '' | 'win' | 'lose' | 'flee' = '';
   private log: string[] = [];
   /** The contractor: same rules day and night. Z throws a stone (or swings, with 焰劍斬), foes within 2 m that have
    *  nobody closer hit you. inv: invincible after a hit (0.8 s); roll: invincible while rolling; calm: seconds since hurt. */
