@@ -645,41 +645,30 @@ export class Camp {
     askNight(never => { if (never) { settings.skipNightAsk = true; saveSettings(); } go(); });
   }
 
-  /** Every morning a copy of the save, so a lost boss night can go back to that morning. */
-  private snapshot(morning = true) {
-    try {
-      const data: Record<string, string> = {};
-      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (k.startsWith('bf.') && !KEEP.includes(k)) data[k] = localStorage.getItem(k)!; }
-      // taken at dusk: put the clock back to the morning so a retry still has the day to prepare
-      if (!morning && data['bf.camp']) { const c = JSON.parse(data['bf.camp']); c.hour = 6; data['bf.camp'] = JSON.stringify(c); }
-      localStorage.setItem('bf.snap', JSON.stringify({ day: this.day, data }));
-    } catch { /* private mode */ }
-  }
-  /** The boss night is lost when the campfire goes out: back to that morning's save. */
+  /** The boss night is lost when the campfire goes out (numbers line spec E, the user chose "come back next night, no rewind"):
+   *  the turtle withdraws, the night ends with one ordinary break-in, and the next morning comes with everything kept.
+   *  Tonight is a boss night again, as many times as it takes; scenes and cards already seen don't replay. */
+  private fireLost = false;
   private chiefFail() {
-    if (this.over) return;
-    this.over = true;
-    let day = this.day;
-    try { day = JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day ?? day; } catch { /* keep */ }
+    if (this.over || this.fireLost) return;
+    this.fireLost = true;
     music.stop(1); music.sting('fireout');
-    this.banner('首領夜失敗', `營火被撲滅了……${'4 秒後回到第 ' + day + ' 天早上重來'}`, true);
+    this.breakIn('森冠巨龜'); // the same penalty as any break-in
+    this.banner('營火被撲滅了', '森冠巨龜退回霧裡了，今晚還會再來', true);
     setTimeout(() => {
-      try {
-        const snap = JSON.parse(localStorage.getItem('bf.snap') ?? 'null');
-        if (snap?.data) {
-          for (const k of Object.keys(localStorage)) if (k.startsWith('bf.') && !KEEP.includes(k)) localStorage.removeItem(k);
-          for (const [k, v] of Object.entries(snap.data as Record<string, string>)) if (!KEEP.includes(k)) localStorage.setItem(k, v);
-        }
-      } catch { /* nothing to restore */ }
-      location.reload();
-    }, 4000);
+      this.fade.classList.add('on');
+      setTimeout(() => {
+        this.hour = 6; this.morning(); this.fireLost = false;
+        this.fade.classList.remove('on');
+      }, 700);
+    }, 2500);
   }
   private startNight() {
     this.nightStarted = true; this.cheered = false; this.onNightStart?.();
     tipHold('raid', '夜襲開始'); // the first night: what is at stake (shown once)
     if (this.planDay !== this.day) this.makePlan();
     // no morning copy for today (old save, or first boot this day): take one now so a loss repeats this night
-    try { if (this.bossReady() && !this.chapterClear && JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day !== this.day) { this.save(); this.snapshot(false); } } catch { /* ignore */ }
+    try { localStorage.removeItem('bf.snap'); } catch { /* the old rewind copy is no longer used */ }
     this.defense.start();
     this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
   }
@@ -795,7 +784,7 @@ export class Camp {
     this.battle.dayXp = 0;
     this.battle.save();
     this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? ((this.lv.house ?? 0) >= 1 ? '營地被翻亂了（昨晚被闖 3 次以上：留守產出減半；有舊屋可睡，回復不扣）' : '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）') : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ? OPEN_TODAY[this.day] + (this.openFocus() ? '（按 B 查看）' : '') : '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
-    this.save(); this.snapshot();
+    this.save();
   }
 
   // ------------------------------------------------------------------ building menus (F)
