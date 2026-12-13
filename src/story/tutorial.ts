@@ -3,7 +3,7 @@
 // Every step shown is also kept under F1 → 提示.
 import * as THREE from 'three';
 import type { Camp } from '../camp/camp';
-import type { Battle } from '../battle/battle';
+import { spById, type Battle } from '../battle/battle';
 import type { Explore } from '../world/explore';
 import type { Wildlife, Wild } from '../world/wildlife';
 import { SPECIES } from '../creatures/species';
@@ -24,6 +24,7 @@ export class Tutorial {
   private got = { wood: 0, stone: 0 }; private last = { wood: 0, stone: 0 };
   private hint = ''; private charged = false; private cmdT = 0;
   private partyN = 0;
+  private arrow: THREE.Mesh | null = null;
   private steps: Step[];
 
   constructor(private c: Ctx) {
@@ -54,6 +55,7 @@ export class Tutorial {
       this.charged = true; c.slow(1.5); this.hint = `敵人頭上出現「！」在蓄力！按 ${K('Z')} 丟石頭打斷`;
     };
     camp.tutLine = () => this.line();
+    battle.tutLock = () => this.locked;
   }
   get on() { return this.s.on; }
   private save() { try { localStorage.setItem('bf.tut', JSON.stringify(this.s)); } catch { /* ignore */ } }
@@ -68,6 +70,20 @@ export class Tutorial {
     const p = this.c.player.p, a = Math.random() * Math.PI * 2, sp = SPECIES.find(x => x.id === 'mossshell') ?? SPECIES[0];
     this.foe = this.c.wild.spawnAt(sp, 1, p.x + Math.cos(a) * 6, p.z + Math.sin(a) * 6, { tut: true });
   }
+  private already(st: Step) {
+    const { explore, battle } = this.c, read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
+    switch (st.id) {
+      case 'gather': return explore.inv.wood >= 3 && explore.inv.stone >= 3;
+      case 'tame': return battle.party.some(m => !spById(m.sp).partner);
+      case 'crest': return (read('bf.emblem')?.taken?.length ?? 0) > 1;
+      case 'board': return Object.keys(read('bf.ch1q')?.q ?? {}).length > 0;
+      case 'posts': return (read('bf.layout')?.fences?.length ?? 0) > 0;
+      case 'beacon': return (read('bf.beacons')?.length ?? 0) > 0;
+      default: return st.id !== 'move' && st.id !== 'fight' && st.id !== 'dusk' && st.done(this);
+    }
+  }
+  /** fight/tame steps: Z only picks the tutorial beast (battle.tutLock) */
+  get locked() { return !!this.cur && (this.cur.id === 'fight' || this.cur.id === 'tame') && !!this.foe && this.c.wild.list.includes(this.foe); }
   foeGone() { return !!this.foe && !this.c.wild.list.includes(this.foe); }
   respawn() { this.foe = null; this.spawnFoe(); return false; }
 
@@ -83,10 +99,20 @@ export class Tutorial {
         : this.cmdT < 9 ? `右下是技能欄：${K('Q')} 閃躲；指令 ${K('1')}–${K('3')} 在紋章盤點出來後就能按`
         : `敵人頭上出現「！」就是在蓄力，這時按 ${K('Z')} 丟石頭能打斷`;
     }
+    // the tutorial beast: a bobbing gold arrow over it, and no other wild beast within 15 m while the step runs
+    if (this.locked) {
+      const f = this.foe!, fp = f.c.root.position;
+      if (!this.arrow) { this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd23a').multiplyScalar(2), toneMapped: false })); this.arrow.rotation.x = Math.PI; }
+      if (this.arrow.parent !== f.c.root) f.c.root.add(this.arrow);
+      this.arrow.position.y = f.c.height + 0.7 + Math.sin(performance.now() / 250) * 0.12; this.arrow.visible = !f.battle;
+      for (const w of [...this.c.wild.list]) if (w !== f && !w.battle && !w.lord && !w.kin && !w.raid && w.c.root.position.distanceTo(fp) < 15) { this.c.wild.release(w); w.c.dispose(); }
+    } else if (this.arrow?.parent) this.arrow.removeFromParent();
     this.t -= dt; if (this.t > 0) return; this.t = 0.3;
     if (!this.cur) {
       const next = this.steps.find(x => !this.s.done.includes(x.id) && x.day <= camp.day);
       if (!next) return;
+      // already done before its turn (a board opened earlier, a storehouse already built…): tick it off without starting it
+      if (this.already(next)) { this.s.done.push(next.id); this.save(); return; }
       this.cur = next; this.hint = ''; this.cmdT = 0; next.enter?.(this);
       tipSeen('tut_' + next.id);
     }

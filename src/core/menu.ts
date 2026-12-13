@@ -172,7 +172,7 @@ export class GameMenu {
         return `<div class="k${off ? ' off' : ''}"><span class="caps">${off ? caps.replace(/class="key/g, 'class="key off') : caps}</span><span>${what}</span>${open !== undefined && (off || this.title) ? `<span class="when">第 ${open} 天開放</span>` : ''}</div>`;
       }).join('')}</section>`).join('')}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
     } else if (p === 'tutq') {
-      h = `<div class="pmenu"><h2>新手教學</h2><div class="sub">教學會寫在畫面上方的目標框，一步一步帶你玩第 1–3 天。<br>跳過的話，只有第一次做某件事時會跳小卡。</div>
+      h = `<div class="pmenu"><h2>新手教學</h2><div class="sub">教學會寫在畫面上方的目標框，一步一步帶你玩<span style="white-space:nowrap">前 3 天</span>。<br>跳過的話，只有第一次做某件事時會跳小卡。</div>
         <button class="pbtn" data-act="newtut">跟著教學開始</button><button class="pbtn" data-act="newskip">跳過教學</button><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回</div></div>`;
     } else if (p === 'confirm') {
       h = `<div class="pmenu"><h2>新遊戲</h2><div class="sub">會覆蓋現有存檔（設定會保留）</div>

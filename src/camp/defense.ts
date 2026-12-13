@@ -213,7 +213,7 @@ export class Defense {
   useFineStone?: () => boolean;
   /** Set by the camp: the wall's level (fence budget +2 at Lv2 and Lv3) and every building plot (posts and fences keep off them). */
   wallLv?: () => number;
-  plots?: () => { x: number; z: number }[];
+  plots?: () => { x: number; z: number; name?: string }[];
   /** fence segments allowed: 6 without the 圍牆工坊, 10 at Lv1, +2 at Lv2, +2 more at Lv3 */
   segBudget() { const w = this.wallBuilt?.() ?? this.wallLv?.() ?? 0; return w < 1 ? 6 : LAYOUT.baseSegs + (w >= 2 ? 2 : 0) + (w >= 3 ? 2 : 0); }
   /** Set by the camp: the wall workshop's level even while damaged (the segment budget doesn't drop on a break-in). */
@@ -295,7 +295,8 @@ export class Defense {
     const r = Math.hypot(x - CAMP.x, z - CAMP.z), [lo, hi] = sl.kind === 'melee' ? LAYOUT.melee : LAYOUT.high;
     if (r < lo) return `太靠近營火（${lo}–${hi} 公尺）`;
     if (r > hi) return `離營火太遠（${lo}–${hi} 公尺）`;
-    if (inHouse(x, z, 1.6) || (this.plots?.() ?? []).some(b => Math.hypot(b.x - x, b.z - z) < 2.8)) return '壓到建築';
+    if (inHouse(x, z, 1.6)) return '壓到房子';
+    { const b = (this.plots?.() ?? []).find(b => Math.hypot(b.x - x, b.z - z) < 2.8); if (b) return `壓到${b.name ?? '建築'}`; }
     if (this.fences.some(f => segDist(f, x, z) < 1.4)) return '跟柵欄重疊';
     for (const o of this.slots) {
       if (o === sl) continue; const d = Math.hypot(o.x - x, o.z - z);
@@ -318,7 +319,8 @@ export class Defense {
     if (this.fences.length >= this.segBudget()) return `段數用完了（${this.segBudget()} 段）`;
     if (this.explore.inv.wood < LAYOUT.segWood || this.explore.inv.stone < LAYOUT.segStone) return `材料不夠（每段 木材 ${LAYOUT.segWood}、石材 ${LAYOUT.segStone}）`;
     const seg = { x, z, rot }, pts = Array.from({ length: 13 }, (_, i) => { const [ux, uz] = vec(rot), t = (i / 12 - 0.5) * LAYOUT.seg; return { x: x + ux * t, z: z + uz * t }; });
-    if (pts.some(q => inHouse(q.x, q.z, 0.6) || (this.plots?.() ?? []).some(b => Math.hypot(b.x - q.x, b.z - q.z) < 2.2))) return '壓到建築';
+    if (pts.some(q => inHouse(q.x, q.z, 0.6))) return '壓到房子';
+    { const b = (this.plots?.() ?? []).find(b => pts.some(q => Math.hypot(b.x - q.x, b.z - q.z) < 2.2)); if (b) return `壓到${b.name ?? '建築'}`; }
     if (this.slots.some(o => segDist(seg, o.x, o.z) < 1.4)) return '跟防守點重疊';
     // overlapping another segment (touching at the ends is how they join)
     for (const f of this.fences) { if (Math.hypot(f.x - x, f.z - z) < 0.5) return '跟柵欄重疊'; if (pts.slice(2, -2).some(q => segDist(f, q.x, q.z) < 0.35)) return '跟柵欄重疊'; }

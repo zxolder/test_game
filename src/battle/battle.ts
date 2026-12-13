@@ -126,6 +126,8 @@ const SLOTS: [number, number][] = [[-1.2, 1.1], [1.2, 1.1], [0, 2.1], [-2.1, 2.4
 export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 
 interface Unit {
+  /** contract window: seconds our beasts still hold back the last hit (undefined = not opened yet) */
+  cw?: number;
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
   mana: number; cd: number; target?: Unit; alive: boolean; speed: number; lunge: number; hit: number; base: number;
   member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** last unit that hit it (KO credit) */ by?: Unit;
@@ -180,6 +182,17 @@ export class Battle {
   private layer = document.createElement('div');
   private panel = document.createElement('div');
   private hint = document.createElement('div');
+  private bagT = 0;
+  /** the fight hint bar slides up when it would cover the bag button */
+  private dodgeBag(dt: number) {
+    if ((this.bagT -= dt) > 0) return; this.bagT = 0.25;
+    const h = this.hint, b = document.querySelector('.bag-btn'); h.style.bottom = '';
+    if (!b || h.style.display === 'none') return;
+    const r = b.getBoundingClientRect(), q = h.getBoundingClientRect();
+    if (r.width && q.left < r.right && q.right > r.left && q.bottom > r.top && q.top < r.bottom) {
+      const z = parseFloat(getComputedStyle(h).zoom) || 1; h.style.bottom = `${(innerHeight - r.top + 6) / z}px`;
+    }
+  }
   private banner = document.createElement('div');
   private cool = 0;
   private lastDir = new THREE.Vector3(0, 0, 1);
@@ -194,6 +207,8 @@ export class Battle {
   /** a foe starts winding up a skill (tutorial: slow-mo and the stone hint) */
   onFoeCharge?: () => void;
   onStart?: () => void;
+  /** set by the tutorial: during its fight/tame steps only the tutorial beast can be challenged */
+  tutLock?: () => boolean;
   /** first-time hints as they become useful: tame (foe under 40%), ko (own beast falls), cmd, slash */
   onHint?: (k: 'tame' | 'ko' | 'cmd' | 'slash') => void;
   /** the weakest wild foe's health fraction, or null outside a fight (tutorial: contract hint) */
@@ -225,7 +240,7 @@ export class Battle {
     for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember({ ...d, apt: d.apt ?? (store.get('bf.party', null) ? oldAptitude(d.seed) : aptitude(d.seed)), log: d.log ?? { day: 0, place: '', ko: 0, out: 0, boss: 0 } }, player.p);
     addEventListener('keydown', e => {
       if (e.code === 'Space') e.preventDefault();
-      if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else this.challenge(); }
+      if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else if (this.tutLock?.() && !this.nearestWild(6)) this.toast('先找頭上有金色箭頭的那隻小契獸', '#ffd27a'); else this.challenge(); }
       if (e.code === 'KeyC') { if (this.active) this.contract(); else this.adoptNear(); }
       if (e.code === 'KeyX' && this.active) this.finish('flee');
     });
@@ -311,7 +326,8 @@ export class Battle {
   // ------------------------------------------------------------------ encounters
   private nearestWild(max: number) {
     const p = this.player.p; let best: Wild | null = null, bd = max;
-    for (const w of this.wild.list) { const d = w.c.root.position.distanceTo(p); if (d < bd && !w.battle && !w.tame) { bd = d; best = w; } }
+    const lock = this.tutLock?.() ?? false;
+    for (const w of this.wild.list) { const d = w.c.root.position.distanceTo(p); if (d < bd && !w.battle && !w.tame && (!lock || w.tut)) { bd = d; best = w; } }
     return best;
   }
 
@@ -326,7 +342,7 @@ export class Battle {
     // a nest lord fights only with its kin (no passers-by)
     const nest = w.lord ?? w.kin;
     const foes = nest ? [w, ...this.wild.list.filter(o => o !== w && !o.battle && (o.lord === nest || o.kin === nest) && o.c.root.position.distanceTo(q) < 8)].slice(0, 2)
-      : [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && !o.lord && !o.kin && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
+      : w.tut ? [w] : [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && !o.lord && !o.kin && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
     this.units = [];
     this.party.forEach(m => { if (m.hp > 0 && !m.stay && !m.away && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     // everyone is on a night post: they leave it to help rather than let you fight alone
@@ -367,6 +383,10 @@ export class Battle {
     if (known && f.berry && !BERRY_OK.includes(sp.id)) c *= 0.5;
     return Math.max(0.01, Math.min(0.95, c));
   }
+  /** a wild foe the hero could contract right now: an offering it accepts is in the bag, and the party/den has room */
+  private canBind(t: Unit) {
+    return !!t.wild && !t.boss && this.party.length < this.outMax() + this.stayMax() && this.foods().some(f => !this.gate(t, f));
+  }
   /** rare beasts need at least a campfire dish, legendary ones a recipe dish */
   private gate(u: Unit, f: Offer) { const r = u.c.species.rarity ?? 0, need = r >= 3 ? 2 : r >= 2 ? 1 : 0; return f.tier >= need ? '' : `${RARITY[r].name}契獸至少要${TIER_NAME[need]}`; }
   /** C: the fight stops and a list of what you can feed it opens; the pick is judged at once (fail = the fight goes on) */
@@ -382,9 +402,12 @@ export class Battle {
     const el = document.createElement('div'); el.className = 'offer-wrap';
     const sp = u.c.species, fav = favOf(sp.id);
     const card = (f: Offer, i: number) => {
-      const no = this.gate(u, f), r = Math.round(this.chance(u, f, known) * 100), loved = known && !!fav && f.id === dishId(fav.id);
+      const no = this.gate(u, f), base = this.chance(u, f, false), loved = known && !!fav && f.id === dishId(fav.id);
+      // liking not known yet: a range (berries: half for a beast that won't eat them … full; dishes: as is … +25% if it is the favourite)
+      const lo = known ? this.chance(u, f) : f.berry ? Math.max(0.01, base * 0.5) : base, hi = known ? lo : f.berry ? base : Math.min(0.95, base + 0.25);
+      const r = Math.round((lo + hi) / 2 * 100), txt = known || Math.round(lo * 100) === Math.round(hi * 100) ? `${Math.round(lo * 100)}%` : `${Math.round(lo * 100)}–${Math.round(hi * 100)}%`;
       return `<button class="ocard${no ? ' off' : ''}${loved ? ' fav' : ''}" data-i="${i}"><img class="oi" src="${iconURL(f.icon, 4)}" alt=""><i class="ocount">×${f.n}</i><b class="on">${f.name}</b><span class="otier">${TIER_NAME[f.tier]}</span>` +
-        `<span class="orate ${no ? '' : r >= 60 ? 'hi' : r >= 30 ? 'mid' : 'lo'}">${no ? '—' : `${r}%${known ? '' : '<q>＋?</q>'}`}</span>${no ? `<span class="owhy">${no}</span>` : ''}${loved ? `<img class="oheart" src="${iconURL('fav', 2)}" alt="">` : ''}</button>`;
+        `<span class="orate ${no ? '' : r >= 60 ? 'hi' : r >= 30 ? 'mid' : 'lo'}">${no ? '—' : txt}</span>${no ? `<span class="owhy">${no}</span>` : ''}${loved ? `<img class="oheart" src="${iconURL('fav', 2)}" alt="">` : ''}</button>`;
     };
     el.innerHTML = `<div class="offer"><div class="ohd"><b>選擇供品</b><span class="otgt">${u.c.name} Lv${u.c.level} · ${RARITY[sp.rarity ?? 0].name}</span>${likeHTML(sp.id)}<em class="opause">遊戲暫停</em></div>` +
       `<div class="ocards">${list.map(card).join('')}</div><div class="oft"><span><kbd>←</kbd><kbd>→</kbd>選擇</span><span><kbd>Enter</kbd>送出</span><span><kbd>Esc</kbd>不送</span></div></div>`;
@@ -733,6 +756,7 @@ export class Battle {
     const low = foes.find(u => u.hp / u.max <= this.bindAt(u));
     this.hint.innerHTML = this.casting ? `締約施法中…（別走動、別被打中）`
       : `<kbd>Z</kbd> ${perk('slash') ? '投石／近身揮劍' : '投石'}${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
+    this.dodgeBag(dt);
     this.tickCasting(dt); this.tickStones(dt);
 
     for (const u of this.units) {
@@ -750,7 +774,7 @@ export class Battle {
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
-      u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
+      u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt; if (u.cw && u.cw > 0) u.cw -= dt;
       // 殘火: a stone leaves it burning (3 s, a fifth of the hero's stone a second)
       if (u.burn && u.burn > 0) { u.burn -= dt; u.hp -= stoneAtk(u.c.level) * HERO.atk * 0.2 * dt; if (u.hp <= 0) { this.ko(u); continue; } }
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
@@ -969,6 +993,14 @@ export class Battle {
     if (t.cm) dmg = Math.max(1, Math.round(dmg * t.cm.hurt * (u.range > 2 ? t.cm.ranged : 1)));
     if (t.side === 0) dmg = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_cover') && t.c.root.position.distanceTo(this.player.p) < 5 ? 0.91 : 1) * (perk('n_lamp') && this.isNight?.() ? 0.92 : 1))); // 調和 / 掩護 / 夜燈
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
+    // contract window: once a wild foe that can be contracted right now drops into range, our beasts hold back the last hit for 3 s
+    if (u.side === 0 && t.side === 1 && t.cw === undefined && (t.hp - dmg) / t.max <= this.bindAt(t) && this.canBind(t)) {
+      t.cw = 3; this.toast(`${t.c.name} 快撐不住了！按 C 締約`, '#ffd27a');
+    }
+    if (u.side === 0 && t.side === 1 && (t.cw ?? 0) > 0 && this.canBind(t)) {
+      dmg = Math.min(dmg, Math.max(0, Math.ceil(t.hp) - 1));
+      if (!dmg) { this.float(t, '留手', '#ffe7a0'); return 0; }
+    }
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + (t.side === 1 ? hitEnergy(t as Unit & { hitWin?: number; hitE?: number }) : 8 * (t.cm?.energy ?? 1))); sfx(crit ? 'crit' : 'hit');
     if (uc && !skill) {
       if (uc.drain && KIND[u.c.species.id] !== 'drain') this.heal(u, dmg * uc.drain); // 螢傘之印 (not on top of 孢暗吸)

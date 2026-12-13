@@ -82,6 +82,8 @@ export class BeastCard {
     this.render(); if (!this.open) document.body.appendChild(this.el);
   }
   close() { this.el.remove(); this.fresh = false; }
+  get isOpen() { return this.el.isConnected; }
+  get box() { return this.el; }
   private go(d: number) { if (!this.list.length) return; this.cur = (this.cur + d + this.list.length) % this.list.length; this.fresh = false; this.confirm = false; this.render(); }
 
   private click(t: HTMLElement) {

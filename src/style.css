@@ -1005,3 +1005,4 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 /* the crest board fits the screen at any interface size: its box and the board canvas are measured in zoomed px */
 .crest { width: min(1120px, calc(96vw / var(--ui, 1.25))); max-height: calc(96vh / var(--ui, 1.25)); }
 .crest canvas { max-height: calc(96vh / var(--ui, 1.25) - 150px); }
+.ocard .orate { white-space: nowrap; } .ocard .orate:not(.hi):not(.mid):not(.lo) { font-size: 18px; }

@@ -292,7 +292,7 @@ export class Camp {
       buildings: () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
     });
     this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
-    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && this.onGround(o.id)).map(o => ({ x: o.x, z: o.z }));
+    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && this.onGround(o.id)).map(o => ({ x: o.x, z: o.z, name: BUILDINGS.find(b => b.id === o.id)?.name }));
     this.defense.towerLv = () => this.lv.tower ?? 0;
     this.defense.towerOk = () => !this.damaged.includes('tower');
     this.defense.wallBuilt = () => this.lv.wall ?? 0;
@@ -301,6 +301,7 @@ export class Camp {
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => `木材 ${this.explore.inv.wood}、石材 ${this.explore.inv.stone}`,
       block: tab => this.placeWhy(tab), whereWhy: (id, x, z) => this.towerWhy(x, z, id), moveTo: (id, x, z) => this.moveTo(id, x, z), label: id => this.moveLabel(id),
+      feet: () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && this.onGround(o.id)).map(o => ({ x: o.x, z: o.z, r: 2.3 })),
     });
     const host: UIHost = {
       ids: ['campfire', 'house', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
@@ -365,7 +366,15 @@ export class Camp {
     this.card.move = (m, to) => this.roster.move(m, to);
     this.card.lootCount = id => this.bag.loot[id] ?? 0;
     this.card.changed = () => { if (this.roster.open) this.roster.render(); };
-    battle.onFresh = m => this.card.show(m, true); battle.dayNow = () => this.day;
+    // a new partner's card: the game waits, and it folds away by itself after 4 s (or any key; a click keeps it open)
+    battle.onFresh = m => {
+      this.card.show(m, true); battle.paused = true;
+      const end = (shut: boolean) => { clearTimeout(t); removeEventListener('keydown', key, true); this.card.box.removeEventListener('pointerdown', grab); battle.paused = false; if (shut && this.card.isOpen) this.card.close(); };
+      const key = (e: KeyboardEvent) => { e.stopImmediatePropagation(); e.preventDefault(); end(true); };
+      const grab = () => end(false);
+      const t = setTimeout(() => end(true), 4000);
+      addEventListener('keydown', key, true); this.card.box.addEventListener('pointerdown', grab);
+    }; battle.dayNow = () => this.day;
     battle.onRelease = m => {
       this.defense.forget(m);
       const id = baseMat(spById(m.sp)), n = this.bag.addLoot(id, 2);
@@ -564,7 +573,8 @@ export class Camp {
     const r = Math.hypot(x - CAMP.x, z - CAMP.z), [r0, r1] = near(id);
     if (r < r0) return `離營火太近（至少 ${r0} 公尺）`;
     if (r > r1) return `離營火太遠（最多 ${r1} 公尺）`;
-    if (this.plots.some(o => o.id !== id && o.id !== 'house' && this.onGround(o.id) && Math.hypot(o.x - x, o.z - z) < 4.6)) return '壓到其他建築';
+    const hit = this.plots.find(o => o.id !== id && o.id !== 'house' && this.onGround(o.id) && Math.hypot(o.x - x, o.z - z) < 4.6);
+    if (hit) return `壓到${BUILDINGS.find(b => b.id === hit.id)?.name ?? '其他建築'}`;
     if (inHouse(x, z, 2.4)) return '壓到房子';
     if (Math.hypot(x - CAMP.x - 4, z - CAMP.z) < 2.6) return '壓到委託板';
     if (this.defense.slots.some(o => Math.hypot(o.x - x, o.z - z) < 3)) return '壓到防守點';
