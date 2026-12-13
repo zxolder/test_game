@@ -112,8 +112,8 @@ const store = {
 
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number }
-export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** 守護 shield at night */ shield?: number; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number; /** 「當替補」 off in the overview */ nosub?: boolean }
+export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** 守護 shield at night */ shield?: number; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean; /** knocked out in a camp fight: resting by the fire, out for the night */ rest?: boolean; /** a bench beast that came in for a downed one of the hero's party tonight */ joined?: boolean }
 // a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
   { sp: 'hearthbadger', lv: 1, xp: 0, seed: 11, shiny: false, hp: -1, form: 0 },
@@ -126,6 +126,10 @@ const SLOTS: [number, number][] = [[-1.2, 1.1], [1.2, 1.1], [0, 2.1], [-2.1, 2.4
 export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 
 interface Unit {
+  /** a bench beast running in from the fire (no attacking on the way) */
+  runIn?: boolean;
+  /** which spot in the line-up it holds (subs inherit it: one swap per spot per 20 s) */
+  pkey?: string;
   /** contract window: seconds our beasts still hold back the last hit (undefined = not opened yet) */
   cw?: number;
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
@@ -276,7 +280,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -351,7 +355,7 @@ export class Battle {
     // everyone is on a night post: they leave it to help rather than let you fight alone
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
-    this.active = true; this.outcome = ''; this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
+    this.active = true; this.outcome = ''; this.vacant = []; this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }
@@ -724,7 +728,7 @@ export class Battle {
         if (Math.hypot(bx - g.x, bz - g.z) > 0.3) g.set(bx, 0, bz);
         m.c.update(dt, time, 0); return;
       }
-      if (m.stay) {
+      if (m.stay && !m.joined) {
         // staying at camp: wait by the beast den
         const i = this.party.filter(o => o.stay).indexOf(m), hx = this.home.x + (i % 3) * 1.3 - 1.3, hz = this.home.z + Math.floor(i / 3) * 1.3;
         if (Math.hypot(hx - g.x, hz - g.z) > 0.3) g.set(hx, 0, hz);
@@ -759,7 +763,7 @@ export class Battle {
     const low = foes.find(u => u.hp / u.max <= this.bindAt(u));
     this.hint.innerHTML = this.casting ? `締約施法中…（別走動、別被打中）`
       : `<kbd>Z</kbd> ${perk('slash') ? '投石／近身揮劍' : '投石'}${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
-    this.dodgeBag(dt);
+    this.dodgeBag(dt); this.fillBench();
     this.tickCasting(dt); this.tickStones(dt);
 
     for (const u of this.units) {
@@ -788,6 +792,13 @@ export class Battle {
         u.charge -= dt; u.c.flash(0.5);
         if (u.charge <= 0) { u.charge = 0; u.mana = 0; const t = u.target?.alive ? u.target : this.pick(u); if (t) { const dl = u.c.act('skill'); if (dl > 0) setTimeout(() => { if (this.active && u.alive && !this.outcome) this.cast(u, t.alive ? t : this.pick(u) ?? t); }, dl * 1000); else this.cast(u, t); } }
         u.c.update(dt, time, 0); this.place(u); continue;
+      }
+      if (u.runIn) {
+        // a bench beast on its way from the fire: 3.4 m/s, no attacking until it reaches the hero
+        const gp = g.position, dx = p.x - gp.x, dz = p.z - gp.z, d = Math.hypot(dx, dz);
+        if (d > 1.8) { const v = Math.min(d - 1.7, dt * 3.4); gp.x += dx / d * v; gp.z += dz / d * v; turnTo(g, Math.atan2(dx, dz), dt * 8); u.c.update(dt, time, 1.5); }
+        else u.runIn = false;
+        this.place(u); continue;
       }
       const sk = u.slow > 0 ? 0.7 : 1;
       // foes go for the beasts, but hit you when you come within 2 m
@@ -871,7 +882,7 @@ export class Battle {
   get focus() { return this.active ? this.center : null; }
 
   private pick(u: Unit) {
-    const foes = this.units.filter(o => o.side !== u.side && o.alive);
+    const foes = this.units.filter(o => o.side !== u.side && o.alive && !o.runIn);
     let best: Unit | undefined, bs = 1e9;
     for (const o of foes) {
       const d = o.c.root.position.distanceTo(u.c.root.position) - (mult(u.el, o.el) > 1 ? 2 : 0);
@@ -1031,9 +1042,30 @@ export class Battle {
     if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.c.stand(); t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
     t.hp = 0; t.alive = false; t.charge = 0; t.c.act('down'); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
     if (t.by?.cm?.kill && t.by.alive && t.side !== t.by.side) this.heal(t.by, t.by.max * t.by.cm.kill); // roll: heal on a KO
-    if (t.member) { t.member.hp = 0; this.onHint?.('ko'); }
+    if (t.member) { t.member.hp = 0; this.onHint?.('ko'); if (this.campFight()) this.benchOut(t); }
     else if (t.by?.member?.log) t.by.member.log.ko++;
     else if (t.c.fogged) { t.c.unfog(); t.fled = true; } // the fog blows away and the little beast runs
+  }
+  // ---- bench (camp fights only): a beast staying at camp comes in for one that falls
+  private vacant: { key: string; who: string }[] = [];
+  private swapAt = new Map<string, number>();
+  private campFight() { return Math.hypot(this.center.x - CAMP.x, this.center.z - CAMP.z) < 16; }
+  /** staying at camp, not on a post, not out on a beacon, over half health, 「當替補」 on — in overview order */
+  bench() { return this.party.filter(m => m.stay && !m.joined && !m.rest && !m.away && !m.walking && !m.post && !m.nosub && m.hp > memberStats(m).max * 0.5 && !this.units.some(u => u.member === m)); }
+  private benchOut(t: Unit) {
+    t.c.root.position.set(CAMP.x + 1.6 + Math.random(), 0, CAMP.z + 1.2 + Math.random()); // carried back to the fire
+    this.vacant.push({ key: t.pkey ?? String(t.member!.seed), who: t.member!.c.name });
+    if (!this.bench().length) this.toast(`${t.member!.c.name} 倒下了，抬回營火休息`, '#ff8a7a');
+  }
+  private fillBench() {
+    for (const v of [...this.vacant]) {
+      const at = this.swapAt.get(v.key); if (at !== undefined && performance.now() / 1000 - at < 20) continue;
+      const m = this.bench()[0]; if (!m) return;
+      this.vacant.splice(this.vacant.indexOf(v), 1); this.swapAt.set(v.key, performance.now() / 1000);
+      m.c.root.position.set(CAMP.x, 0, CAMP.z + 1);
+      const u = this.unit(m.c, 0, m.hp, { member: m }); u.runIn = true; u.pkey = v.key; this.units.push(u);
+      this.toast(`${v.who} 倒下，${m.c.name} 上場`, '#ffe7a0'); this.renderParty();
+    }
   }
   private heal(t: Unit, amt: number) {
     const a = Math.round(Math.min(t.max - t.hp, amt * this.healMul)); if (a <= 0) return;
@@ -1110,7 +1142,7 @@ export class Battle {
   // ------------------------------------------------------------------ UI
   renderParty() {
     const h = this.hero;
-    this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + `<div class="pm hero ${h.hp <= 0 || h.down > 0 ? 'down' : ''}"><div>主角${this.heroTag?.() ?? ''} <small>${Math.ceil(h.hp)} / ${h.max}</small></div><div class="hp"><i style="width:${(h.hp / h.max) * 100}%"></i></div></div>` + this.party.filter(m => !m.stay && !m.away).map(m => {
+    this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + `<div class="pm hero ${h.hp <= 0 || h.down > 0 ? 'down' : ''}"><div>主角${this.heroTag?.() ?? ''} <small>${Math.ceil(h.hp)} / ${h.max}</small></div><div class="hp"><i style="width:${(h.hp / h.max) * 100}%"></i></div></div>` + this.party.filter(m => (!m.stay || m.joined || this.units.some(u => u.member === m && u.side === 0)) && !m.away).map(m => {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
       return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small></div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>

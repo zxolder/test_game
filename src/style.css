@@ -1006,3 +1006,5 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 .crest { width: min(1120px, calc(96vw / var(--ui, 1.25))); max-height: calc(96vh / var(--ui, 1.25)); }
 .crest canvas { max-height: calc(96vh / var(--ui, 1.25) - 150px); }
 .ocard .orate { white-space: nowrap; } .ocard .orate:not(.hi):not(.mid):not(.lo) { font-size: 18px; }
+.roster .subtog { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; cursor: pointer; background: rgba(255,255,255,.08); color: #b8ad98; }
+.roster .subtog.on { background: rgba(124,255,138,.15); color: #9fe8a6; }
