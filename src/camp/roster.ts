@@ -11,6 +11,8 @@ import type { BeastCard } from './beastCard';
 type Col = 'out' | 'stay' | 'away';
 const COLS: [Col, string][] = [['out', '出營'], ['stay', '留守'], ['away', '派駐']];
 
+/** test-only controls show with ?dev in the address */
+const DEV = /[?&]dev\b/.test(location.search);
 export class Roster {
   private el = document.createElement('div');
   private drag: Member | null = null;
@@ -128,6 +130,6 @@ export class Roster {
         return `<div class="job ${built ? '' : 'off'} ${w ? 'busy' : ''}" data-job="${j.id}"><b>${j.name}</b>${j.els.map(e => `<span class="el" style="--c:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</span>`).join('')}
           <div class="st">${built ? j.effect : '還沒蓋'}</div><div class="who">${w ? `${w.c.name} <button data-unjob="${j.id}">✕</button>` : built ? '（空）' : ''}</div></div>`;
       }).join('')}</div></div>
-      <footer><kbd>Tab</kbd> 開關 · ♥ 羈絆：一起出營、吃料理、首領夜並肩作戰會增加<button class="reset" data-reset title="測試用">測試：全部回到 Lv1</button></footer>`;
+      <footer><kbd>Tab</kbd> 開關 · ♥ 羈絆：一起出營、吃料理、首領夜並肩作戰會增加${DEV ? '<button class="reset" data-reset title="測試用">測試：全部回到 Lv1</button>' : ''}</footer>`;
   }
 }

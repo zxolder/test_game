@@ -296,7 +296,7 @@ export class Explore {
   private renderInv(flash?: Res) {
     const el = this.ui.querySelector('.inv')!;
     el.innerHTML = (Object.keys(RES_INFO) as Res[]).map(r =>
-      `<span class="${r === flash ? 'flash' : ''}" title="${RES_INFO[r].name}"><img src="${iconURL(r, 2)}" alt="">${RES_INFO[r].name} <b>${this.inv[r]}</b></span>`).join('');
+      `<span class="${r === flash ? 'pop' : ''}" title="${RES_INFO[r].name}"><img src="${iconURL(r, 2)}" alt="">${RES_INFO[r].name} <b>${this.inv[r]}</b></span>`).join('');
   }
 
   private toast(text: string, color: string) {

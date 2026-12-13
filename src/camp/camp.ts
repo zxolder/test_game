@@ -98,6 +98,7 @@ const MOVABLE = ['den', 'storage', 'forge', 'farm', 'wall', 'tower'];
 const NEAR_R: Record<string, [number, number]> = { tower: [6, 24] };
 const near = (id: string) => NEAR_R[id] ?? [3.8, 16];
 /** the old starting beasts (not 「new」 for the day-1 goal) */
+/** an old save's starters (new saves start with the partner beasts, which never count, so wild 苔甲龜 etc. count there) */
 const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
 const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
@@ -1014,7 +1015,7 @@ export class Camp {
     if (this.day === 1 && !this.over) {
       if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
       const g: [string, boolean][] = [['蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造，再點地面放', (this.lv.storage ?? 0) > 0],
-        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !FIRST.has(m.sp) && !spById(m.sp).partner)], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
+        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !spById(m.sp).partner && !(this.battle.party.some(o => spById(o.sp).partner) ? false : FIRST.has(m.sp)))], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
     const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
