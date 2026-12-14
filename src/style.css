@@ -1103,3 +1103,19 @@ body.talking .quickbar { opacity: 0; pointer-events: none; }
 .logdock p { margin: 3px 0 0; color: #a89878; font-size: 11px; }
 .party { bottom: calc(max(84px * var(--ui, 1.25), var(--logdock, 0px) + 18px) / var(--ui, 1.25)); }
 body.talking .dock, body.talking .logdock { opacity: 0; pointer-events: none; }
+/* roster cards v2: name line / chip line, buttons stacked on the right, long columns scroll */
+.roster .card { align-items: stretch; }
+.roster .card .dot { align-self: center; }
+.roster .card .l1 { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; overflow: hidden; }
+.roster .card .l1 b { overflow: hidden; text-overflow: ellipsis; }
+.roster .card .l1 .dexlink { margin-left: auto; }
+.roster .card .l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 2px; }
+.roster .card .l2 .el { margin-left: 0; white-space: nowrap; }
+.roster .card .l2 .rar { background: color-mix(in srgb, var(--c) 22%, transparent); font-weight: 700; }
+.roster .card .l2 .hearts { margin-left: 2px; }
+.roster .card .shiny { color: #ffe46a; font-size: 10px; font-weight: 700; text-shadow: 0 0 6px rgba(255,228,106,.7); }
+.roster .card .btns { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; }
+.roster .card .btns button + button { margin-left: 0; }
+.roster .card .st { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster .col .clist { max-height: calc((100vh - 300px) / var(--ui, 1.25)); min-height: 120px; overflow-y: auto; padding-right: 2px; }
+.roster .card .l1 .dexlink { padding: 0 5px; font-size: 11px; line-height: 1.5; border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); color: #d8cdb8; }

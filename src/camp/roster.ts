@@ -118,16 +118,17 @@ export class Roster {
       const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>
-        <div class="main" title="點一下看資料卡"><b>${m.nick ?? m.c.name}</b> <button class="dexlink" data-dex="${m.sp}" title="看圖鑑">圖鑑</button> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
+        <div class="main" title="點一下看資料卡"><div class="l1"><b>${m.nick ?? m.c.name}</b>${m.shiny ? '<span class="shiny" title="閃光個體">✦閃光</span>' : ''} <small>Lv${m.lv}</small><button class="dexlink" data-dex="${m.sp}" title="看圖鑑">圖鑑</button></div>
+          <div class="l2"><span class="el" style="--c:${el.color}">${el.name}</span><span class="el rar" style="--c:${r.color}" title="稀有度">${r.name}</span><span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span><span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span></div>
           <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}${col === 'away' ? '' : ` <label class="subtog${m.nosub ? '' : ' on'}" data-sub="${m.seed}" title="留守時，營地戰鬥有契獸倒下會自動上場（生命要過半）">當替補 ${m.nosub ? '✗' : '✓'}</label>`}</div></div>
-        ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}"${this.pick === m ? ' class="picked"' : ''}>${this.pick === m ? '取消' : this.pick && !!this.pick.stay !== (col === 'stay') ? '互換' : col === 'out' ? '留守' : '出營'}</button>`}
+        <div class="btns">${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}"${this.pick === m ? ' class="picked"' : ''}>${this.pick === m ? '取消' : this.pick && !!this.pick.stay !== (col === 'stay') ? '互換' : col === 'out' ? '留守' : '出營'}</button>`}</div>
       </div>`;
     };
     this.el.innerHTML = `<header><h3>契獸總覽</h3><span>出營 ${out} / ${this.camp.outMax()} 隻${lock ? ' · 野外只能查看' : ' · 拖曳或按按鈕換人'}</span><button class="x" data-close>✕</button></header>
       <div class="cols">${COLS.map(([c, name]) => {
         const list = party.filter(m => this.where(m) === c);
         const max = c === 'out' ? ` / ${this.camp.outMax()}` : c === 'stay' ? ` / ${this.camp.stayMax()}` : '';
-        return `<div class="col" data-col="${c}"><h4>${name} <small>${list.length}${max}</small></h4>${list.map(card).join('') || '<p class="empty">（空）</p>'}</div>`;
+        return `<div class="col" data-col="${c}"><h4>${name} <small>${list.length}${max}</small></h4><div class="clist">${list.map(card).join('') || '<p class="empty">（空）</p>'}</div></div>`;
       }).join('')}</div>
       <div class="jobs"><h4>留守工作 <small>把留守的契獸拖到建築上，或按「工作」</small></h4><div class="jgrid">${JOBS.map(j => {
         const built = (this.camp.lv[j.id] ?? 0) > 0, w = party.find(m => m.job === j.id);
