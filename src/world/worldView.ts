@@ -30,6 +30,8 @@ import { mouseSens } from '../core/settings';
 import { inside } from './island';
 import { CAMP } from './zones';
 import { dexOpen, openDex } from '../camp/dexView';
+/** windows that stop game time while open (building card/menus, B panel, overview, bag, crest board, quests, log) */
+const PAUSE_WIN = '.bldcard, .menu, .bpanel, .roster, .bag, .crest, .qpanel, .logp, .bcard-wrap';
 import { logClock, mountQuickbar, toggleLog } from '../core/battleLog';
 import { SINK_R } from './sink';
 import { toast } from '../core/toast';
@@ -168,7 +170,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   let time = 0, chunkT = 0;
   function frame() {
     // paused (title or a menu page): all game time stops, only the camera keeps drawing
-    const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open || tipHeld() || battle.paused || dexOpen() ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
+    const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open || tipHeld() || battle.paused || dexOpen() || !!document.querySelector(PAUSE_WIN) ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
     tune(real);
     // keyboard camera turn: E one way, Shift+E the other (Q is the dodge)
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);

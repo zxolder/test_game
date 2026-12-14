@@ -821,7 +821,7 @@ export class Camp {
       const rl = t.closest('[data-roll]') as HTMLElement | null; if (rl) { this.forgeSel = +rl.dataset.roll!; return this.renderMenu(); }
       if (t.closest('[data-reroll]') && this.forgeFor && this.forgeSel >= 0) { const msg = this.forgeReroll?.(this.forgeFor, this.forgeSel); if (msg) { this.menuMsg = msg; this.forgeFlash = this.forgeSel; this.renderMenu(); this.forgeFlash = -1; } }
     }); }
-    this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
+    this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu bmenu'; this.renderMenu(); document.body.appendChild(this.menuEl);
   }
   outMax() { return DEN_OUT[this.lv.den ?? 0] ?? 5; }
   stayMax() { return DEN_STAY[this.lv.den ?? 0] ?? 24; }
