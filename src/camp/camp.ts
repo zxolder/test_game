@@ -845,7 +845,13 @@ export class Camp {
       cost: d === 'soup' ? { berry: 3 } : d === 'skewer' ? { berry: 2, wood: 1 } : { berry: 2, crystal: 1 },
       run: () => { this.bag.add(d); return `做好了${DISH[d].name}，放進背包（按 I 查看、使用）`; },
     }));
-    else if (id === 'forge') this.opts = this.forgeFor ? this.forgeKinds(this.forgeFor) : party.filter(m => !m.away).map(m => {
+    else if (id === 'forge') this.opts = this.forgeFor ? (() => {
+      // 12/14: rare charms (巢主之印, 營火之心) first; under the three normal kinds they sat off-screen and looked lost
+      const m = this.forgeFor!, rare: typeof this.opts = this.forgeRare?.(m) ?? [], kinds: typeof this.opts = this.forgeKinds(m);
+      if (rare[0]) rare[0] = { ...rare[0], sect: '稀有護符（每隻 1 枚）' };
+      if (kinds[0]) kinds[0] = { ...kinds[0], sect: '一般護符（每隻 3 枚）' };
+      return [...rare, ...kinds];
+    })() : party.filter(m => !m.away).map(m => {
       const w = charmList(m);
       const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[rarOf(m)], st = memberStats(m);
       return { label: `<b>${m.nick ?? m.c.name}</b> <small class="lv">Lv${m.lv}</small><span class="fchip" style="--c:${el.color}">${el.name}</span><span class="fchip f" style="--c:${r.color}">${r.name}</span>${roleTag(m.sp)}${m.shiny ? '<span class="fshiny">✦閃光</span>' : ''}<span class="fst">生命 ${Math.round(st.max)} · 攻擊 ${Math.round(st.atk)} · 防禦 ${Math.round(st.def)}</span> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span>` +
@@ -860,7 +866,7 @@ export class Camp {
       }));
     }
     if (id === 'forge' && !this.forgeFor) this.opts.push(...(this.forgeExtra?.() ?? []));
-    if (id === 'forge' && this.forgeFor) { const m = this.forgeFor; this.opts.push(...(this.forgeRare?.(m) ?? []), { label: '← 返回契獸清單（Esc）', run: () => { this.forgeFor = undefined; this.menuMsg = ''; } }); }
+    if (id === 'forge' && this.forgeFor) { this.opts.push({ label: '← 返回契獸清單（Esc）', run: () => { this.forgeFor = undefined; this.menuMsg = ''; } }); }
     // dishes from beast ingredients (cooking spec v1): campfire ones show greyed until the level, recipe ones stay hidden until found
     if (id === 'campfire') {
       const fire = this.lv.campfire ?? 1, inv = this.explore.inv as Record<string, number>;

@@ -346,7 +346,7 @@ export class Chapter {
       out.push({ sect: sectNow ? '巢主之印' : undefined, label: `${rareImg(id, 24)} 打造「${L.name}」：${L.desc}，再隨機 2 條<small>${spById(sp).name}之核 1${have ? '' : `<span class="lack">（缺：打倒或締約${L.lord}會掉）</span>`}</small>`, cost: { crystal: 3 }, ok: have, cls: 'lack',
         run: () => {
           bag.takeLoot(core); (this.s.made ??= []).push(id); this.s.charms[id] = (this.s.charms[id] ?? 0) + 1; CHARM_ROLLS[id] = rollTwo(); saveRolls(); this.save();
-          return `打好了「${L.name}」：${L.desc}・${CHARM_ROLLS[id].map(n => ROLLS[n]).join('・')}（點契獸換上）`;
+          return `打好了「${L.name}」：${L.desc}・${CHARM_ROLLS[id].map(n => ROLLS[n]).join('・')}。點上方任一隻契獸，最上面的「稀有護符」就能戴上`;
         } });
     }
     return out;
