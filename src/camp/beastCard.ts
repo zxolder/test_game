@@ -11,7 +11,7 @@ import type { Wild } from '../world/wildlife';
 // 契獸資料卡 (art mock-up v1, planning spec): the full card for your own beasts (click a card in the
 // overview, or it pops up after a contract) and a small card that floats beside a wild beast under the mouse.
 
-const SKILL_TEXT: Record<string, string> = {
+export const SKILL_TEXT: Record<string, string> = {
   burst: '對目標周圍 2 公尺的敵人造成攻擊 ×1.8', heal: '替最虛弱的隊友回復攻擊 ×3.5 的生命', chain: '閃電跳躍最多 3 個敵人，各造成攻擊 ×1.4',
   drain: '造成攻擊 ×2 傷害，回復造成傷害的 30%', teamheal: '全隊回復攻擊 ×1.2，並打目標一下', slow: '造成攻擊 ×1.5 並減速 3 秒',
   multi: '快速連斬 3 下，各攻擊 ×0.7', shell: '張開攻擊 ×0.25 生命的護盾，吸引周圍敵人', dust: '範圍內敵人虛弱 5 秒（攻擊 ×0.65），各造成攻擊 ×1.5',

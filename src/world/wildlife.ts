@@ -8,40 +8,45 @@ import { CHUNK, Terrain } from './terrain';
 import { BiomeId, CAMP, biomeAt, zoneAt } from './zones';
 import { weather, isWet } from './weather';
 import { aptitude } from '../battle/aptitude';
+import { dexSee } from '../dex';
 
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
 
 const RADIUS = 2;
 export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number;
-  /** placed by the tutorial (kept until beaten) */ tut?: boolean; /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number } }
+  /** placed by the tutorial (kept until beaten) */ tut?: boolean; /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number }; /** the tower's guardian / the legendary at the cloud falls (fixed encounters) */ guard?: 'tower' | 'seraph' }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
-const TOWER = { x: CAMP.x + Math.cos(3.6) * 96, z: CAMP.z + Math.sin(3.6) * 96 };
 
-// Chapter 1 spawn table (planning spec): main 60%, second 30%, rare 10%. A slot whose condition (time of day,
-// lit ruin, ...) isn't met goes to the main species. Rain and thunderstorms don't exist yet, so those rares wait.
-type Slot = [string, (h: number, lit: string[]) => boolean];
-const ok = () => true, never = () => false;
-export const TABLE: Record<BiomeId, [string, Slot, Slot]> = {
-  camp: ['mossshell', ['emberfox', ok], ['dawnwing', h => h >= 6 && h < 9]],
-  wind: ['windweasel', ['emberfox', ok], ['dawnwing', ok]],
-  moss: ['mossshell', ['mushkin', ok], ['mossdeer', (_, lit) => lit.includes('苔語古門')]],
-  lake: ['bubblefrog', ['mossshell', ok], ['bubblefrog', never]],
-  shroom: ['mushkin', ['glowmoth', h => h >= 18 || h < 6 || weather.now === 'fog'], ['shadecat', never]],
-  thunder: ['voltrhino', ['shardcrab', ok], ['voltrhino', never]],
-  rim: ['shardcrab', ['voltrhino', ok], ['seraph', (h, lit) => lit.includes('碎空之眼') && h >= 5 && h < 8]],
+// Chapter 1 spawn table (numbers line V): up to four weighted slots per zone. A slot whose condition (time of
+// day, lit ruin, weather, ...) isn't met gives its weight to the first one (the zone's main species).
+type Slot = [string, number, ((h: number, lit: string[]) => boolean)?];
+const night = (h: number) => h >= 18 || h < 6;
+export const TABLE: Record<BiomeId, Slot[]> = {
+  camp: [['mossshell', 45], ['fluffbun', 30], ['emberfox', 20], ['dawnwing', 5, h => h >= 6 && h < 9]],
+  wind: [['windweasel', 45], ['fluffbun', 25], ['emberfox', 15], ['dawnwing', 15]],
+  moss: [['mossshell', 45], ['mushkin', 25], ['bubblefrog', 20], ['mossdeer', 10, (_, lit) => lit.includes('苔語古門')]],
+  lake: [['rippleduck', 40], ['bubblefrog', 30], ['tideshell', 20], ['mossshell', 10]],
+  shroom: [['mossshell', 45], ['mushkin', 30], ['glowmoth', 25, h => night(h) || weather.now === 'fog']],
+  thunder: [['staticmouse', 45], ['voltrhino', 30], ['shardcrab', 25]],
+  rim: [['shardcrab', 45], ['voltrhino', 30], ['staticmouse', 25]],
 };
+/** the tower's guardian (stonehound) stands here; a few more roam within 22 m */
+export const TOWER = { x: CAMP.x + Math.cos(3.6) * 96, z: CAMP.z + Math.sin(3.6) * 96 };
 
 function speciesFor(x: number, z: number, rng: Rng, hour: number): Species {
-  if (Math.hypot(x - TOWER.x, z - TOWER.z) < 22 && rng.next() < 0.5) return byId('stonehound');
-  const b = biomeAt(x, z), [main, sec, rare] = TABLE[b], lit = litRuins(), r = rng.next();
+  if (Math.hypot(x - TOWER.x, z - TOWER.z) < 22 && rng.next() < 0.1) return byId('stonehound');
+  const b = biomeAt(x, z), lit = litRuins(), r = rng.next();
   // weather: rain brings frogs everywhere (+15%); storms double the thunder rhinos and bring them to the hills too
   const w = rng.next();
   if (isWet() && w < 0.15) return byId('bubblefrog');
-  if (weather.now === 'storm' && (b === 'wind' ? w < 0.3 : b === 'thunder' && r >= 0.6 && r < 0.9)) return byId('voltrhino');
-  const slot = r < 0.6 ? null : r < 0.9 ? sec : rare;
-  return byId(slot && slot[1](hour, lit) ? slot[0] : main);
+  if (weather.now === 'storm' && b === 'wind' && w < 0.3) return byId('voltrhino');
+  const slots = TABLE[b].map(([id, wt, cond]) => [id, cond && !cond(hour, lit) ? 0 : wt * (id === 'tideshell' && isWet() ? 2 : 1) * (id === 'voltrhino' && weather.now === 'storm' ? 2 : 1)] as [string, number]);
+  slots[0][1] += TABLE[b].reduce((s, [, wt, cond]) => s + (cond && !cond(hour, lit) ? wt : 0), 0);
+  const tot = slots.reduce((s, x) => s + x[1], 0); let k = r * tot;
+  for (const [id, wt] of slots) { if ((k -= wt) < 0) return byId(id); }
+  return byId(slots[0][0]);
 }
 
 export class Wildlife {
@@ -80,10 +85,24 @@ export class Wildlife {
     // nest lords and their kin stay put (the nest spawns them once, not every time their chunk loads)
     // sunk ground (島心衰退): everything that lived there is gone
     this.list = this.list.filter(w => { if (!w.battle && !w.raid && !w.tame && sunk(w.c.root.position.x, w.c.root.position.z)) { w.c.dispose(); return false; } return true; });
-    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid || w.lord || w.kin || w.tut) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
+    this.list = this.list.filter(w => { if (near(w.chunk) || w.battle || w.raid || w.lord || w.kin || w.tut || w.guard) return true; w.c.dispose(); this.seen.delete(w.chunk); return false; });
     for (const key of [...this.seen]) if (!near(key)) this.seen.delete(key);
 
+    this.towerGuard(player);
+    if ((this.seeT -= dt) <= 0) { this.seeT = 0.5; for (const w of this.list) if (!w.raid && w.c.root.position.distanceTo(player) < 14) dexSee(w.c.species.id); }
     for (const w of this.list) if (!w.battle) this.think(w, dt, time, player);
+  }
+
+  /** 沉眠晶塔: one stonehound always guards it; once it is gone (beaten or contracted) a new one comes 3 days later */
+  private hadGuard = false;
+  private seeT = 0;
+  private towerGuard(player: THREE.Vector3) {
+    if (this.list.some(w => w.guard === 'tower')) { this.hadGuard = true; return; }
+    const next = +(localStorage.getItem('bf.guard') ?? 0);
+    if (this.hadGuard) { this.hadGuard = false; try { localStorage.setItem('bf.guard', String(this.day() + 3)); } catch { /* ignore */ } return; }
+    if (this.day() < next || Math.hypot(player.x - TOWER.x, player.z - TOWER.z) > 60) return;
+    const a = Math.atan2(CAMP.z - TOWER.z, CAMP.x - TOWER.x), x = TOWER.x + Math.cos(a) * 6, z = TOWER.z + Math.sin(a) * 6;
+    this.spawnAt(byId('stonehound'), zoneAt(x, z).lv[1], x, z, { guard: 'tower', anchor: { x, z, r: 5 } });
   }
 
   /** Night raiders: they walk straight at the camp instead of wandering. */

@@ -286,7 +286,7 @@ export class Nests {
       if (!this.has(n.biome) || this.spawned[n.biome] === (this.back[n.biome] ?? 0) || this.wild.list.some(w => w.lord === n.biome || w.kin === n.biome)) continue;
       if (Math.hypot(player.x - n.x, player.z - n.z) > 30 || sunk(n.x, n.z)) continue;
       this.spawned[n.biome] = this.back[n.biome] ?? 0;
-      const sp = SPECIES.find(s => s.id === TABLE[n.biome][0])!, [lo, hi] = zoneAt(n.x, n.z).lv;
+      const sp = SPECIES.find(s => s.id === TABLE[n.biome][0][0])!, [lo, hi] = zoneAt(n.x, n.z).lv;
       const cv = this.caves.find(c => c.n === n)!, bed = this.toWorld(cv, cv.throne.x, cv.throne.z), door = this.toWorld(cv, cv.throne.x + 2, cv.throne.z + 0.6);
       const w = this.wild.spawnAt(sp, hi + 1, bed.x, bed.z, { lord: n.biome, apt: lordAptitude(), anchor: { ...bed, r: 1.2 } });
       w.c.root.scale.multiplyScalar(1.4); (w.c as { height: number }).height *= 1.4;

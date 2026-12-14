@@ -13,6 +13,7 @@ const MAT: Record<string, string> = {
   mossshell: 'scale', voltrhino: 'scale', bubblefrog: 'scale',
   dawnwing: 'feather', glowmoth: 'feather', seraph: 'feather',
   mushkin: 'spore',
+  fluffbun: 'fur', staticmouse: 'fur', rippleduck: 'feather', tideshell: 'scale',
   shardcrab: 'shard', stonehound: 'shard',
 };
 const BASE: Record<string, ItemDef> = {

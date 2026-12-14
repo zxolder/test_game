@@ -1013,3 +1013,22 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 .eltable td.up { color: #9fe8a6; font-weight: 700; background: rgba(124,255,138,.08); }
 .eltable td.dn { color: #ff9a8a; background: rgba(255,120,100,.06); }
 .keyhelp.eltab { display: block; } .keyhelp.eltab .sub { line-height: 1.8; }
+/* 圖鑑 (L) */
+.dex { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); zoom: var(--ui, 1.25); width: 820px; max-width: calc((100vw - 32px) / var(--ui, 1.25)); max-height: calc((100vh - 60px) / var(--ui, 1.25)); overflow: auto; z-index: 26; padding: 12px 16px; border-radius: 8px; font-size: 13px; color: var(--parch, #f4ead8);
+  background: var(--studs), var(--grain), linear-gradient(180deg, rgba(46,36,28,.97), rgba(24,20,18,.97)); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.dex header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.dex header h3 { margin: 0; font-size: 18px; } .dex header h3 small { font-size: 12px; opacity: .7; }
+.dex header .cnt { display: flex; gap: 10px; flex-wrap: wrap; flex: 1; } .dex header .cnt em { font-style: normal; opacity: .7; }
+.dex header button, .dex .filt button { font: inherit; font-size: 12px; background: rgba(255,255,255,.08); color: inherit; border: 1px solid rgba(255,255,255,.14); border-radius: 5px; padding: 2px 8px; cursor: pointer; }
+.dex header .x { margin-left: auto; }
+.dex .filt { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; } .dex .filt i { width: 10px; } .dex .filt button.on { background: rgba(255,210,120,.25); border-color: #ffd27a; }
+.dex .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.dex .dcard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; background: rgba(0,0,0,.25); border: 2px solid var(--rc); border-radius: 7px; color: inherit; font: inherit; cursor: pointer; }
+.dex .dcard canvas { width: 64px; height: 64px; image-rendering: pixelated; } .dex canvas.shadow { filter: brightness(0); opacity: .75; }
+.dex .dcard small { opacity: .7; font-size: 11px; } .dex .dcard.s0 b { opacity: .6; }
+.dex .dcard .got { position: absolute; top: 4px; right: 4px; font-style: normal; font-size: 10px; background: #5a8a3a; padding: 0 4px; border-radius: 3px; }
+.dex .dpage { display: flex; gap: 16px; align-items: flex-start; } .dex .dpage .pic { border: 2px solid var(--rc); border-radius: 8px; padding: 8px; background: rgba(0,0,0,.25); }
+.dex .dpage .pic canvas { width: 128px; height: 128px; image-rendering: pixelated; }
+.dex .drows th { text-align: left; padding: 3px 12px 3px 0; opacity: .7; white-space: nowrap; vertical-align: top; } .dex .drows td { padding: 3px 0; }
+.dex .sky { margin-top: 10px; } .dex .sky span { font-size: 22px; color: #5a4632; margin-right: 4px; } .dex .sky span.on { color: #ffd23a; } .dex .sky small { display: block; opacity: .7; }
+.roster .dexlink { font: inherit; font-size: 10px; padding: 0 4px; margin-left: 2px; background: rgba(255,255,255,.08); color: #d8cdb8; border: 1px solid rgba(255,255,255,.15); border-radius: 3px; cursor: pointer; }
