@@ -653,7 +653,7 @@ export class Battle {
       this.fresh.push(m);
       if (w?.lord) this.onLord?.(w, 'contract');
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
-      this.toast(`締約成功！${u.c.name} ${stay ? '先回契獸小屋留守（出營名額滿了）' : '加入隊伍'}`, '#ffe7a0');
+      this.toast(`締約成功！${u.c.name} ${stay ? '先回營地留守（出營名額滿了）' : '加入隊伍'}`, '#ffe7a0');
       this.renderParty(); this.save();
     }
   }

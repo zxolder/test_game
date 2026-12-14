@@ -48,7 +48,7 @@ import { toast } from '../core/toast';
 
 type Cost = Partial<Record<Res, number>>;
 // beast den: how many come along / stay at camp, by den level (0 = not built yet)
-const DEN_OUT = [3, 3, 3, 4, 4, 5, 5], DEN_STAY = [0, 4, 8, 12, 16, 20, 24];
+const DEN_OUT = [3, 3, 3, 4, 4, 5, 5], DEN_STAY = [2, 4, 8, 12, 16, 20, 24];
 /** Highest level per building, and the highest one chapter 1 lets you build. */
 const MAX_LV: Record<string, number> = { den: 6, house: 4 };
 const CH1_LV: Record<string, number> = { den: 2, house: 1 };
@@ -1013,8 +1013,8 @@ export class Camp {
     const tut = this.over ? '' : this.tutLine?.() ?? '';
     if (this.day === 1 && !this.over) {
       if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
-      const g: [string, boolean][] = [['蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造，再點地面放', (this.lv.storage ?? 0) > 0],
-        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !spById(m.sp).partner && !(this.battle.party.some(o => spById(o.sp).partner) ? false : FIRST.has(m.sp)))], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
+      const g: [string, boolean][] = [['點亮第 1 座遺跡', this.ruinsLit > 0],
+        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !spById(m.sp).partner && !(this.battle.party.some(o => spById(o.sp).partner) ? false : FIRST.has(m.sp)))], ['帶木材石材回營地蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造', (this.lv.storage ?? 0) > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
     const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${tut ? `<div class="goals tut">${tut}</div>` : goals}`;

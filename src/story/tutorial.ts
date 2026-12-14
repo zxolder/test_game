@@ -9,7 +9,7 @@ import type { Wildlife, Wild } from '../world/wildlife';
 import { SPECIES } from '../creatures/species';
 import { TIPS, tipOnce } from '../camp/tips';
 
-interface Ctx { camp: Camp; battle: Battle; explore: Explore; wild: Wildlife; player: { p: THREE.Vector3 }; story: { seen(id: string): boolean }; slow(sec: number): void }
+interface Ctx { camp: Camp; battle: Battle; explore: Explore; wild: Wildlife; player: { p: THREE.Vector3 }; story: { seen(id: string): boolean }; slow(sec: number): void; ruins: { sites: { x: number; z: number; lit: boolean; beam: THREE.Object3D }[] } }
 interface Step { id: string; day: number; text: () => string; done: (t: Tutorial) => boolean; enter?: (t: Tutorial) => void; card?: string[] }
 
 const K = (k: string) => `<kbd>${k}</kbd>`;
@@ -25,6 +25,7 @@ export class Tutorial {
   private hint = ''; private charged = false; private cmdT = 0;
   private partyN = 0;
   private arrow: THREE.Mesh | null = null;
+  private ruinArrow: THREE.Mesh | null = null;
   private wasActive = false;
   private steps: Step[];
 
@@ -38,9 +39,9 @@ export class Tutorial {
       { id: 'tame', day: 1, enter: t => { t.spawnFoe(); if (explore.inv.berry < 1) explore.give('berry', 1); t.partyN = battle.party.length; },
         text: () => battle.active ? ((battle.foeLow() ?? 1) < 0.4 ? `牠快撐不住了！按 ${K('C')} 締約（要 1 個漿果，畫面會顯示成功率）` : '先把牠打到血量 40% 以下') : `再找那隻小契獸，按 ${K('Z')} 挑戰，這次試著把牠收為夥伴（締約要餵牠 1 顆漿果，背包裡已經有了）`,
         done: t => battle.party.length > t.partyN || (t.foeGone() && !battle.active && t.respawn()) },
-      { id: 'storage', day: 1, text: () => `回營地蓋倉庫：按 ${K('B')} → 倉庫 → 建造，再點地面放`, done: () => (camp.lv.storage ?? 0) > 0 },
-      { id: 'ruin', day: 1, text: () => `去點亮第 1 座遺跡（紫色光柱，靠近按 ${K('F')}）`, done: () => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length > 0; } catch { return false; } } },
+      { id: 'ruin', day: 1, text: () => `去點亮附近的遺跡（紫色光柱，靠近按 ${K('F')}）`, done: () => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length > 0; } catch { return false; } } },
       { id: 'crest', day: 1, text: () => `拿到紋章點了！按 ${K('K')} 打開紋章盤，點一格`, done: () => q('.crest') },
+      { id: 'storage', day: 1, text: () => `帶著木材和石材回營地蓋倉庫：按 ${K('B')} → 倉庫 → 建造，再點地面放`, done: () => (camp.lv.storage ?? 0) > 0 },
       { id: 'dusk', day: 1, text: () => camp.hour >= 16 ? '天快黑了，回營火邊' : '自由探索：採集、締約、蓋建築。天黑前（16:00 後）回營火', done: () => camp.inCamp && camp.hour >= 17.5,
         card: ['第 1 夜：夜襲', '小地圖邊緣的紅色箭頭＝今晚敵人來的方向', '第 1–2 夜由你帶著出營隊伍迎擊，靠近敵人就會開打', '主角倒下 10 秒後會在營火旁醒來'] },
       { id: 'roster', day: 2, text: () => `按 ${K('Tab')} 看隊伍：出營、留守，留守的契獸可以派去工作`, done: () => q('.roster') },
@@ -112,6 +113,16 @@ export class Tutorial {
       this.arrow.position.y = f.c.height + 1.9 + Math.sin(performance.now() / 250) * 0.12; this.arrow.visible = !f.battle;
       for (const w of [...this.c.wild.list]) if (w !== f && !w.battle && !w.lord && !w.kin && !w.raid && w.c.root.position.distanceTo(fp) < 15) { this.c.wild.release(w); w.c.dispose(); }
     } else if (this.arrow?.parent) this.arrow.removeFromParent();
+    // ruin step: a big gold arrow over the unlit ruin nearest the player (the minimap rings the same one)
+    if (this.cur?.id === 'ruin') {
+      const p = this.c.player.p; let best: { x: number; z: number; beam: THREE.Object3D } | null = null, bd = Infinity;
+      for (const r of this.c.ruins.sites) if (!r.lit) { const d = Math.hypot(r.x - p.x, r.z - p.z); if (d < bd) { bd = d; best = r; } }
+      if (best?.beam.parent) {
+        if (!this.ruinArrow) { this.ruinArrow = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.3, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd23a').multiplyScalar(2), toneMapped: false, fog: false })); this.ruinArrow.rotation.x = Math.PI; }
+        if (this.ruinArrow.parent !== best.beam.parent) best.beam.parent.add(this.ruinArrow);
+        this.ruinArrow.position.set(best.x, 4.6 + Math.sin(performance.now() / 250) * 0.2, best.z);
+      }
+    } else if (this.ruinArrow?.parent) this.ruinArrow.removeFromParent();
     this.t -= dt; if (this.t > 0) return; this.t = 0.3;
     if (!this.cur) {
       const next = this.steps.find(x => !this.s.done.includes(x.id) && x.day <= camp.day);
