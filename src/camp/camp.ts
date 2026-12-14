@@ -618,12 +618,13 @@ export class Camp {
   }
   /** at night, wild creatures inside the tower's circle show on the minimap (raiders already do) */
   private towerDots() {
-    const p = this.towerPlot, lv = this.damaged.includes('tower') ? 0 : this.lv.tower ?? 0;
+    const p = this.towerPlot, lv = this.damaged.includes('tower') ? 0 : this.lv.tower ?? 0, out: { x: number; z: number }[] = [];
+    this.explore.wildDots = out; // rebuilt every frame (it used to pile onto the raid dots and never clear)
     if (!p || !lv || !(this.isNight || this.hour >= NIGHT_H)) return;
     const R = TOWER_R[lv] / (weather.now === 'fog' ? 2 : 1);
     for (const w of this.wild.list) {
       if (w.raid) continue;
-      const q = w.c.root.position; if (Math.hypot(q.x - p.x, q.z - p.z) < R) this.explore.foeDots.push({ x: q.x, z: q.z });
+      const q = w.c.root.position; if (Math.hypot(q.x - p.x, q.z - p.z) < R) out.push({ x: q.x, z: q.z });
     }
   }
   private postsInfo() {
