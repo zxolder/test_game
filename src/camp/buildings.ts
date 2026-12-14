@@ -476,28 +476,107 @@ const farm: Maker = (k, lv) => {
   return lv >= 3 ? 2 : 1;
 };
 
+/* 圍牆工坊 (art 12/14): a workshop that makes the camp's fences, not a piece of fence. Front is +z.
+   Lv1 木樁工棚: an open lean-to over a sawhorse, a log pile and a rack of sharpened stakes.
+   Lv2 柵欄工坊: a timber shed with a workbench, finished fence panels and a hanging sign.
+   Lv3 石牆工坊: a stone-footed workshop with a block crane, a pile of cut stone and a finished wall sample. */
+const stake = (k: Kit, x: number, z: number, h: number, lean = 0, w = 0.14) => {
+  const { st } = k, c = k.c(st.wood);
+  for (let y = w / 2; y < h - w; y += w) k.vb.add(x + lean * y, y, z, w, c);
+  k.vb.add(x + lean * h, h - w * 0.6, z, w * 0.6, st.frame); k.vb.add(x + lean * (h + 0.06), h - w * 0.1, z, w * 0.3, st.frame);
+};
+const panel = (k: Kit, x: number, z: number, h: number, n = 4, rot = false) => { // a finished fence panel: pointed stakes on two rails
+  const { st } = k;
+  for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * 0.2; rot ? stake(k, x, z + o, h) : stake(k, x + o, z, h); }
+  for (const y of [h * 0.3, h * 0.7]) k.vb.add(x, y, z + (rot ? 0 : 0.09), 0.08, st.frame, rot ? { sz: n * 0.2, sx: 0.06 } : { sx: n * 0.2, sz: 0.06 });
+};
+const logPile = (k: Kit, x: number, z: number, n: number, len = 1) => {
+  const { st } = k; let i = 0;
+  for (let row = 0; i < n; row++) for (let j = 0; j < n - row * 2 && i < n; j++, i++) {
+    const xx = x + (j - (n - row * 2 - 1) / 2) * 0.24, y = 0.12 + row * 0.22;
+    k.vb.add(xx, y, z, 0.22, k.c(st.wood), { sz: len }); k.vb.add(xx, y, z + len / 2 + 0.01, 0.16, 0xd8b070, { sz: 0.02 });
+  }
+};
 const wall: Maker = (k, lv) => {
-  const { st } = k, L = 2;
+  const { st } = k;
   if (lv === 1) {
-    for (let x = -L; x <= L; x += 0.35) { const h = 1.1 + Math.sin(x * 7) * 0.15; k.vb.add(x, h / 2, 0, 0.18, k.c(st.wood), { sy: h }); k.vb.add(x, h + 0.08, 0, 0.1, st.frame); }
-    k.vb.add(0, 0.7, 0.12, 0.08, st.frame, { sx: L * 2 + 0.2 });
-    return 1.4;
+    // lean-to: tall back posts, short front posts, a plank roof sloping to the front
+    for (const [x, z, h] of [[-1.3, -0.8, 1.7], [1.3, -0.8, 1.7], [-1.3, 0.7, 1.25], [1.3, 0.7, 1.25]]) k.post(x, z, h, k.c(st.wood), 0.16);
+    for (let z = -0.95; z < 0.9; z += 0.125) for (let x = -1.45; x < 1.46; x += 0.25) k.vb.add(x, 1.72 - (z + 0.95) * 0.26, z, 0.25, k.c(st.wood), { sy: 0.08 });
+    // sawhorse with a log on it and a saw stuck in the cut
+    for (const x of [-0.25, 0.45]) for (const sz of [-1, 1]) k.vb.add(x, 0.3, sz * 0.12, 0.08, st.frame, { sy: 0.6 });
+    k.vb.add(0.1, 0.62, 0, 0.24, k.c(st.wood), { sx: 1.3 }); k.vb.add(0.6, 0.62, 0, 0.18, 0xd8b070, { sx: 0.02 });
+    k.vb.add(0.2, 0.86, 0, 0.04, 0xc8ccd4, { sx: 0.5, sy: 0.2 }); k.vb.add(0.48, 0.92, 0, 0.08, st.frame, { sy: 0.18 });
+    // logs waiting at the back, sharpened stakes leaning on the rack
+    logPile(k, -0.75, -0.45, 6, 0.8);
+    for (let i = 0; i < 5; i++) stake(k, 1.6 + i * 0.17, -0.45, 1.15, -0.12); // finished stakes lean on a rail outside, where they can be seen
+    k.vb.add(1.95, 0.9, -0.6, 0.08, st.frame, { sx: 1 }); k.post(2.45, -0.6, 1, k.c(st.wood), 0.12);
+    panel(k, 0.5, -0.6, 1, 3);
+    // chopping stump with an axe
+    k.vb.add(-0.95, 0.2, 0.75, 0.4, k.c(st.wood), { sy: 0.4 }); k.vb.add(-0.95, 0.41, 0.75, 0.36, 0xd8b070, { sy: 0.02 });
+    k.vb.add(-0.85, 0.6, 0.75, 0.06, st.frame, { sy: 0.4 }); k.vb.add(-0.85, 0.46, 0.75, 0.12, st.metal, { sx: 0.22, sz: 0.04 });
+    // wood chips
+    for (let i = 0; i < 8; i++) k.vb.add(-1.1 + k.rng.next() * 0.6, 0.02, 0.45 + k.rng.next() * 0.6, 0.06, 0xd8b070, { sy: 0.03 });
+    return 1.9;
   }
   if (lv === 2) {
-    for (let x = -L; x <= L; x += 0.26) { const h = 2 + (Math.round(x / 0.26) % 2) * 0.15; k.vb.add(x, h / 2, 0, 0.26, k.c(st.wood), { sy: h }); k.vb.add(x, h + 0.1, 0, 0.14, k.c(st.wood)); }
-    k.fill(-L, L, 1.2, 1.32, -0.75, -0.13, () => st.wood, false);
-    for (let x = -L + 0.2; x < L; x += 0.9) k.vb.add(x, 0.6, -0.55, 0.12, st.frame, { sy: 1.2 });
-    for (const x of [-0.8, 0.8]) k.vb.add(x, 1.1, 0.16, 0.08, st.frame, { sx: 0.12, sy: 1.8, sz: 0.06 });
-    return 2.4;
+    const w = 1.5, d = 1, h = 1.6;
+    for (const [x, z] of [[-w, -d], [w, -d], [-w, d], [w, d]]) k.post(x, z, h, k.c(st.wood));
+    k.fill(-w, w, 0, 0.1, -d, d, () => st.wood, false);
+    k.fill(-w, w, 0, h, -d - 0.2, -d, (x, y) => (y < 0.25 ? st.stone : Math.abs(y - 0.95) < 0.07 ? st.frame : st.wood), false);
+    k.fill(-w - 0.2, -w, 0, h, -d, 0.2, (x, y) => (y < 0.25 ? st.stone : st.wood), false);
+    k.gable(-w, w, -d, d, h, 0.75, 0.3);
+    // workbench along the back wall: saw, hammer, a plank being cut
+    k.fill(-1, 0.6, 0.6, 0.72, -0.85, -0.45, () => st.wood, false);
+    for (const x of [-0.9, 0.5]) for (const z of [-0.8, -0.5]) k.vb.add(x, 0.3, z, 0.08, st.frame, { sy: 0.6 });
+    k.vb.add(-0.3, 0.8, -0.65, 0.12, k.c(st.wood), { sx: 1, sz: 0.25 });
+    k.vb.add(0.3, 0.78, -0.55, 0.04, 0xc8ccd4, { sx: 0.45, sz: 0.14 }); k.vb.add(-0.75, 0.8, -0.55, 0.08, st.metal, { sx: 0.2 });
+    // tools on the back wall
+    for (const [x, c] of [[-0.9, st.metal], [-0.5, 0xc8ccd4], [0.2, st.metal]] as [number, number][]) { k.vb.add(x, 1.25, -d + 0.04, 0.06, st.frame, { sy: 0.4 }); k.vb.add(x, 1.4, -d + 0.06, 0.1, c, { sx: 0.18 }); }
+    // finished panels stacked at the side, a bundle of stakes, lumber outside
+    panel(k, 1.1, 0.15, 1.15, 4, true); panel(k, 1.25, 0.15, 1.05, 4, true);
+    for (let i = 0; i < 6; i++) stake(k, -1.15 + (i % 3) * 0.16, 0.35 + Math.floor(i / 3) * 0.16, 1.1, 0.05);
+    k.vb.add(-0.99, 0.5, 0.43, 0.06, st.cloth, { sx: 0.5, sz: 0.36 });
+    logPile(k, -w - 0.65, 0.55, 6, 0.9);
+    // sign hanging from the front: a little fence drawn on it
+    k.vb.add(w + 0.25, h - 0.05, d + 0.1, 0.08, st.frame, { sx: 0.5 });
+    k.vb.add(w + 0.4, h - 0.45, d + 0.1, 0.1, k.c(st.wood), { sx: 0.55, sy: 0.4, sz: 0.06 });
+    for (const x of [0.25, 0.4, 0.55]) k.vb.add(w + x, h - 0.45, d + 0.15, 0.04, st.cloth, { sy: 0.26 });
+    k.vb.add(w + 0.4, h - 0.48, d + 0.15, 0.04, st.cloth, { sx: 0.4 });
+    k.decor(w + 0.4, h + 0.8);
+    return h + 1.1;
   }
-  k.fill(-L, L, 0, 2, -0.5, 0.5, (x, y) => (y < 0.25 ? st.stone : st.stone));
-  for (let x = -L + 0.125; x < L; x += 0.5) k.vb.add(x, 2.15, 0.375, 0.25, k.c(st.stone), { sy: 0.3 });
-  k.fill(-L, L, 2, 2.06, -0.5, 0.25, () => st.wood, false);
-  // banner and torches
-  k.vb.add(0, 1.3, 0.56, 0.1, st.cloth, { sx: 0.7, sy: 1.2, sz: 0.04 });
-  k.glow(0, 1.45, 0.6, 0.18, 0xffe08a, 1.4);
-  for (const x of [-1.3, 1.3]) { k.vb.add(x, 1.4, 0.6, 0.1, st.metal, { sy: 0.3 }); flame(k, x, 1.5, 0.62, 0.45); }
-  return 2.6;
+  // Lv3: stone-footed workshop, open front, crane and cut stone
+  const w = 1.6, d = 1.1, h = 1.9;
+  k.walls(-w, w, 0, h, -d, d, (x, y, z) => {
+    if (z > -d + 0.3 && !(Math.abs(x) > w - 0.3 && z < 0.1)) return null;   // open front and most of the sides
+    if (y < 0.7) return st.stone;
+    if (Math.abs(x) > w - 0.3 || y > h - 0.25) return st.frame;
+    return st.wall;
+  });
+  for (const x of [-w, w]) k.post(x, d, h, k.c(st.wood));
+  k.gable(-w, w, -d, d, h, 1, 0.3);
+  // stone bench with a block being dressed: chisel, mallet, chips
+  k.fill(-1, 0.4, 0, 0.6, -0.9, -0.4, () => st.stone, false);
+  k.vb.add(-0.4, 0.78, -0.65, 0.3, k.c(st.stone), { sx: 0.5 }); k.vb.add(-0.05, 0.75, -0.6, 0.05, st.metal, { sy: 0.22 }); k.vb.add(0.2, 0.7, -0.55, 0.14, k.c(st.wood), { sx: 0.22 });
+  // cut blocks stacked at the side
+  for (let i = 0; i < 6; i++) k.vb.add(-w - 0.45 + (i % 2) * 0.38, 0.17 + Math.floor(i / 2) * 0.34, 0.35 + (Math.floor(i / 2) % 2) * 0.1, 0.32, k.c(st.stone), { sx: 1.1 });
+  // A-frame crane: rope down to a hanging block
+  for (const sz of [-1, 1]) { k.vb.add(w + 0.55, 1.2, sz * 0.35, 0.12, k.c(st.wood), { sy: 2.4 }); }
+  k.vb.add(w + 0.55, 2.4, 0, 0.14, k.c(st.wood), { sz: 0.85 });
+  k.vb.add(w + 0.55, 2.42, 0.6, 0.12, k.c(st.wood), { sz: 0.7, sy: 0.1 });
+  k.vb.add(w + 0.55, 1.75, 0.9, 0.03, 0xd8c8a0, { sy: 1.25 });
+  k.vb.add(w + 0.55, 1.05, 0.9, 0.36, k.c(st.stone)); k.vb.add(w + 0.55, 1.26, 0.9, 0.06, st.metal, { sx: 0.3, sz: 0.3 });
+  // a finished wall sample out front: three merlons and the camp banner
+  k.fill(-1.2, 0, 0, 0.8, 1.35, 1.6, () => st.stone, false);
+  for (const x of [-1.1, -0.6, -0.1]) k.vb.add(x, 0.9, 1.47, 0.22, k.c(st.stone));
+  k.vb.add(-0.6, 0.55, 1.62, 0.08, st.cloth, { sx: 0.3, sy: 0.45, sz: 0.03 });
+  // a sign over the door and two lamps
+  k.vb.add(0, h + 0.25, d + 0.12, 0.1, k.c(st.wood), { sx: 0.9, sy: 0.32, sz: 0.06 });
+  for (const x of [-0.25, 0, 0.25]) k.vb.add(x, h + 0.25, d + 0.17, 0.04, st.cloth, { sy: 0.22 });
+  for (const x of [-w, w]) lantern(k, x, h - 0.3, d + 0.2);
+  k.decor(w + 0.5, h + 1.2);
+  return h + 1.3;
 };
 
 export interface BuildingDef { id: string; name: string; desc: string; levels: string[]; make: Maker }
@@ -508,7 +587,7 @@ export const BUILDINGS: BuildingDef[] = [
   { id: 'forge', name: '鍛造爐', desc: '用晶石打造契約道具與裝備。三級會冒出晶石紫火。', levels: ['簡易爐', '鍛造棚', '晶石熔爐'], make: forge },
   { id: 'tower', name: '瞭望塔', desc: '擴大小地圖的視野，夜晚提早發現來襲的契獸。', levels: ['木架台', '瞭望塔', '烽火塔'], make: tower },
   { id: 'farm', name: '漿果田', desc: '每天早上收成漿果，締約和料理都用得到。', levels: ['小菜圃', '圍籬果田', '大農園'], make: farm },
-  { id: 'wall', name: '圍牆工坊', desc: '管營地全部柵欄：能擺幾段、每段多耐打。', levels: ['木樁', '木柵與走道', '石牆'], make: wall },
+  { id: 'wall', name: '圍牆工坊', desc: '做營地柵欄的工坊：管能擺幾段、每段多耐打。', levels: ['木樁工棚', '柵欄工坊', '石牆工坊'], make: wall },
 ];
 
 export function buildInto(vb: VoxelBuilder, b: BuildingDef, lv: number, style: Style, seed = 7): Built {
