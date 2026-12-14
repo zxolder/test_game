@@ -65,6 +65,9 @@ const COSTS: Record<string, Cost[]> = {
 };
 /** Building card rows (camp UI spec table D): label and value at a level, from the numbers the code really uses. */
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** campfire level, for the house card's sleep row (set by Camp) */
+let fireLv = 1;
+const sleepAt = (house: number) => { const b = [0.5, 0.75, 1][fireLv - 1] ?? 0.5; return b >= 1 ? '100%（營火已回滿）' : pct(Math.min(1, b + (house ? 0.15 : 0))); };
 const charmsAt = (l: number) => { const n = CHARM_KINDS.filter(k => CHARM[k].forge <= l).map(k => CHARM[k].name); return !n.length ? '—' : n.length >= CHARM_KINDS.length ? `全部 ${n.length} 種` : n.join('・'); };
 const ROWS: Record<string, (l: number) => [string, string][]> = {
   campfire: l => [['睡覺回復', l ? pct([0.5, 0.75, 1][l - 1]) : '—'], ['水屬性契獸工作', '回復 +25%']],
@@ -73,7 +76,7 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
   forge: l => [['締約成功率', l ? `+${l * 8}%` : '—'], ['可打護符', charmsAt(l)]],
   tower: l => [['塔周圍視野', l ? `${TOWER_R[l]} m` : '—'], ['遠程高台', `${l} 座`], ['夜襲預警', l >= 3 ? '提早 10 秒' : '提早 5 秒']],
   farm: l => [['每天收成', l ? `漿果 ${[0, 2, 4, 7][l]}` : '—'], ['蜜漿果', l >= 3 ? '每天 1 顆' : l >= 2 ? '每 2 天 1 顆' : '—']],
-  house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['睡覺回復', l ? '再 +15%（營火或屋內床）' : '—'], ['闖營 ≥3 次', l ? '隔天睡覺回復不扣' : '隔天回復 -25%'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
+  house: l => [['修好的部分', ['破損，進不去', '1 樓寢室與書桌', '2 樓書房', '閣樓', '全修好'][l]], ['隊伍睡覺回復', sleepAt(l)], ['一晚被闖營 ≥3 次', l ? '隔天睡覺回復不扣' : '隔天睡覺回復 -25%'], ['前代契約師的日記', `${diaryPages()} / 5 頁`]],
   wall: l => [['可擺柵欄', `${l < 1 ? 6 : LAYOUT.baseSegs + (l >= 2 ? 2 : 0) + (l >= 3 ? 2 : 0)} 段`], ['雷屬性守牆', l ? '每天早上重蓋 1 段被毀的' : '—'], ['每段耐久', `${l >= 3 ? 225 : l >= 2 ? 188 : 150}`]],
 };
 /** diary pages found: one per lit ruin (old house spec) */
@@ -497,6 +500,7 @@ export class Camp {
   /** Everything the building card and the panel show about one building. */
   private binfo(id: string): BInfo {
     const b = BUILDINGS.find(x => x.id === id) ?? { name: '舊屋' }, lv = this.lv[id] ?? 0, max = MAX_LV[id] ?? 3, cap = CH1_LV[id] ?? 99;
+    fireLv = this.lv.campfire ?? 1;
     const nextLv = lv < max ? lv + 1 : null, now = ROWS[id](lv), nx = nextLv ? ROWS[id](nextLv) : null;
     const rows = now.map(([k, v], n) => [k, v, nx ? nx[n][1] : null] as [string, string, string | null]);
     let state: BInfo['state'] = 'ok', lock: string | undefined;
