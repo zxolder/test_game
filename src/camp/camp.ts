@@ -1043,9 +1043,15 @@ export class Camp {
     if (clk !== this.clockHtml) { this.clockHtml = clk; this.clock.innerHTML = clk; }
   }
 
+  /** 12/14: banners queue up instead of stacking (the night title and 「第 1 / 5 波」 used to land on top of each other) */
+  private bannerAt = 0;
   private banner(title: string, sub: string, long = false) {
-    const b = document.createElement('div'); b.className = 'banner big show' + (long ? ' long' : ''); b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
-    document.body.appendChild(b); setTimeout(() => b.remove(), long ? 8200 : 3200);
+    const now = performance.now(), dur = long ? 8200 : 3200, wait = Math.max(0, this.bannerAt - now);
+    this.bannerAt = now + wait + dur;
+    setTimeout(() => {
+      const b = document.createElement('div'); b.className = 'banner big show' + (long ? ' long' : ''); b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
+      document.body.appendChild(b); setTimeout(() => b.remove(), dur);
+    }, wait);
   }
   toast(text: string, color: string) {
     toast(text, color);

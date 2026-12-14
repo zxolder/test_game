@@ -47,7 +47,8 @@ canvas { display: block; }
 .plate { transition: opacity .2s; }
 .banner { position: fixed; top: 18%; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; opacity: 0;
   text-shadow: 0 2px 8px #000; }
-.banner b { display: block; font-size: 30px; letter-spacing: .2em; }
+.banner > b { display: block; font-size: 30px; letter-spacing: .2em; }
+.banner span .elc { letter-spacing: 0; text-shadow: none; }
 .banner span { color: var(--muted); }
 .banner.show { animation: banner 3s ease forwards; }
 @keyframes banner { 0% { opacity: 0; } 15%, 75% { opacity: 1; } 100% { opacity: 0; } }
@@ -77,7 +78,7 @@ canvas { display: block; }
 .dmg { position: absolute; transform: translate(-50%, -100%); font-weight: 800; font-size: 15px; text-shadow: 0 2px 4px #000; animation: dmg .9s ease-out forwards; white-space: nowrap; }
 .dmg.big { font-size: 18px; letter-spacing: .1em; }
 @keyframes dmg { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -36px; } }
-.banner.big b { font-size: 36px; }
+.banner.big > b { font-size: 36px; }
 @media (max-width: 640px) { .party { width: 150px; bottom: 96px; } }
 /* camp and the day loop */
 .clock { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 4px 14px; border-radius: 8px; text-align: center; pointer-events: none; font-size: 14px; }
@@ -227,7 +228,7 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .summary { background: rgba(14,10,8,.7); }
 .summary h2 { color: var(--gold); text-shadow: 0 3px 0 var(--wood-0); }
 .summary button { background: linear-gradient(180deg, var(--gold-2), #b87a26); color: var(--ink); border: 2px solid #6a4416; font-weight: 700; }
-.banner b { color: var(--gold); text-shadow: 0 3px 0 var(--wood-0), 0 0 18px rgba(255,180,90,.35); }
+.banner > b { color: var(--gold); text-shadow: 0 3px 0 var(--wood-0), 0 0 18px rgba(255,180,90,.35); }
 .bag, .roster { background: var(--studs), var(--grain), linear-gradient(180deg, rgba(46,36,28,.97), rgba(24,20,18,.97)); }
 .bag header, .roster header { background: var(--grain), linear-gradient(180deg, #5a4128, #3e2c1c); }
 
