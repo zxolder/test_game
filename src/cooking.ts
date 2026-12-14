@@ -19,6 +19,10 @@ export const INGREDIENT: Record<string, { icon: string; name: string; desc: stri
   shadecat: { icon: 'ing_dewgrass', name: '夜露草', desc: '只在荒夜才長的草，影尾貓的最愛。', color: '#6a7ad0' },
   mossdeer: { icon: 'ing_mossfruit', name: '古苔果', desc: '苔語鹿角上結的果。', color: '#5aa86a' },
   stonehound: { icon: 'ing_crystalbone', name: '晶骨', desc: '石像犬啃剩的晶石骨。', color: '#b8d8ff' },
+  fluffbun: { icon: 'ing_nectar', name: '絨草籽', desc: '絨蒲兔耳朵絨毛裡藏的草籽。', color: '#e8f0c8' },
+  rippleduck: { icon: 'ing_algae', name: '漣漪水芹', desc: '漣漪鴨最愛啄的水芹。', color: '#7ad0b0' },
+  staticmouse: { icon: 'ing_milk', name: '電火麥', desc: '靜電絨鼠囤在窩裡、會劈啪響的麥粒。', color: '#ffe08a' },
+  tideshell: { icon: 'ing_salt', name: '潮殼鹽', desc: '潮殼蝸殼裡的水乾掉後留下的藍鹽。', color: '#a8d8f0' },
   seraph: { icon: 'ing_grain', name: '天光羽穀', desc: '焰翼天使羽毛間的穀粒。', color: '#fff0b0' },
 };
 export const ingId = (sp: string) => `ing_${sp}`;
@@ -27,12 +31,12 @@ export const ingId = (sp: string) => `ing_${sp}`;
 export interface DishDef { id: string; icon: string; name: string; tier: 1 | 2 | 3; fire: number; recipe?: string; recipeFrom?: string; mats: Record<string, number>; fav: string[] }
 const I = ingId;
 export const DISHES: DishDef[] = [
-  { id: 'honeyroast', icon: 'dish_honeyberry', name: '蜜烤漿果', tier: 1, fire: 1, mats: { berry: 2, [I('windweasel')]: 1 }, fav: ['windweasel', 'dawnwing'] },
+  { id: 'honeyroast', icon: 'dish_honeyberry', name: '蜜烤漿果', tier: 1, fire: 1, mats: { berry: 2, [I('windweasel')]: 1 }, fav: ['windweasel', 'dawnwing', 'fluffbun'] },
   { id: 'mosssalad', icon: 'dish_salad', name: '苔芽沙拉', tier: 1, fire: 1, mats: { [I('mossshell')]: 2, berry: 1 }, fav: ['mossshell'] },
   { id: 'saltshroom', icon: 'dish_saltshroom', name: '岩鹽烤菇', tier: 1, fire: 1, mats: { [I('mushkin')]: 1, [I('shardcrab')]: 1 }, fav: ['mushkin', 'shardcrab'] },
   { id: 'chilistew', icon: 'dish_chilistew', name: '焰椒燉鍋', tier: 2, fire: 2, mats: { [I('emberfox')]: 2, [I('mossshell')]: 1, berry: 1 }, fav: ['emberfox'] },
-  { id: 'algasoup', icon: 'dish_algaesoup', name: '泡泡藻湯', tier: 2, fire: 2, mats: { [I('bubblefrog')]: 2, [I('shardcrab')]: 1 }, fav: ['bubblefrog'] },
-  { id: 'voltpudding', icon: 'dish_pudding', name: '雷乳布丁', tier: 2, fire: 2, mats: { [I('voltrhino')]: 1, berry: 2 }, fav: ['voltrhino'] },
+  { id: 'algasoup', icon: 'dish_algaesoup', name: '泡泡藻湯', tier: 2, fire: 2, mats: { [I('bubblefrog')]: 2, [I('shardcrab')]: 1 }, fav: ['bubblefrog', 'rippleduck', 'tideshell'] },
+  { id: 'voltpudding', icon: 'dish_pudding', name: '雷乳布丁', tier: 2, fire: 2, mats: { [I('voltrhino')]: 1, berry: 2 }, fav: ['voltrhino', 'staticmouse'] },
   { id: 'glowcandy', icon: 'dish_glowcandy', name: '螢光蜜糖', tier: 2, fire: 1, recipe: 'glowcandy', recipeFrom: '鈴姐以物易物', mats: { [I('glowmoth')]: 1, berry: 2 }, fav: ['glowmoth'] },
   { id: 'mosstart', icon: 'dish_mosstart', name: '古苔果塔', tier: 2, fire: 1, recipe: 'mosstart', recipeFrom: '點亮苔語古門', mats: { [I('mossdeer')]: 1, honeyberry: 1, berry: 2 }, fav: ['mossdeer'] },
   { id: 'nightrice', icon: 'dish_riceball', name: '夜露飯糰', tier: 3, fire: 3, recipe: 'nightrice', recipeFrom: '在荒夜過一夜', mats: { [I('shadecat')]: 1, berry: 2, fine_wood: 1 }, fav: ['shadecat'] },
@@ -42,7 +46,7 @@ export const DISHES: DishDef[] = [
 export const dishId = (d: string) => `dish_${d}`;
 export const dishDef = (id: string) => DISHES.find(d => d.id === id || dishId(d.id) === id);
 /** species that take raw berries; everyone else eats them at half the chance */
-export const BERRY_OK = ['mossshell', 'bubblefrog', 'windweasel', 'mushkin'];
+export const BERRY_OK = ['mossshell', 'bubblefrog', 'windweasel', 'mushkin', 'fluffbun', 'rippleduck', 'staticmouse'];
 export const favOf = (sp: string) => DISHES.find(d => d.fav.includes(sp));
 
 const read = (k: string): string[] => { try { return JSON.parse(localStorage.getItem(k) ?? '[]'); } catch { return []; } };

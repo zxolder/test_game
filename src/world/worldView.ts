@@ -28,6 +28,7 @@ import { ambient } from '../core/ambient';
 import { mouseSens } from '../core/settings';
 import { inside } from './island';
 import { CAMP } from './zones';
+import { dexOpen, openDex } from '../camp/dexView';
 import { SINK_R } from './sink';
 import { toast } from '../core/toast';
 
@@ -124,6 +125,11 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     cam.yawT -= (e.clientX - drag.x) * mouseSens(); cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
     drag = { x: e.clientX, y: e.clientY };
   });
+  addEventListener('keydown', e => {
+    if (e.code !== 'KeyL' || e.repeat || dexOpen() || menu.paused || story.dialog.open) return;
+    if (camp.defense.active) { camp.toast('夜襲中不能開圖鑑', '#ffd27a'); return; }
+    openDex();
+  });
   addEventListener('wheel', e => { if (camp.placement?.wheelBusy) return; cam.dist = Math.max(6, Math.min(24, cam.dist * (1 + Math.sign(e.deltaY) * 0.08))); }, { passive: true });
 
   const clock = new THREE.Clock(), tmp = new THREE.Vector3();
@@ -154,7 +160,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   let time = 0, chunkT = 0;
   function frame() {
     // paused (title or a menu page): all game time stops, only the camera keeps drawing
-    const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open || tipHeld() || battle.paused ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
+    const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open || tipHeld() || battle.paused || dexOpen() ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
     tune(real);
     // keyboard camera turn: E one way, Shift+E the other (Q is the dodge)
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);

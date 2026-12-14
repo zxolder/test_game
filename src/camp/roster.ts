@@ -1,4 +1,5 @@
 import { ELEMENT_INFO, RARITY } from '../creatures/species';
+import { openDex } from './dexView';
 import { aptitude, gradeOf, hearts, memberStats, rarOf, spById, type Battle, type Member } from '../battle/battle';
 import { JOBS } from './jobs';
 import type { Beacons } from './beacons';
@@ -37,6 +38,7 @@ export class Roster {
       if (sw) { const m = this.battle.party.find(o => o.seed === +sw.dataset.swap!); if (m) { if (this.pick && this.pick !== m && !!this.pick.stay !== !!m.stay) this.swap(this.pick, m); else if (this.pick === m) { this.pick = null; this.render(); } else this.move(m, m.stay ? 'out' : 'stay'); } }
       const wk = t.closest('[data-work]') as HTMLElement | null;
       if (wk) { const m = this.battle.party.find(o => o.seed === +wk.dataset.work!); if (m) { if (m.job) this.setJob(m, undefined); else { const j = JOBS.find(o => o.els.includes(spById(m.sp).element) && (this.camp.lv[o.id] ?? 0) > 0 && !this.battle.party.some(x => x.job === o.id)); if (j) this.setJob(m, j.id); else this.camp.toast('沒有適合牠屬性、而且空著的工位', '#ffd27a'); } } }
+      const dx = t.closest('[data-dex]') as HTMLElement | null; if (dx) { openDex(dx.dataset.dex); return; }
       const sb = t.closest('[data-sub]') as HTMLElement | null;
       if (sb) { const m = this.battle.party.find(o => o.seed === +sb.dataset.sub!); if (m) { m.nosub = !m.nosub || undefined; this.battle.save(); this.render(); } return; }
       const un = t.closest('[data-unjob]') as HTMLElement | null;
@@ -116,7 +118,7 @@ export class Roster {
       const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>
-        <div class="main" title="點一下看資料卡"><b>${m.nick ?? m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
+        <div class="main" title="點一下看資料卡"><b>${m.nick ?? m.c.name}</b> <button class="dexlink" data-dex="${m.sp}" title="看圖鑑">圖鑑</button> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span><span class="el" style="--c:${r.color}">${r.name}</span> <span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span> <span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span>
           <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}${col === 'away' ? '' : ` <label class="subtog${m.nosub ? '' : ' on'}" data-sub="${m.seed}" title="留守時，營地戰鬥有契獸倒下會自動上場（生命要過半）">當替補 ${m.nosub ? '✗' : '✓'}</label>`}</div></div>
         ${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}"${this.pick === m ? ' class="picked"' : ''}>${this.pick === m ? '取消' : this.pick && !!this.pick.stay !== (col === 'stay') ? '互換' : col === 'out' ? '留守' : '出營'}</button>`}
       </div>`;

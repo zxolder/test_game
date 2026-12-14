@@ -10,7 +10,12 @@ import { Rng } from '../core/rng';
 import { heightAt } from '../world/height';
 import { CAMP } from '../world/zones';
 import { spById, gradeOf, type Battle, type Member } from '../battle/battle';
-import { knowsRecipe, learnRecipe } from '../cooking';
+import { DISHES, dishId, knowsRecipe, learnRecipe } from '../cooking';
+import { dexGotCount } from '../dex';
+import { SPECIES } from '../creatures/species';
+import { weather } from '../world/weather';
+import { zoneAt } from '../world/zones';
+import type { Wild } from '../world/wildlife';
 import { CHARM_ROLLS, LORD_CHARM, ROLLS, rareDesc, rareName, reroll, rollTwo, saveRolls } from '../battle/charms';
 import { TABLE } from '../world/wildlife';
 import { rareImg } from '../camp/charmIcons';
@@ -35,6 +40,8 @@ interface Save {
   charms: Record<string, number>; /** nest lords beaten (biome → species, for its core) and lord charms made */ beat?: Record<string, string>; made?: string[]; egg: { at: 'none' | 'world' | 'carry' | 'fire' | 'hatched'; day: number }; shard?: { x: number; z: number };
   lords: number; species: string[]; theft: number; downs: number; rated?: boolean;
   /** Bell's trades today: day and count per trade */ trade?: { day: number; n: Record<string, number> };
+  /** 天光之羽 (legendary chain): stage 1 feathers · 2 to Ola · 3 offer a recipe dish at 碎空之眼 · 4 天光羽 in hand; cd: the plume glows again on this day */
+  sky?: { st: number; f: number[]; cd?: number; got?: boolean };
 }
 const KEY = 'bf.ch1q';
 /** The board's five commissions. */
@@ -58,6 +65,10 @@ const TRADES: { id: string; give: string; take: string; get: string; getName: st
 const NPC_Q: Partial<Record<QId, NpcId>> = { kuri2: 'kuri', kuri3: 'kuri', ola1: 'ola' };
 const BOARD_POS = { x: CAMP.x + 4, z: CAMP.z };
 const EGG_POS = { x: CAMP.x + 108, z: CAMP.z + 10 };
+const rimAt = (a: number, r: number) => ({ x: CAMP.x + Math.cos(a) * r, z: CAMP.z + Math.sin(a) * r });
+/** 天光之羽: three charred feathers on the rim around 碎空之眼, and the cloud falls beside it */
+const FEATHERS = [rimAt(5.45, 124), rimAt(5.75, 127), rimAt(6.1, 123)];
+const FALLS = rimAt(5.92, 128);
 const ICON_I: Record<string, number> = { star: 0, stone: 1, heart: 2, board: 3, shard: 4 };
 const GRADE_COL: Record<string, string> = { S: '#ffcf4a', A: '#7ac8ff', B: '#d08a4a', C: '#e8dcc0' };
 export const icon = (k: string, px = 16) => `<i class="c1i" style="width:${px}px;height:${px}px;background-image:url(${iconsUrl});background-size:${px * 5}px ${px}px;background-position:-${ICON_I[k] * px}px 0"></i>`;
@@ -186,9 +197,9 @@ export class Chapter {
     return false;
   }
   /** gold ! over the NPC: a commission to give */
-  offer(n: NpcId) { return (Object.keys(NPC_Q) as QId[]).some(id => NPC_Q[id] === n && this.offerable(id)); }
+  offer(n: NpcId) { return (n === 'bell' && this.skyOffer()) || (Object.keys(NPC_Q) as QId[]).some(id => NPC_Q[id] === n && this.offerable(id)); }
   /** green ? over the NPC: a commission to turn in */
-  ready(n: NpcId) { return (Object.keys(NPC_Q) as QId[]).some(id => NPC_Q[id] === n && this.readyNow(id)); }
+  ready(n: NpcId) { return (n === 'ola' && this.s.sky?.st === 2) || (Object.keys(NPC_Q) as QId[]).some(id => NPC_Q[id] === n && this.readyNow(id)); }
   private readyNow(id: QId) {
     const q = this.s.q[id]; if (!q || q.s === 'done') return false;
     if (id === 'kuri2') return this.s.egg.at === 'carry';
@@ -198,6 +209,7 @@ export class Chapter {
   }
   /** Talking to an NPC: give or take a commission. Returns true when it handled the talk. */
   talk(n: NpcId) {
+    if (this.skyTalk(n)) return true;
     if (n === 'bell' && this.host.flag('trade')) { this.openTrade(); return true; }
     for (const id of Object.keys(NPC_Q) as QId[]) {
       if (NPC_Q[id] !== n) continue;
@@ -326,7 +338,7 @@ export class Chapter {
     // nest-lord charms: that lord's core 1 + crystal 3, one of each, with two random lines
     const bag = this.camp.bag, made = this.s.made ?? []; let first = true;
     for (const b of Object.keys(LORD_CHARM)) {
-      const beat = this.s.beat?.[b], sp = beat ?? TABLE[b as BiomeId]?.[0], core = `core_${sp}`, have = (bag.loot[core] ?? 0) > 0, id = `lord_${b}`, L = LORD_CHARM[b];
+      const beat = this.s.beat?.[b], sp = beat ?? TABLE[b as BiomeId]?.[0]?.[0], core = `core_${sp}`, have = (bag.loot[core] ?? 0) > 0, id = `lord_${b}`, L = LORD_CHARM[b];
       if (!beat && !have) continue; // not met yet
       if (made.includes(id)) continue;
       const sectNow = first; first = false;
@@ -369,6 +381,7 @@ export class Chapter {
   // ---------------------------------------------------------------- list, HUD
   private active() {
     const out: { id: string; name: string; prog: string; ready: boolean; left?: number }[] = [];
+    const sk = this.skyLine(); if (sk) out.push(sk);
     if (this.host.questOn('kuri1')) out.push({ id: 'kuri1', name: QUESTS.kuri1.name, prog: `漿果 ${Math.min(5, this.explore.inv.berry)}/5（交給小栗）`, ready: this.explore.inv.berry >= 5 });
     for (const id of Object.keys(this.s.q) as QId[]) {
       const q = this.s.q[id]!; if (q.s === 'done') continue;
@@ -452,7 +465,101 @@ export class Chapter {
       this.prompt.style.display = ''; this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
       this.prompt.innerHTML = this.near === 'board' ? `<b>委託板</b><br><kbd>F</kbd> 查看委託` : this.near === 'egg' ? '<b>發光的蛋</b><br><kbd>F</kbd> 撿起來' : '<b>壁畫碎片</b><br><kbd>F</kbd> 撿起來';
     } else this.prompt.style.display = 'none';
+    this.skyUpdate(cam);
     if ((this.paintT -= dt) <= 0) { this.paintT = 0.25; this.paintHud(); if (this.panel.isConnected) this.renderPanel(); }
+  }
+
+  // ---------------------------------------------------------------- 天光之羽 → 焰翼天使 (spec 新物種、稀有度與相剋 v1)
+  private feathers = FEATHERS.map(() => glowSprite(shardUrl, shardGlowUrl, 24 * 0.025, 24 * 0.025));
+  private pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 40, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  private skyPrompt = document.createElement('div');
+  private skyNear: number | 'altar' | null = null;
+  private seraph: Wild | null = null;
+  private seraphFought = false;
+  private skyInit = false;
+  private litCount() { return this.ruins.sites.filter(r => r.lit).length; }
+  private skyOffer() { return !this.s.sky && this.litCount() >= 5; }
+  private skyTalk(n: NpcId) {
+    if (n === 'bell' && this.skyOffer()) {
+      this.s.sky = { st: 1, f: [] }; if (this.s.track.length < 2) this.s.track.push('sky'); this.save();
+      this.camp.toast('接下委託：天光之羽', '#ffd27a');
+      this.host.say('bell', '碎空之緣最近一到黎明就冒火光……我在崖邊撿到一片燒焦的羽毛，好燙。那邊應該還有 3 片，你去找找？天剛亮的時候最好找。');
+      return true;
+    }
+    if (n === 'ola' && this.s.sky?.st === 2) {
+      this.s.sky.st = 3; this.save();
+      this.host.say('ola', '……這是牠的羽毛。年輕時我在黎明的雲瀑上見過牠一次，像一團會飛的火。拿一道用心做的食譜料理，供在碎空之眼吧，牠會知道的。');
+      return true;
+    }
+    return false;
+  }
+  private skyLine() {
+    const k = this.s.sky; if (!k || k.got) return null;
+    const d = this.camp.day, n = dexGotCount();
+    const prog = k.st === 1 ? `碎空之緣的焦黑羽毛 ${k.f.length}/3（天剛亮時會發光）`
+      : k.st === 2 ? '把羽毛帶給歐拉' : k.st === 3 ? '做一道食譜料理，供在碎空之眼的遺跡（靠近按 F）'
+      : (k.cd ?? 0) > d ? `天光羽暗著，第 ${k.cd} 天才會重新發光` : n < 10 ? `圖鑑締約 ${n}/10 種（歐拉：「牠只理會夠格的契約師。」）`
+      : '晴天的黎明 05:00–07:00，帶著天光羽到碎空之眼旁的雲瀑';
+    return { id: 'sky', name: '天光之羽', prog, ready: k.st === 2 };
+  }
+  private recipeDish() { return DISHES.filter(x => x.recipe && x.id !== 'skyporridge').concat(DISHES.filter(x => x.id === 'skyporridge')).find(x => (this.camp.bag.loot[dishId(x.id)] ?? 0) > 0); }
+  private skyKey(e: KeyboardEvent) {
+    if (e.code !== 'KeyF' || this.skyNear == null || this.battle.active || e.repeat) return;
+    const k = this.s.sky!; e.stopImmediatePropagation();
+    if (typeof this.skyNear === 'number') {
+      k.f.push(this.skyNear); this.camp.toast(`撿起焦黑的羽毛（${k.f.length}/3），還有點燙`, '#ffb070');
+      if (k.f.length >= 3) { k.st = 2; this.camp.toast('委託可以回報：天光之羽（把羽毛帶給歐拉）', '#9ff0a0'); }
+    } else {
+      const x = this.recipeDish(); if (!x) { this.camp.toast('要供一道食譜料理（在營火做）', '#ffd27a'); return; }
+      this.camp.bag.takeLoot(dishId(x.id)); k.st = 4;
+      this.camp.toast(`供上了${x.name}。光柱裡落下一根發光的羽毛：得到「天光羽」`, '#ffe7a0');
+    }
+    this.save();
+  }
+  private skyUpdate(cam: THREE.Camera) {
+    if (!this.skyInit) { this.skyInit = true; this.skyPrompt.className = 'prompt'; document.body.append(this.skyPrompt); this.scene.add(...this.feathers, this.pillar); this.pillar.visible = false; addEventListener('keydown', e => this.skyKey(e), { capture: true }); }
+    const k = this.s.sky, p = this.player.p, h = this.camp.hour, dawn = h >= 5 && h < 8, d = this.camp.day;
+    this.skyNear = null;
+    // feathers on the rim: faint by day, bright at dawn
+    this.feathers.forEach((g, i) => {
+      const f = FEATHERS[i], on = k?.st === 1 && !k.f.includes(i); g.visible = on; if (!on) return;
+      const y = heightAt(f.x, f.z) + 0.4 + Math.sin(this.t * 2 + i) * 0.06;
+      g.position.set(f.x, y, f.z); g.lookAt(cam.position.x, y, cam.position.z);
+      (g.userData.glow as THREE.MeshBasicMaterial).opacity = dawn ? 0.7 + Math.sin(this.t * 4) * 0.3 : 0.12;
+      if (Math.hypot(p.x - f.x, p.z - f.z) < 2.2) this.skyNear = i;
+    });
+    const eye = this.ruins.sites.find(r => r.name === '碎空之眼');
+    if (k?.st === 3 && eye && Math.hypot(p.x - eye.x, p.z - eye.z) < 5) this.skyNear = 'altar';
+    // the cloud falls: a sunny dawn, the plume glowing, 10+ species contracted → it comes down in a pillar of light
+    const fx = FALLS.x, fz = FALLS.z, nearFalls = Math.hypot(p.x - fx, p.z - fz) < 14;
+    const has = this.battle.party.some(m => m.sp === 'seraph');
+    if (k && k.st === 4 && !k.got && !has && !this.seraph && !this.battle.active && nearFalls && h >= 5 && h < 7 && weather.now === 'sun' && d >= (k.cd ?? 0) && dexGotCount() >= 10) {
+      const sp = SPECIES.find(s => s.id === 'seraph')!, lv = zoneAt(fx, fz).lv[1] + 1;
+      this.seraph = this.battle.wild.spawnAt(sp, lv, fx, fz, { guard: 'seraph', anchor: { x: fx, z: fz, r: 4 }, apt: 1.04 + Math.random() * 0.07 });
+      this.seraphFought = false; this.pillar.visible = true; (this.pillar.material as THREE.MeshBasicMaterial).opacity = 0.8;
+      this.camp.toast('天光羽發出光來，雲瀑上落下一道光柱……焰翼天使降下來了！', '#ffd890');
+    }
+    const w = this.seraph;
+    if (w) {
+      const pm = this.pillar.material as THREE.MeshBasicMaterial; pm.opacity = Math.max(0.15, pm.opacity - 0.004);
+      this.pillar.position.set(fx, heightAt(fx, fz) + 20, fz);
+      if (w.battle) this.seraphFought = true;
+      const gone = !this.battle.wild.list.includes(w), left = !gone && !w.battle && (this.seraphFought || h >= 8);
+      if (gone || left) {
+        if (left) { this.battle.wild.release(w); w.c.dispose(); }
+        this.seraph = null; this.pillar.visible = false;
+        if (this.battle.party.some(m => m.sp === 'seraph')) { k!.got = true; this.s.track = this.s.track.filter(o => o !== 'sky'); this.camp.toast('焰翼天使和你締約了！', '#ffe7a0'); }
+        else if (gone || this.seraphFought) { k!.cd = d + 2; this.camp.toast(`焰翼天使飛回雲端，天光羽暗了下來（第 ${d + 2} 天會重新發光）`, '#ffb070'); }
+        this.save();
+      }
+    }
+    if (this.skyNear != null && !this.battle.active) {
+      const at = typeof this.skyNear === 'number' ? FEATHERS[this.skyNear] : eye!;
+      const v = new THREE.Vector3(at.x, heightAt(at.x, at.z) + 1.4, at.z).project(cam);
+      this.skyPrompt.style.display = ''; this.skyPrompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+      const x = this.recipeDish();
+      this.skyPrompt.innerHTML = typeof this.skyNear === 'number' ? '<b>焦黑的羽毛</b><br><kbd>F</kbd> 撿起來' : `<b>碎空之眼</b><br>${x ? `<kbd>F</kbd> 供上${x.name}` : '要一道食譜料理'}`;
+    } else this.skyPrompt.style.display = 'none';
   }
 
   // ---------------------------------------------------------------- rating

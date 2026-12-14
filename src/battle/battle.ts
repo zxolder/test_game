@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, Element, FORM_MULT, RARITY, SPECIES, Species } from '../creatures/species';
+import { dexGot, dexKo, dexSee } from '../dex';
 import { blocked } from '../world/collision';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
@@ -31,6 +32,11 @@ export const BASE: Record<string, Base> = {
   mossdeer: { hp: 80, atk: 10, def: 5, rate: 0.9, move: 3.2, range: 3.0, skill: '森之歌' },
   stonehound: { hp: 105, atk: 10, def: 8, rate: 0.75, move: 2.0, range: 1.0, skill: '守門咆哮' },
   seraph: { hp: 90, atk: 16, def: 6, rate: 1.0, move: 3.2, range: 1.3, skill: '焰翼斬' },
+  // chapter 1 additions (numbers line U)
+  fluffbun: { hp: 54, atk: 11, def: 2, rate: 1.4, move: 3.8, range: 1.0, skill: '絨球旋風' },
+  rippleduck: { hp: 66, atk: 10, def: 3, rate: 1.05, move: 2.6, range: 3.6, skill: '漣漪彈' },
+  staticmouse: { hp: 56, atk: 8, def: 2, rate: 1.7, move: 3.6, range: 1.0, skill: '靜電' },
+  tideshell: { hp: 105, atk: 8, def: 8, rate: 0.7, move: 1.6, range: 1.0, skill: '縮殼' },
   // partners (numbers line, 「初始契獸重新設計」)
   hearthbadger: { hp: 70, atk: 13, def: 4, rate: 1.2, move: 3.0, range: 1.0, skill: '爆炎' },
   sproutwing: { hp: 68, atk: 9, def: 4, rate: 1.0, move: 2.8, range: 3.5, skill: '藤縛' },
@@ -40,6 +46,7 @@ export const BASE: Record<string, Base> = {
 export const KIND: Record<string, string> = {
   emberfox: 'burst', mossshell: 'heal', voltrhino: 'chain', mushkin: 'drain', dawnwing: 'teamheal',
   bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar', seraph: 'flamewing',
+  fluffbun: 'burst', rippleduck: 'slow', staticmouse: 'roar', tideshell: 'shell',
   hearthbadger: 'kiln', sproutwing: 'vine', cloudlamb: 'cloudchain',
 };
 /** each of the six beats two: fire > plant, rock · plant > thunder, water · thunder > fire, wind · water > fire, rock ·
@@ -136,8 +143,6 @@ interface Unit {
   runIn?: boolean;
   /** which spot in the line-up it holds (subs inherit it: one swap per spot per 20 s) */
   pkey?: string;
-  /** contract window: seconds our beasts still hold back the last hit (undefined = not opened yet) */
-  cw?: number;
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
   mana: number; cd: number; target?: Unit; alive: boolean; speed: number; lunge: number; hit: number; base: number;
   member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** last unit that hit it (KO credit) */ by?: Unit;
@@ -243,7 +248,7 @@ export class Battle {
   get lordFight() { return this.active && this.units.some(u => u.side === 1 && u.alive && !!u.wild?.lord); }
   private casting: { u: Unit; t: number; T: number; at: THREE.Vector3; line: THREE.Line } | null = null;
 
-  constructor(private scene: THREE.Scene, private wild: Wildlife, private explore: Explore, private player: { p: THREE.Vector3 }) {
+  constructor(private scene: THREE.Scene, readonly wild: Wildlife, private explore: Explore, private player: { p: THREE.Vector3 }) {
     this.layer.className = 'labels'; this.panel.className = 'party'; this.hint.className = 'bhint'; this.banner.className = 'banner big';
     document.body.append(this.layer, this.panel, this.hint, this.banner);
     const am = glowMat('#ffb45a', 1.4); am.map = fadeTex; am.side = THREE.DoubleSide;
@@ -355,13 +360,13 @@ export class Battle {
     // a nest lord fights only with its kin (no passers-by)
     const nest = w.lord ?? w.kin;
     const foes = nest ? [w, ...this.wild.list.filter(o => o !== w && !o.battle && (o.lord === nest || o.kin === nest) && o.c.root.position.distanceTo(q) < 8)].slice(0, 2)
-      : w.tut ? [w] : [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && !o.lord && !o.kin && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
+      : w.tut || w.guard ? [w] : [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && !o.lord && !o.kin && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
     this.units = [];
     this.party.forEach(m => { if (m.hp > 0 && !m.stay && !m.away && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     // everyone is on a night post: they leave it to help rather than let you fight alone
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
-    this.active = true; this.outcome = ''; this.vacant = []; this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
+    this.active = true; this.outcome = ''; this.vacant = []; for (const u of this.units) if (u.side === 1) dexSee(u.c.species.id); this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }
@@ -371,6 +376,7 @@ export class Battle {
     if (side === 0) s.atk *= this.atkBuff;
     // nest lord: health x2.5, attack x1.2
     if (o.wild?.lord) { s.max = Math.round(s.max * 2.5); s.atk *= 1.2; }
+    if (o.wild?.guard === 'seraph') { s.max = Math.round(s.max * 2); s.atk *= 1.1; } // the legendary: boss-class (numbers line W)
     s.move *= moveMod();
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
     bar.innerHTML = `<b>${o.wild?.lord ? `👑 ${lordTitle(o.wild.lord)} <small>巢主・${c.species.name} Lv${c.level}</small>` : `${c.name} <small>Lv${c.level}</small>`}</b><div class="hp"><s></s><i></i></div><div class="mp"><i></i></div>`;
@@ -395,10 +401,6 @@ export class Battle {
     if (known && fav && (f.id === dishId(fav.id))) c += 0.25;
     if (known && f.berry && !BERRY_OK.includes(sp.id)) c *= 0.5;
     return Math.max(0.01, Math.min(0.95, c));
-  }
-  /** a wild foe the hero could contract right now: an offering it accepts is in the bag, and the party/den has room */
-  private canBind(t: Unit) {
-    return !!t.wild && !t.boss && this.party.length < this.outMax() + this.stayMax() && this.foods().some(f => !this.gate(t, f));
   }
   /** rare beasts need at least a campfire dish, legendary ones a recipe dish */
   private gate(u: Unit, f: Offer) { const r = u.c.species.rarity ?? 0, need = r >= 3 ? 2 : r >= 2 ? 1 : 0; return f.tier >= need ? '' : `${RARITY[r].name}契獸至少要${TIER_NAME[need]}`; }
@@ -468,7 +470,7 @@ export class Battle {
     else if (f.berry && !BERRY_OK.includes(sp)) this.float(u, '牠聞了聞漿果，扭過頭去', '#c9bfae', true);
     this.beam(u);
     if (ok) {
-      sfx('bindOk');
+      sfx('bindOk'); dexGot(sp);
       if (loved) revealLike(sp); else if (f.berry && BERRY_OK.includes(sp) && !fav) revealLike(sp);
       if (perk('mx_bindheal')) this.healHero(0.1);
       if (perk('mx_teamheal')) for (const o of this.units) if (o.side === 0 && o.alive) o.hp = Math.min(o.max, o.hp + o.max * 0.05);
@@ -787,7 +789,7 @@ export class Battle {
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
-      u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt; if (u.cw && u.cw > 0) u.cw -= dt;
+      u.slow -= dt; u.stun -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
       // 殘火: a stone leaves it burning (3 s, a fifth of the hero's stone a second)
       if (u.burn && u.burn > 0) { u.burn -= dt; u.hp -= stoneAtk(u.c.level) * HERO.atk * 0.2 * dt; if (u.hp <= 0) { this.ko(u); continue; } }
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
@@ -1007,21 +1009,15 @@ export class Battle {
     const uc = u.cm, crit = Math.random() < (KIND[u.c.species.id] === 'cloudchain' && !u.boss ? 0.2 : 0.12) + (uc?.crit ?? 0); // 雲絮羊: 20% crits
     const m = mult(u.el, t.el);
     // charms on the attacker: skill power, vs bosses/lords, element edge, low-health fury
-    if (uc) raw *= (skill ? uc.skill : 1) * (t.boss || t.wild?.lord ? uc.boss : 1) * (m > 1 ? uc.el : 1) * (u.hp < u.max * 0.3 ? uc.low : 1);
+    if (uc) raw *= (skill ? uc.skill : 1) * (t.boss || t.wild?.lord || t.wild?.guard === 'seraph' ? uc.boss : 1) * (m > 1 ? uc.el : 1) * (u.hp < u.max * 0.3 ? uc.low : 1);
     let dmg = Math.max(1, Math.round(raw * elMod(u.el) * (crit ? 1.6 : 1) * m * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));
     // charms on the target: damage cut (堅守/石心/roll), ranged cut (鏡沼之印)
     if (t.cm) dmg = Math.max(1, Math.round(dmg * t.cm.hurt * (u.range > 2 ? t.cm.ranged : 1)));
     if (t.side === 0) dmg = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_cover') && t.c.root.position.distanceTo(this.player.p) < 5 ? 0.91 : 1) * (perk('n_lamp') && this.isNight?.() ? 0.92 : 1))); // 調和 / 掩護 / 夜燈
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
-    // contract window: once a wild foe that can be contracted right now drops into range, our beasts hold back the last hit for 3 s
-    if (u.side === 0 && t.side === 1 && t.cw === undefined && (t.hp - dmg) / t.max <= this.bindAt(t) && this.canBind(t)) {
-      t.cw = 3; this.toast(`${t.c.name} 快撐不住了！按 C 締約`, '#ffd27a');
-    }
-    if (u.side === 0 && t.side === 1 && (t.cw ?? 0) > 0 && this.canBind(t)) {
-      dmg = Math.min(dmg, Math.max(0, Math.ceil(t.hp) - 1));
-      if (!dmg) { this.float(t, '留手', '#ffe7a0'); return 0; }
-    }
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u; t.mana = Math.min(100, t.mana + (t.side === 1 ? hitEnergy(t as Unit & { hitWin?: number; hitE?: number }) : 8 * (t.cm?.energy ?? 1))); sfx(crit ? 'crit' : 'hit');
+    // 靜電絨鼠 靜電: its normal hits sometimes numb the target
+    if (!skill && u.c.species.id === 'staticmouse' && t.hp > dmg && Math.random() < 0.1) { t.stun = Math.max(t.stun, t.boss || t.wild?.lord ? 0.3 : 0.6); this.float(t, '麻痺', '#ffe66a'); }
     if (uc && !skill) {
       if (uc.drain && KIND[u.c.species.id] !== 'drain') this.heal(u, dmg * uc.drain); // 螢傘之印 (not on top of 孢暗吸)
       if (uc.stun && t.hp > 0 && Math.random() < uc.stun) { t.stun = Math.max(t.stun, t.boss || t.wild?.lord ? 0.5 : 1); this.float(t, '麻痺', '#ffe66a'); } // 裂雷之印
@@ -1096,7 +1092,9 @@ export class Battle {
       }
       const xp = xpShown;
       if (lines.length) setTimeout(() => sfx('levelup'), 500);
-      const dropLines = this.onDrops?.(foes.map(f => f.c.species), foes.map(f => !!f.wild?.lord)) ?? [];
+      for (const f of foes) dexKo(f.c.species.id);
+      const dropFoes = foes.filter(f => f.wild?.guard !== 'seraph'); // the legendary drops no ingredient
+      const dropLines = this.onDrops?.(dropFoes.map(f => f.c.species), dropFoes.map(f => !!f.wild?.lord)) ?? [];
       this.dayXp += xpShown;
       if (perk('n_rest')) for (const m of this.party) { const mx = memberStats(m).max; if (m.hp > 0) m.hp = Math.min(mx, m.hp + mx * 0.1); } // 休憩
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
