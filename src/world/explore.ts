@@ -404,7 +404,7 @@ export class Explore {
     c.save(); c.translate(px, pz); c.rotate(-this.lastYaw);
     c.fillStyle = '#fff'; c.strokeStyle = '#000'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 7); c.lineTo(0, 3); c.lineTo(-7, 7); c.closePath(); c.stroke(); c.fill(); c.restore();
-    c.font = '13px "Noto Sans TC", sans-serif'; c.fillStyle = '#f4ead8'; c.textAlign = 'left'; c.fillText('N ↑', 12, 22);
+    drawCompass(c, 46, 54); // north is up on the big map
     this.paintLegend();
   }
   /** Right-hand legend: icon, name, count; click a row to hide or show that kind. */
@@ -507,6 +507,8 @@ export class Explore {
     c.fillStyle = '#ffffff'; c.strokeStyle = '#000'; c.lineWidth = 1.5;
     c.beginPath(); c.moveTo(W / 2, W / 2 - 7); c.lineTo(W / 2 + 5, W / 2 + 5); c.lineTo(W / 2, W / 2 + 2); c.lineTo(W / 2 - 5, W / 2 + 5); c.closePath(); c.stroke(); c.fill();
     c.strokeStyle = '#f4ead855'; c.lineWidth = 2; c.beginPath(); c.arc(W / 2, W / 2, W / 2 - 2, 0, 7); c.stroke();
+    // north (12/14): the map turns with the camera, so a gold 「北」 badge rides the rim where north is
+    drawNorth(c, W / 2 + Math.sin(yaw) * (W / 2 - 18), W / 2 - Math.cos(yaw) * (W / 2 - 18), 11, yaw);
   }
 
   // ------------------------------------------------------------------ per frame
@@ -580,4 +582,36 @@ export class Explore {
     this.lastP.copy(p); this.lastYaw = yaw;
     if (this.big.isConnected && Math.floor(time * 4) !== Math.floor((time - dt) * 4)) this.drawBig();
   }
+}
+
+/** Gold 「北」 badge with a little point toward north (minimap rim). rot = how far the map is turned. */
+function drawNorth(c: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
+  c.save(); c.translate(x, y); c.rotate(rot);
+  c.fillStyle = '#1a120c'; c.beginPath(); c.moveTo(0, -r - 6); c.lineTo(5, -r + 1); c.lineTo(-5, -r + 1); c.closePath(); c.fill();
+  c.fillStyle = '#ff5a3a'; c.beginPath(); c.moveTo(0, -r - 4.5); c.lineTo(3.2, -r + 0.5); c.lineTo(-3.2, -r + 0.5); c.closePath(); c.fill();
+  c.rotate(-rot);
+  c.fillStyle = '#1a120c'; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
+  c.strokeStyle = '#e8b048'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, r - 1, 0, 7); c.stroke();
+  c.fillStyle = '#ffe7a0'; c.font = `700 ${Math.round(r * 1.5)}px "Noto Sans TC", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('北', 0, 1); c.restore();
+}
+/** Compass rose for the big map (north up): red north point, cream others, 北/東/南/西 around it. */
+function drawCompass(c: CanvasRenderingContext2D, x: number, y: number) {
+  c.save(); c.translate(x, y);
+  c.fillStyle = '#0d1116cc'; c.beginPath(); c.arc(0, 0, 30, 0, 7); c.fill();
+  c.strokeStyle = '#8a6a3e'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 21, 0, 7); c.stroke();
+  for (let i = 0; i < 4; i++) {
+    c.save(); c.rotate(i * Math.PI / 2);
+    for (const [side, col] of [[1, i ? '#f4ead8' : '#ff5a3a'], [-1, i ? '#b8a27e' : '#b8381e']] as const) {
+      c.fillStyle = col; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, i ? -17 : -22); c.lineTo(4.5 * side, -4.5); c.closePath(); c.fill();
+    }
+    c.restore();
+  }
+  c.fillStyle = '#e8b048'; c.beginPath(); c.arc(0, 0, 2.5, 0, 7); c.fill();
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 3; c.strokeStyle = '#0d1116';
+  for (const [t, dx, dy, big] of [['北', 0, -36, 1], ['東', 29, 0, 0], ['南', 0, 29, 0], ['西', -29, 0, 0]] as const) {
+    c.font = `700 ${big ? 15 : 10}px "Noto Sans TC", sans-serif`; c.fillStyle = big ? '#ffe7a0' : '#c9bfae';
+    c.strokeText(t, dx, dy); c.fillText(t, dx, dy);
+  }
+  c.restore();
 }

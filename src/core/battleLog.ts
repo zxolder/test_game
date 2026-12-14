@@ -2,6 +2,8 @@
 export interface LogXp { name: string; lv: number; xp: number; up?: number; note?: string }
 export interface LogEntry { day: number; at: string; title: string; got: string[]; xp: LogXp[]; note?: string }
 
+import { dockPop } from './dock';
+
 const KEY = 'bf.log', MAX = 60;
 let when = () => ({ day: 1, at: '' });
 /** the camp tells the log what day and time it is */
@@ -44,8 +46,28 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && el.isConnected) { e.stopImmediatePropagation(); el.remove(); }
 }, true);
 
-// quick buttons beside 背包: 圖鑑 L and 紀錄 O, so both can be found without knowing the keys
-const bar = document.createElement('div'); bar.className = 'quickbar';
-bar.innerHTML = `<button data-code="KeyL">圖鑑 <kbd>L</kbd></button><button data-code="KeyO">紀錄 <kbd>O</kbd></button>`; // clickKeys presses data-code
-export function mountQuickbar() { if (!bar.isConnected) document.body.appendChild(bar); }
-function btnPop() { const b = bar.querySelector('[data-code="KeyO"]'); if (!b) return; b.classList.remove('pop'); void (b as HTMLElement).offsetWidth; b.classList.add('pop'); }
+// 常駐紀錄 (12/14): the newest entries stay docked at the bottom; the arrow folds it down to one line (bf.logdock)
+const dock = document.createElement('div'); dock.className = 'logdock';
+let folded = (() => { try { return localStorage.getItem('bf.logdock') === '1'; } catch { return false; } })();
+function renderDock(fresh = false) {
+  const a = read().slice(0, 4), row = (e: LogEntry) => {
+    const ups = e.xp.filter(x => x.up).map(x => `${esc(x.name)} 升到 Lv${x.up}`);
+    const more = [...e.got.map(esc), ...ups].join('、');
+    return `<b>${esc(e.title)}</b>${more ? `<span>${more}</span>` : ''}`;
+  };
+  dock.classList.toggle('folded', folded);
+  dock.innerHTML = `<header><button class="lt" data-full title="看全部紀錄（O）">戰鬥紀錄</button>` +
+    (folded && a[0] ? `<span class="last">${row(a[0])}</span>` : '') +
+    `<button class="fold" data-fold title="${folded ? '展開' : '收起'}">${folded ? '▴' : '▾'}</button></header>` +
+    (folded ? '' : a.length ? `<ul>${a.map((e, i) => `<li class="${fresh && i === 0 ? 'new' : ''}"><small>第${e.day}天 ${e.at}</small>${row(e)}</li>`).join('')}</ul>`
+      : '<p>打贏戰鬥後，得到的東西會記在這裡。</p>');
+  // the party panel above rides on this (style.css .party)
+  requestAnimationFrame(() => document.documentElement.style.setProperty('--logdock', `${dock.isConnected ? dock.getBoundingClientRect().height : 0}px`));
+}
+dock.addEventListener('click', e => {
+  const t = e.target as HTMLElement;
+  if (t.closest('[data-fold]')) { folded = !folded; try { localStorage.setItem('bf.logdock', folded ? '1' : '0'); } catch { /* ignore */ } renderDock(); }
+  else if (t.closest('[data-full]')) toggleLog();
+});
+export function mountQuickbar() { if (!dock.isConnected) { renderDock(); document.body.appendChild(dock); } }
+function btnPop() { if (dock.isConnected) renderDock(true); dockPop('KeyO'); }

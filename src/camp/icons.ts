@@ -16,6 +16,25 @@ const PAL: Record<string, string> = {
   4: '#ff5a3a', 5: '#2a2448', 6: '#5a4a9a', 7: '#ffe0f0', 8: '#e8a0b8', 9: '#ff6a9a', A: '#3a2a1c', H: '#fffaf0',
 };
 const MAPS: Record<string, string[]> = {
+  // dock (12/14): one icon per bottom-bar button
+  ui_bag: [
+    '....kkkk....', '...kB..Bk...', '.kkkkkkkkkk.', 'kBBBBBBBBBBk', 'kBlkkkkkklBk', 'kBkbbbbbbkBk', 'kBkbbk2kbkBk', 'kBBkkk3kkBBk', 'kBBBBBBBBBBk', 'kbBBBBBBBBbk', 'kbbbbbbbbbbk', '.kkkkkkkkkk.'],
+  ui_map: [
+    '.kkkkkkkkkk.', 'kqqqqfqqqqfk', 'kqGGqfqqqqfk', 'kqGgqfRqqqfk', 'kqqqRfqqqqfk', 'kqqRqfqqRqfk', 'kqqqRfqRqqfk', 'kqqqqRqqqqfk', 'kqqqqfqRqRfk', 'kqqqqfqqRqfk', 'kqqqqfqRqRfk', '.kkkkkkkkkk.'],
+  ui_paw: [
+    '..kk....kk..', '.kyOk..kyOk.', '.kOOk..kOOk.', '..kk....kk..', 'kk..kkkk..kk', 'kOkkyOOOkkOk', 'kOkyOOOOOkOk', '.kOOOOOOOOk.', '.kOOOOOOOOk.', '.kOOOOOOOok.', '..kooOOook..', '...kkkkkk...'],
+  ui_crest: [
+    '.kkkkkkkkkk.', 'kRRRR22RRRRk', 'kRpRk22kRRrk', 'kRRk2YY2kRrk', 'kRk2Y11Y2krk', 'kRk2Y11Y2krk', '.kRk2YY2krk.', '.kRRk22kRrk.', '..kRRRRRrk..', '...kRRRrk...', '....krrk....', '.....kk.....'],
+  ui_dex: [
+    '.kkkkkkkkkk.', 'kmMMMMkqqqqk', 'kmMMMMkqffqk', 'kmM22Mkqqqqk', 'kmM22Mkqfffk', 'kmMMMMkqqqqk', 'kmMMMMkqffqk', 'kmMMMMkqqqqk', 'kmMMMMkqfffk', 'kmmmmmkqqqqk', 'kkkkkkkkkkkk', '.kkkkkkkkkk.'],
+  ui_quest: [
+    '..kkkkkkkk..', '..k3kssk3k..', 'kkkkkkkkkkkk', 'kBqqqqqqqqBk', 'kBqffffqqqBk', 'kBqqqqqq2qBk', 'kBqfffqq2qBk', 'kBqqqqqq2qBk', 'kBqffffqqqBk', 'kBqqqqqq2qBk', 'kBBBBBBBBBBk', 'kkkkkkkkkkkk'],
+  ui_log: [
+    'kk........kk', 'kwk......kwk', '.ktk....ktk.', '..ktk..ktk..', '...ktkktk...', '....kttk....', '....kttk....', '...ktkktk...', '.kk3k..k3kk.', '.k3kk..kk3k.', 'kbk......kbk', 'kk........kk'],
+  ui_help: [
+    '...kkkkkk...', '..kDDDDDDk..', '.kDDwwwwDDk.', 'kDDwwDDwwDDk', 'kDDDDDDwwDDk', 'kDDDDDwwDDDk', 'kDDDDwwDDDDk', 'kDDDDwwDDDDk', 'kdDDDDDDDDdk', '.kdDDwwDDdk.', '..kddwwddk..', '...kkkkkk...'],
+  ui_menu: [
+    '............', '.kkkkkkkkkk.', 'kBllllllllBk', 'kbBBBBBBBBbk', '.kkkkkkkkkk.', 'kBllllllllBk', 'kbBBBBBBBBbk', '.kkkkkkkkkk.', 'kBllllllllBk', 'kbBBBBBBBBbk', '.kkkkkkkkkk.', '............'],
   // 舊屋 diary page (torn out, five of them hidden in the ruins): parchment, ink lines, a torn left edge, red wax seal
   diary: [
     '..kkkkkkkk..', '.kqqqqqqqFk.', 'kqffqffffqFk', '.kqqqqqqqqFk', 'kqfffqfffqFk', '.kqqqqqqqqFk',
