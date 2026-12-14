@@ -1140,3 +1140,13 @@ body.talking .dock, body.talking .logdock { opacity: 0; pointer-events: none; }
 /* building card and building menus open in the middle of the screen (game time stops while they are open) */
 .bldcard { right: auto; bottom: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .menu.bmenu { right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+/* placement: post name tags and the legend chips */
+.placetags { position: fixed; inset: 0; pointer-events: none; z-index: 7; }
+.placetags .ptag { position: absolute; left: 0; top: 0; padding: 2px 8px 3px; border-radius: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; text-align: center; line-height: 1.25;
+  color: #1a120c; box-shadow: 0 2px 6px rgba(0,0,0,.45); font-size: 15px; }
+.placetags .ptag small { display: block; font-size: 11px; font-weight: 400; opacity: .85; }
+.placetags .ptag.melee { background: #ffb45a; } .placetags .ptag.high { background: #8ac8ff; }
+.placetags .ptag.hov { outline: 2px solid #fff; } .placetags .ptag.held { outline: 2px solid #9ff0a0; }
+.placebar .what { color: #ffe7a0; font-weight: 700; }
+.placebar .pk { font-style: normal; font-weight: 700; padding: 0 6px; border-radius: 4px; color: #1a120c; }
+.placebar .pk.melee { background: #ffb45a; } .placebar .pk.high { background: #8ac8ff; }
