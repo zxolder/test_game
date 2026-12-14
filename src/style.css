@@ -1174,3 +1174,9 @@ body.talking .dock, body.talking .logdock { opacity: 0; pointer-events: none; }
 @media (max-width: 700px) { .dex .dpage { flex-direction: column; } .dex .dpage .dbody { grid-template-columns: 1fr; } }
 .menu.release .opt.sel { outline: 2px solid #ff8a7a; background: rgba(255,138,122,.12); }
 .menu.release .relhint { color: #ffd27a; margin-top: 8px; font-size: 13px; }
+/* bag tabs */
+.bag .btabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 14px 0; }
+.bag .btabs button { background: rgba(244,234,216,.08); color: #e8dcc0; border: 1px solid rgba(244,234,216,.2); border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 13px; cursor: pointer; }
+.bag .btabs button small { opacity: .6; font-size: 11px; }
+.bag .btabs button.on { background: #e8b04a; color: #1a120c; border-color: #e8b04a; } .bag .btabs button.on small { opacity: .8; }
+.bag .slots { overflow-x: hidden; padding-right: 4px; }

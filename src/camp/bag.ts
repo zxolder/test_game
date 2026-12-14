@@ -23,6 +23,12 @@ const FIXED: Slot[] = [
   { kind: 'dish', id: 'soup' }, { kind: 'dish', id: 'skewer' }, { kind: 'dish', id: 'tea' },
 ];
 const ORDER: Dish[] = ['soup', 'skewer', 'tea'];
+/** bag tabs: 全部 and one per kind of thing */
+type Cat = 'all' | 'res' | 'food' | 'ing' | 'mat' | 'gem' | 'key';
+const CATS: [Cat, string][] = [['all', '全部'], ['res', '資源'], ['food', '料理'], ['ing', '食材'], ['mat', '素材'], ['gem', '結晶與核'], ['key', '道具']];
+const KEY_ITEMS = new Set(['homefeather', 'isleheart']);
+const catOf = (sl: Slot): Cat => sl.kind === 'res' ? 'res' : sl.kind === 'dish' || sl.id.startsWith('dish_') ? 'food' : sl.id.startsWith('ing_') ? 'ing'
+  : sl.id.startsWith('cr_') || sl.id.startsWith('core_') || sl.id === 'purecrystal' || sl.id === 'fogshard' ? 'gem' : KEY_ITEMS.has(sl.id) ? 'key' : 'mat';
 
 export class Bag {
   items: Record<Dish, number> = { soup: 0, skewer: 0, tea: 0 };
@@ -30,7 +36,14 @@ export class Bag {
   loot: Record<string, number> = {};
   /** How many of one thing the bag holds; set by the camp from the storehouse level. */
   cap: () => number = () => 20;
-  private get slots(): Slot[] { return [...FIXED, ...Object.keys(this.loot).filter(k => this.loot[k] > 0).map(id => ({ kind: 'loot' as const, id }))]; }
+  private cat: Cat = 'all';
+  /** what the open tab shows, grouped by kind (全部: kinds in tab order) */
+  private get slots(): Slot[] {
+    const all: Slot[] = [...FIXED, ...Object.keys(this.loot).filter(k => this.loot[k] > 0).sort((a, b) => itemDef(a).name.localeCompare(itemDef(b).name, 'zh-Hant')).map(id => ({ kind: 'loot' as const, id }))];
+    const order = CATS.map(c => c[0]);
+    return (this.cat === 'all' ? all.sort((a, b) => order.indexOf(catOf(a)) - order.indexOf(catOf(b))) : all.filter(sl => catOf(sl) === this.cat));
+  }
+  private allSlots(): Slot[] { const c = this.cat; this.cat = 'all'; const a = this.slots; this.cat = c; return a; }
   private el = document.createElement('div');
   private btn = document.createElement('button');
   private sel = 0;
@@ -41,6 +54,7 @@ export class Bag {
     this.el.addEventListener('click', e => {
       const t = e.target as HTMLElement, slot = t.closest('[data-slot]') as HTMLElement | null;
       if (slot) { this.sel = +slot.dataset.slot!; this.render(); }
+      const tab = t.closest('[data-cat]') as HTMLElement | null; if (tab) { this.cat = tab.dataset.cat as Cat; this.sel = 0; this.render(); }
       if (t.closest('[data-use]')) { const sl = this.slots[this.sel]; if (sl?.kind === 'dish') this.use(sl.id); }
       if (t.closest('[data-close]')) this.toggle();
     });
@@ -95,21 +109,24 @@ export class Bag {
     const inv = this.explore.inv, b = this.battle, slots = this.slots, cap = this.cap();
     const count = (sl: Slot) => sl.kind === 'res' ? inv[sl.id] : sl.kind === 'dish' ? this.items[sl.id] : this.loot[sl.id] ?? 0;
     const icon = (sl: Slot, sc = 4) => sl.kind === 'loot' ? iconURL(itemDef(sl.id).icon, sc, itemDef(sl.id).tint) : iconURL(sl.id, sc);
-    this.sel = Math.min(this.sel, slots.length - 1);
+    this.sel = Math.max(0, Math.min(this.sel, slots.length - 1));
+    const all = this.allSlots(), tabs = `<nav class="btabs">${CATS.map(([c, nm]) => { const k = c === 'all' ? all.filter(x => count(x) > 0).length : all.filter(x => catOf(x) === c && count(x) > 0).length; return `<button data-cat="${c}" class="${this.cat === c ? 'on' : ''}">${nm}${k ? ` <small>${k}</small>` : ''}</button>`; }).join('')}</nav>`;
     const cells = Array.from({ length: Math.max(15, Math.ceil(slots.length / 5) * 5) }, (_, i) => {
       const sl = slots[i];
       if (!sl) return '<div class="slot empty"></div>';
       const n = count(sl);
       return `<div class="slot ${i === this.sel ? 'on' : ''} ${n ? '' : 'zero'} ${n >= cap ? 'full' : ''}" data-slot="${i}"><img src="${icon(sl)}" alt=""><b>${n}</b></div>`;
     }).join('');
-    const sl = slots[this.sel], n = count(sl);
+    const sl = slots[this.sel];
+    if (!sl) { this.el.innerHTML = `<header><h3>背包</h3><span>這一類還沒有東西</span><button class="x" data-close>✕</button></header>${tabs}<div class="body"><div class="slots">${cells}</div><div class="detail"><p class="none">這一類目前是空的</p></div></div>`; return; }
+    const n = count(sl);
     const name = sl.kind === 'res' ? RES_INFO[sl.id].name : sl.kind === 'dish' ? DISH[sl.id].name : itemDef(sl.id).name;
-    const detail = sl.kind === 'res' ? `<span class="tag">素材</span><p>${RES_DESC[sl.id]}</p>`
-      : sl.kind === 'loot' ? `<span class="tag drop">掉落物</span><p>${itemDef(sl.id).desc}</p>`
+    const detail = sl.kind === 'res' ? `<span class="tag">資源</span><p>${RES_DESC[sl.id]}</p>`
+      : sl.kind === 'loot' ? `<span class="tag drop">${CATS.find(c => c[0] === catOf(sl))![1]}</span><p>${itemDef(sl.id).desc}</p>`
       : `<span class="tag dish">料理</span><p>${DISH[sl.id].desc}</p><div class="eff">${DISH[sl.id].effect}</div>
          <button class="use" data-use ${n ? '' : 'disabled'}>使用 <kbd>E</kbd></button>`;
     const buffs = [b.atkBuff > 1 ? '<span class="chip" style="--c:#ffb060">攻擊 +20%</span>' : '', b.tempContract > 0 ? '<span class="chip" style="--c:#a8c8ff">締約 +10%</span>' : ''].filter(Boolean).join('');
-    this.el.innerHTML = `<header><h3>背包</h3><span>${slots.filter(s => count(s) > 0).length} 種道具 · 每種最多 ${cap} 個（倉庫升級可加）</span><button class="x" data-close>✕</button></header>
+    this.el.innerHTML = `<header><h3>背包</h3><span>${slots.filter(s => count(s) > 0).length} 種道具 · 每種最多 ${cap} 個（倉庫升級可加）</span><button class="x" data-close>✕</button></header>${tabs}
       <div class="body"><div class="slots">${cells}</div>
         <div class="detail"><div class="big"><img src="${icon(sl, 6)}" alt=""><b>× ${n}</b></div><h4>${name}</h4>${detail}</div></div>
       <footer><span>今天生效：</span>${buffs || '<span class="none">沒有</span>'}<span class="keys"><kbd>←→↑↓</kbd> 選擇 · <kbd>E</kbd> 使用 · <kbd>I</kbd> 關閉</span></footer>`;
