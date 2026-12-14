@@ -359,6 +359,84 @@ const SPECS={
     eyes(P){return [-1,1].map(s=>{const n=[.7,.22,s*.68];return {p:[8.2+3.7*n[0],P.hy+3.4*n[1],3.2*n[2]],n,w:2,blush:true}})},
     nose(P){return [11.8,P.hy-1.4,0]},
     fx(P){return [{p:[-2,16+P.br*.25,4],kind:'zap'},{p:[3,15,-5],kind:'zap'}]}},
+  /* ===== chapter 1 new species (新物種規格 v1, art 12/14) ===== */
+  fluffbun:{zs:1.85,keys:['base','belly','hard','accent'],  // 絨蒲兔: round bunny, dandelion-puff ear tips and tail
+    pose(f){return hop(f)},
+    map(x0,y0,z0,P){
+      const [x,y,z]=squash(x0,y0,z0,P);
+      let best,m;
+      let d=sdEll(x+.5,y-6.4,z,6.8,6,6.4); best=d; m=(x>3&&y<8)||y<2.2?1:0;
+      const h=sdEll(x-4.6,y-11.6,z,5.2,4.8,5.1); if(h<best){best=h;m=0} d=smin(d,h,3);
+      const mz=sdEll(x-8.8,y-10.4,z,2,1.8,2.6); if(mz<best){best=mz;m=1} d=smin(d,mz,1.6);
+      for(const s of [-1,1]){
+        const ear=sdRC(x,y,z,[3,15,s*2.1],[.8,21,s*3.4],1.7,1.2); if(ear<best){best=ear;m=y>15.5&&x>3-(y-15)*.37+.7?2:0} d=smin(d,ear,1);
+        const pf=noiseBump(sdEll(x-.4,y-23,z-s*3.9,2.9,2.8,2.9),x,y,z,1.1,1.5,s*3); if(pf<best){best=pf;m=3} d=smin(d,pf,.8);
+        const ff=sdEll(x-4.6,y-1.1,z-s*2.5,2,1.1,1.5); if(ff<best){best=ff;m=1} d=smin(d,ff,1);
+        const hf=sdEll(x+3,y-1.5,z-s*4.4,3.4,1.6,2); if(hf<best){best=hf;m=0} d=smin(d,hf,1.4);
+      }
+      const tl=noiseBump(sdEll(x+7.2,y-7.6,z,2.7,2.7,2.7),x,y,z,1.1,1.3,8); if(tl<best){best=tl;m=3} d=smin(d,tl,1);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.62,.2,s*.76];return {p:[4.6+5.2*n[0],11.6*P.sq+P.jy+4.8*n[1],5.1*n[2]],n,w:2,blush:true}})},
+    nose(P){return [10.6,10.9*P.sq+P.jy,0]},
+    fx(P){return [{p:[0,26*P.sq+P.jy,-4],kind:'fluff'},{p:[-8.5,10+P.jy,2],kind:'fluff'}]}},
+  rippleduck:{zs:2.05,keys:['base','belly','hard','accent'],  // 漣漪鴨: plump duck, ripple rings on the back, waddles
+    pose(f){const walk=f>=4,ph=(f%4)/4*Math.PI*2;
+      return {walk,br:Math.sin(ph),roll:walk?Math.sin(ph)*.2:Math.sin(ph)*.03,
+        feet:[-1,1].map(s=>{const a=ph+(s>0?0:Math.PI);return walk?[.8+Math.sin(a)*1.8,Math.max(0,Math.cos(a))*1.4]:[.8,0]})}},
+    map(x,y0,z0,P){
+      const c=Math.cos(P.roll),sn=Math.sin(P.roll),y=y0*c+z0*sn,z=-y0*sn+z0*c;
+      let best,m; const b=P.br*.15;
+      let d=sdEll(x,y-(7.6+b),z,8.4,6,6.8); best=d; m=y<5.8||(x>4.5&&y<9)?1:0;
+      if(m===0&&y>9.5+b){const r=Math.hypot(x+1.5,z);if(Math.sin(r*1.45)>.5)m=2}
+      for(const s of [-1,1]){const w=sdEll(x+1.2,y-(8.6+b),z-s*6.1,5.6,3.3,1.5);if(w<best){best=w;m=x<-3.4?2:0}d=smin(d,w,1.2)}
+      const tl=sdRC(x,y,z,[-6.5,9.5+b,0],[-10.4,12.6+b,0],2.6,.9); if(tl<best){best=tl;m=0} d=smin(d,tl,1.5);
+      const hd=sdEll(x-5.6,y-(14.6+b),z,4.4,4.2,4); if(hd<best){best=hd;m=0} d=smin(d,hd,2.6);
+      const bl=sdEll(x-10.2,y-(13.4+b),z,2.9,1,2.1); if(bl<best){best=bl;m=3} d=smin(d,bl,.8);
+      for(let i=0;i<2;i++){const s=i?1:-1,[fx,fy]=P.feet[i];
+        const lg=sdRC(x,y,z,[1,4.5,s*2.7],[fx,fy+1.2,s*2.8],1,.75); if(lg<best){best=lg;m=3} d=smin(d,lg,.8);
+        const ft=sdEll(x-fx-1.1,y-fy-.6,z-s*2.9,2.3,.6,1.7); if(ft<best){best=ft;m=3} d=smin(d,ft,.6);}
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.48,.32,s*.82];return {p:[5.6+4.4*n[0],14.6+P.br*.15+4.2*n[1],4*n[2]],n,w:2,blush:true}})},
+    nose(P){return null}},
+  staticmouse:{zs:2.15,keys:['base','belly','hard','accent'],  // 靜電絨鼠: fur standing on end, sparking tail tip
+    pose(f){const T=trot(f,1.5,1.1),hy=8.6+T.br*.3;
+      return {...T,hy,legs:[[3.2,2.2,1],[-2.6,2.6,0]].flatMap(([x,z,fr])=>[-1,1].map(s=>{const [fx,fy]=T.step(x,s,fr);return [[x,4,s*z],[fx,fy-.6,s*z]]})),
+        tail:[[-5.2,4.6,0],[-9,5.4,T.sw*.2],[-11.4,8.6,T.sw*.5],[-10.6,12.6,T.sw*.7]]}},
+    map(x,y,z,P){
+      let best,m; const b=P.br*.2;
+      let d=noiseBump(sdEll(x+.4,y-(6+b),z,6,5.2,5),x,y,z,.75,1.7); best=d; m=y<3.6||(x>3.8&&y<6.5)?1:0;
+      for(const [cx,cy,cz,tx,ty,tz] of [[1.5,10,0,0,13.8,0],[-1,10,-1.6,-3,13,-2.6],[-1,10,1.6,-3,13,2.6],[-3.5,9,0,-6,11.6,0]]){
+        const t=sdRC(x,y,z,[cx,cy+b,cz],[tx,ty+b,tz],1.5,.25); if(t<best){best=t;m=0} d=smin(d,t,1)}
+      const hy=P.hy,h=noiseBump(sdEll(x-5.2,y-hy,z,4.3,3.8,4),x,y,z,1,.9,4); if(h<best){best=h;m=0} d=smin(d,h,2);
+      const sn=sdEll(x-8.8,y-(hy-1),z,1.9,1.5,1.7); if(sn<best){best=sn;m=1} d=smin(d,sn,1.2);
+      for(const s of [-1,1]){const e=sdEll(x-3.6,y-(hy+4.2),z-s*3.4,1,2.8,2.6);if(e<best){best=e;m=x>4.1?2:0}d=smin(d,e,.7)}
+      for(const l of P.legs){const v=sdRC(x,y,z,l[0],l[1],1.1,.9);if(v<best){best=v;m=1}d=smin(d,v,.8)}
+      const tp=P.tail; for(let i=0;i<3;i++){const v=sdRC(x,y,z,tp[i],tp[i+1],.75-i*.1,.6-i*.1);if(v<best){best=v;m=2}d=smin(d,v,.5)}
+      const tb=sdEll(x-tp[3][0],y-tp[3][1]-.6,z-tp[3][2],1.6,1.6,1.6); if(tb<best){best=tb;m=4} d=smin(d,tb,.5);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.62,.26,s*.74];return {p:[5.2+4.3*n[0],P.hy+3.8*n[1],4*n[2]],n,w:2,blush:true}})},
+    nose(P){return [10.6,P.hy-.9,0]},
+    fx(P){const t=P.tail[3];return [{p:[t[0],t[1]+2,t[2]],kind:'zap'}]}},
+  tideshell:{zs:2.1,keys:['base','belly','hard','accent'],  // 潮殼蝸: snail with a spiral crystal shell, water turning inside
+    pose(f){const walk=f>=4,ph=(f%4)/4*Math.PI*2;return {walk,br:Math.sin(ph),st:walk?Math.sin(ph)*.9:Math.sin(ph)*.2,sh:walk?Math.cos(ph)*.4:0}},
+    map(x,y,z,P){
+      let best,m; const st=P.st;
+      let d=sdEll(x-1-st*.5,y-2.4,z,11+st,2.6,4.4); best=d; m=y<1.3?1:0;
+      const nk=sdRC(x,y,z,[5.5,3.2,0],[10.4+st,7.6,0],3.2,2.5); if(nk<best){best=nk;m=0} d=smin(d,nk,2);
+      for(const s of [-1,1]){
+        const sk=sdRC(x,y,z,[10.2+st,9,s*1.3],[11.4+st,13.2,s*2.5],.65,.5); if(sk<best){best=sk;m=0} d=smin(d,sk,.6);
+        const tb=sdEll(x-11.5-st,y-13.8,z-s*2.6,1.7,1.7,1.7); if(tb<best){best=tb;m=0} d=smin(d,tb,.4);
+        const tn=sdRC(x,y,z,[12+st,5.6,s*1.6],[14+st,4.6,s*2.6],.5,.35); if(tn<best){best=tn;m=0} d=smin(d,tn,.4);
+      }
+      // spiral crystal shell: a dark groove winds in to a glowing pool of water at the centre
+      const u=x+2+P.sh,v=y-11.2,sh=sdEll(u,v,z,7.6,7.4,5.3);
+      if(sh<best){best=sh;const r=Math.hypot(u,v),a=Math.atan2(v,u)/(Math.PI*2);const q=((r/2.5+a)%1+1)%1;
+        m=r<1.9&&Math.abs(z)>3?4:q<.2?2:3}
+      d=smin(d,sh,1.2);
+      MAT=m; return d;},
+    eyes(P){return [-1,1].map(s=>{const n=[.75,.15,s*.64];return {p:[11.5+P.st+1.7*n[0],13.8+1.7*n[1],s*2.6+1.7*n[2]],n,w:1}})},
+    nose(P){return null},
+    fx(P){return [{p:[-3,20,2],kind:'bubble'}]}},
 };
 const CLOUD=[[0,8.8,0,6.8],[3.4,9.6,0,5],[-3.4,9.6,0,5.4],[0,12.4,0,5.2],[1.6,8.8,4.8,4.6],[1.6,8.8,-4.8,4.6],[-2.6,8.4,4.8,4.6],[-2.6,8.4,-4.8,4.6],[-5.6,10,0,3.4]];
 function fly(f){const walk=f>=4,i=f%4;return {walk,flap:[1,.25,-.7,.25][i],b:(walk?[0,.6,1,.6]:[0,.4,.8,.4])[i]}}
@@ -444,6 +522,7 @@ const FIRE=['#fff6c8','#ffe27a','#ffb03a','#ff7a2a','#d8442a'];
 const BLUE=['#f0ffff','#b8f0ff','#6cd4ff','#3a8ae8','#2a4ab8'];
 const VIOLET=['#fff0ff','#e8c0ff','#c48cff','#9a5ae8','#5a2a9a'];
 const DUST=['#ffffff','#fff6c0','#ffe07a','#e8b840','#a07820'];
+const FLUFF=['#ffffff','#fffdf0','#f4f0dc','#dcd8c4','#b8b4a0'];
 const SPORE=['#fff8ff','#e8d8ff','#c4a0ff','#a07ae0','#7a5ab8'];
 function flame(ctx,gctx,x,y,t,n,h,w,cols,seed){
   for(let i=0;i<n;i++){const ph=(t*1.3+i/n+h3(i,seed,1)*.5)%1;const sway=Math.sin(i*12.9+t*5+seed)*(1-ph)*w*.5;
@@ -470,6 +549,7 @@ function drawFx(ctx,gctx,F,t,seed){
   else if(F.kind==='ember')flame(ctx,gctx,F.x,F.y,t,8,5,3,FIRE,seed);
   else if(F.kind==='violet')flame(ctx,gctx,F.x,F.y,t,10,6,3.5,VIOLET,seed);
   else if(F.kind==='spore')sparkle(ctx,gctx,F.x,F.y,t,7,12,16,SPORE,seed);
+  else if(F.kind==='fluff')sparkle(ctx,gctx,F.x,F.y,t,6,14,14,FLUFF,seed);
   else if(F.kind==='dust')sparkle(ctx,gctx,F.x,F.y+8,t,8,-10,14,DUST,seed);
   else if(F.kind==='bubble')bubble(ctx,gctx,F.x,F.y,t,seed,BLUE);
   else if(F.kind==='zap')zap(ctx,gctx,F.x,F.y,t,seed,F.big);
@@ -580,6 +660,33 @@ const EVO: Record<string, { keepEyes?: boolean; add?: (x: number, y: number, z: 
       for (const l of P.legs) o.push([sdEll(x - l[1][0], y - 2.4, z - l[1][2], 1.6, .55, 1.6), 4, 0]);
       return o; },
     fx(P) { return [{ p: [0, 23.5, 0], kind: 'zap', big: true }, { p: [-6, 18, 6], kind: 'zap', big: true }, { p: [5, 12, 8], kind: 'zap' }, { p: [-8, 8, -8], kind: 'zap' }]; } },
+  /* chapter 1 new species, evolved (art 12/14) */
+  fluffbun: { glow: 3, // 嵐絨兔: puffs turn into glowing wind-fluff, a fluffy collar, a wind ribbon curling round the body
+    add(x, y, z, P) { const o: EvoShape[] = [[noiseBump(sdEll(x - 2.6, y - 8.8 * P.sq - P.jy, z, 3.2, 3.4, 6.6), x, y, z, 1, 1.4, 21), 1, 1.2]];
+      const R = [[-6, 4, -5.5], [-1, 3, -7.4], [4.5, 4.8, -6.6], [7.5, 7.6, -2], [5.8, 10, 4.4], [1, 9.6, 7.2], [-4.5, 11.6, 6]];
+      for (let i = 0; i < R.length - 1; i++) { const a = R[i], b = R[i + 1]; o.push([sdRC(x, y, z, [a[0], a[1] * P.sq + P.jy, a[2]], [b[0], b[1] * P.sq + P.jy, b[2]], .55, .55), 4, 0]); }
+      return o; },
+    fx(P) { return [{ p: [-5, 14 + P.jy, 7], kind: 'fluff' }]; } },
+  rippleduck: { // 潮冠鴨: a curling wave crest on the head, a splash fan for a tail
+    add(x, y, z, P) { const b = P.br * .15, o: EvoShape[] = [];
+      const C = [[6.5, 18.2 + b, 0], [5, 21.6 + b, 0], [2, 22.4 + b, 0], [.4, 20.4 + b, 0], [1.8, 19 + b, 0]];
+      for (let i = 0; i < 4; i++) o.push([sdRC(x, y, z, C[i], C[i + 1], 1.5 - i * .2, 1.3 - i * .2), i < 2 ? 4 : 3, .5]);
+      for (const s of [-1, 0, 1]) o.push([sdRC(x, y, z, [-9, 11.5 + b, 0], [-12.6, 16 + b - Math.abs(s), s * 2.6], .9, .5), 4, .4]);
+      return o; },
+    fx(P) { return [{ p: [2, 25, 0], kind: 'bubble' }]; } },
+  staticmouse: { glow: 3, // 雷鬃鼠: a glowing lightning mane down the back, a bolt-shaped tail tip
+    add(x, y, z, P) { const b = P.br * .2, o: EvoShape[] = [];
+      for (const [cx, h, cz] of [[3, 15.6, 0], [.6, 15, -2], [.6, 15, 2], [-2, 14.4, 0], [-4.4, 12.6, -1.6], [-4.4, 12.6, 1.6]]) o.push([sdRC(x, y, z, [cx, 9.5 + b, cz * .6], [cx - 2.4, h + b, cz], 1.4, .2), 4, .6]);
+      const t = P.tail[3]; o.push([sdRC(x, y, z, [t[0], t[1] + 1, t[2]], [t[0] + 2, t[1] + 3.6, t[2]], .7, .5), 4, 0], [sdRC(x, y, z, [t[0] + 2, t[1] + 3.6, t[2]], [t[0], t[1] + 5.6, t[2]], .7, .3), 4, 0]);
+      return o; },
+    fx(P) { const t = P.tail[3]; return [{ p: [t[0], t[1] + 6, t[2]], kind: 'zap', big: true }, { p: [-1, 17, 0], kind: 'zap' }]; } },
+  tideshell: { glow: 2, // 漩殼蝸王: the spiral groove glows, crystal spikes on the shell, a little crystal crown
+    add(x, y, z, P) { const o: EvoShape[] = [], u = 2 + P.sh, st = P.st;
+      for (const [a, k] of [[1.75, 1], [2.3, .9], [2.85, .8], [1.2, .85]] as number[][]) { const cx = -u + Math.cos(a) * 6.8, cy = 11.2 + Math.sin(a) * 6.6;
+        o.push([sdRC(x, y, z, [cx, cy, 0], [cx + Math.cos(a) * 4 * k, cy + Math.sin(a) * 4 * k, 0], 1.5, .2), 3, .3]); }
+      for (const [dx, dz, h] of [[0, 0, 3], [-.6, -1.2, 2.2], [-.6, 1.2, 2.2]]) o.push([sdRC(x, y, z, [8.6 + st + dx, 8.4, dz], [8.6 + st + dx - .4, 8.4 + h, dz * 1.3], .7, .15), 4, .2]);
+      return o; },
+    fx(P) { return [{ p: [-3, 22, 2], kind: 'bubble' }, { p: [3, 16, -5], kind: 'bubble' }]; } },
 };
 /* adult proportions: [stretch x (length), y (height), z (width)] and the height above which accent markings run along the back */
 const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
@@ -587,6 +694,7 @@ const EVO_SHAPE: Record<string, { w: number[]; mark?: number }> = {
   voltrhino: { w: [1.12, 1.06, 1.05], mark: 13.5 }, stonehound: { w: [1.1, 1.1, 1], mark: 13 }, mossdeer: { w: [1.08, 1.12, .95], mark: 16 },
   mossshell: { w: [1.06, 1.12, 1.06] }, bubblefrog: { w: [1.08, 1.14, 1.04], mark: 8 }, mushkin: { w: [1.06, 1.04, 1.06] },
   dawnwing: { w: [1, 1.1, 1.05] }, glowmoth: { w: [1, 1.06, 1.08] }, shardcrab: { w: [1.06, 1.1, 1.04], mark: 8 },
+  fluffbun: { w: [1.06, 1.08, 1.04] }, rippleduck: { w: [1.1, 1.08, 1.06] }, staticmouse: { w: [1.12, 1.06, 1] }, tideshell: { w: [1.12, 1.1, 1.08] },
   hearthbadger: { w: [1.08, 1.1, 1.06] }, sproutwing: { w: [1.08, 1.08, 1.02] }, cloudlamb: { w: [1.12, 1.02, 1.2] },
 };
 /* evolved face: a glowing crest on the forehead [x, y(+P.hy if rel), z offset from the head], and longer pointed ears */

@@ -9,6 +9,7 @@ import { INGREDIENT, likeHTML } from '../cooking';
 import { dexGotCount, dexKoN, dexState, dexTamedN } from '../dex';
 import { drawSprite, SKILL_TEXT } from './beastCard';
 import { gradeOf } from '../battle/aptitude';
+import { iconURL } from './icons';
 
 const ELS: Element[] = ['fire', 'plant', 'thunder', 'water', 'wind', 'rock', 'light', 'dark'];
 const nm = (e: Element) => `<b style="color:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`;
@@ -120,7 +121,7 @@ class DexView {
       if (ing) rows.push(['特色食材', `${ing.name}${st === 2 ? ` · 喜好 ${likeHTML(s.id)}` : ''}`]);
       rows.push([st === 2 ? '擊倒／締約' : '擊倒', st === 2 ? `${dexKoN(s.id)}／${dexTamedN(s.id)}` : `${dexKoN(s.id)}`]);
     }
-    const stars = r >= 3 && st < 2 ? `<div class="sky">${skyStars().map(on => `<span class="${on ? 'on' : ''}">★</span>`).join('')}<small>每達成一個條件亮一顆，4 顆都亮了就可以去了</small></div>` : '';
+    const stars = r >= 3 && st < 2 ? `<div class="sky${skyStars().every(Boolean) ? ' all' : ''}">${skyStars().map(on => `<span class="${on ? 'on' : ''}"><img src="${iconURL(on ? 'star_on' : 'star_off', 2)}" alt="★"></span>`).join('')}<small>每達成一個條件亮一顆，4 顆都亮了就可以去了</small></div>` : '';
     this.el.innerHTML = `<header><button data-back>← 圖鑑</button><h3>${st ? s.name : '？？？'}${st === 2 ? ` <small>→ ${s.evoName}</small>` : ''}</h3><button class="x" data-close>✕</button></header>
       <div class="dpage" style="--rc:${RARITY[r].color}"><div class="pic"></div><div><table class="drows">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>${stars}</div></div>`;
     this.el.querySelector('.pic')!.append(this.sprite(s, st));

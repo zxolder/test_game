@@ -34,9 +34,10 @@ function maxAt(lv: number) {
 }
 export function drawSprite(cv: HTMLCanvasElement, id: string, shiny: boolean, dir: number, evo = false, tries = 0) {
   const g = cv.getContext('2d')!; g.imageSmoothingEnabled = false; g.clearRect(0, 0, 64, 64);
-  if (!PIXEL_IDS.includes(id)) return false;
+  if (!PIXEL_IDS.includes(id) && id !== 'seraph') return false; // 焰翼天使 uses the hand-drawn sheet
   const sp = spById(id), a = beastSheet(id, shiny ? sp.shiny : sp.palette, 0, evo);
-  g.drawImage(a.base, 0, dir * 64, 64, 64, 0, 0, 64, 64);
+  const c = a.base.width / 8; // hand-drawn sheets (焰翼天使) use bigger cells
+  g.drawImage(a.base, 0, dir * c, c, c, 0, 0, 64, 64);
   // sheets are painted a cell at a time in idle moments: redraw until this cell is there
   if (!a.done && !a.drawn[dir * (a.drawn.length / 8)] && tries < 40 && cv.isConnected) setTimeout(() => drawSprite(cv, id, shiny, dir, evo, tries + 1), 120);
   return true;
