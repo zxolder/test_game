@@ -903,7 +903,7 @@ body.talking .clock .goals { display: none; }
 .bpanel .foot { font-size: 13px; margin-top: 12px; }
 @media (max-width: 800px) { .bpanel .brow { grid-template-columns: 48px 1fr 92px; } .bpanel .brow .cs { grid-column: 2 / 4; justify-content: flex-start; order: 5; } .bpanel .brow .wbtn { width: 92px; } }
 /* interface size (settings 介面大小): screen-anchored HUD and windows only; labels that follow the 3D world are not zoomed */
-#hud, #nav, .clock, .party, .bag-btn, .bag, .roster, .bcard-wrap, .bigmap, .menu, .qpanel, .qtrack, .crest, .cmdbar, .bpanel, .bldcard, .ncheck,
+#hud, #nav, .clock, .party, .bag-btn, .quickbar, .bag, .roster, .bcard-wrap, .bigmap, .menu, .qpanel, .qtrack, .crest, .cmdbar, .bpanel, .bldcard, .ncheck,
 .tipcard, .placebar, .dlg .frame, .pveil .pmenu, .rating, .banner, .bhint, .crestToast, .explore, .f1tip, .toast, .stamina, .firebar, .goal { zoom: var(--ui, 1.25); }
 .pseg { display: flex; gap: 4px; } .pseg .pbtn.on { outline: 2px solid var(--gold); filter: brightness(1.2); }
 /* big windows never run off a short screen at 125 / 150 % */
@@ -1041,3 +1041,24 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 .dex .sky span.on { filter: drop-shadow(0 0 4px rgba(255,200,90,.7)); }
 .dex .sky.all span.on { animation: cstar 1.6s steps(4) infinite; }
 @keyframes cstar { 50% { filter: drop-shadow(0 0 9px rgba(255,210,110,.95)); } }
+/* quick buttons beside 背包 (圖鑑 L, 紀錄 O) and the battle log panel */
+.quickbar { position: fixed; left: 332px; bottom: 76px; display: flex; gap: 6px; z-index: 6; }
+.quickbar button { background: var(--panel); color: #f4ead8; border: 0; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 13px; cursor: pointer; }
+.quickbar kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+.quickbar button.pop { animation: bagpop .6s ease; }
+body.talking .quickbar { opacity: 0; pointer-events: none; }
+.logp { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); zoom: var(--ui, 1.25); width: 620px; max-width: calc((100vw - 32px) / var(--ui, 1.25)); max-height: calc((100vh - 60px) / var(--ui, 1.25)); overflow: auto; z-index: 26; padding: 12px 16px; border-radius: 8px; font-size: 13px; color: var(--parch, #f4ead8);
+  background: var(--studs), var(--grain), linear-gradient(180deg, rgba(46,36,28,.97), rgba(24,20,18,.97)); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.logp header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.logp header h3 { margin: 0; font-size: 18px; } .logp header h3 small { font-size: 12px; opacity: .7; }
+.logp header .x { margin-left: auto; }
+.logp button { background: rgba(244,234,216,.1); color: inherit; border: 1px solid rgba(244,234,216,.25); border-radius: 6px; padding: 3px 8px; font: inherit; cursor: pointer; }
+.logp .lf button.on { background: #e8b04a; color: #1a140e; border-color: #e8b04a; }
+.logp .lf { display: flex; gap: 4px; }
+.logp kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+.logp section { border-top: 1px solid rgba(244,234,216,.15); padding: 7px 0; }
+.logp .lh { display: flex; justify-content: space-between; gap: 8px; } .logp .lh small { opacity: .6; white-space: nowrap; }
+.logp .lg { color: #ffe08a; margin: 3px 0; }
+.logp table { border-collapse: collapse; } .logp td { padding: 1px 8px 1px 0; white-space: nowrap; }
+.logp td.n { color: #9ff0a0; text-align: right; } .logp td.cut { color: #ffb070; white-space: normal; font-size: 12px; }
+.logp .up { color: #9ff0a0; } .logp .ln { opacity: .6; font-size: 12px; margin-top: 3px; } .logp .empty { opacity: .7; }

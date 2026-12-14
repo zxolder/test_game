@@ -21,7 +21,7 @@ export interface MenuDeps {
 type Page = 'pause' | 'settings' | 'help' | 'confirm' | 'tutq';
 /** saves outside the game data: a new game keeps them */
 const KEEP = ['bf.settings', 'bf.safegfx'];
-const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar, .bldcard, .bpanel, .ncheck, .offer-wrap, .dex';
+const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar, .bldcard, .bpanel, .ncheck, .offer-wrap, .dex, .logp';
 const clock = (h: number) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
 const k = (s: string, cls = '') => `<kbd class="key${cls}">${s}</kbd>`;
@@ -37,7 +37,7 @@ const HELP: [string, [string, string, number?][]][] = [
     [k('1') + k('2') + k('3'), '紋章指令（點亮紋章盤大格才有）'], [k('Z'), '戰鬥外：向附近野生契獸挑戰'],
   ]],
   ['探索', [
-    [k('M'), '大地圖'], [W('Tab'), '契獸總覽'], [k('I'), '背包'], [k('J'), '委託'], [k('L'), '圖鑑'], [k('K'), '紋章盤'], [k('V'), '派駐信標', 3],
+    [k('M'), '大地圖'], [W('Tab'), '契獸總覽'], [k('I'), '背包'], [k('J'), '委託'], [k('L'), '圖鑑'], [k('O'), '戰鬥紀錄（每場得到什麼、每隻的經驗）'], [k('K'), '紋章盤'], [k('V'), '派駐信標', 3],
   ]],
   ['營地與夜晚', [
     [k('F'), '建築旁：建築卡（現在→下一級、升級、修理、料理／護符／總覽）', 2], [k('U'), '建築卡或營地建設裡：升級／修理', 2],
