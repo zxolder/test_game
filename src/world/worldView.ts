@@ -1,3 +1,4 @@
+import { mountDock } from '../core/dock';
 import { weather, type Weather } from './weather';
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
@@ -45,7 +46,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   // first, so its key listener runs before every game window's (title, Esc pause, F1)
   const menu = new GameMenu();
   // only the keys you always need; everything else shows up as a prompt where it applies
-  hud.innerHTML = 'WASD 移動 · Shift 跑步 · Space 跳躍 · <kbd>I</kbd>背包 · <kbd>M</kbd>地圖 · <kbd>Tab</kbd>契獸總覽 · <kbd>K</kbd>紋章盤 · <kbd>L</kbd>圖鑑 · <kbd>O</kbd>戰鬥紀錄 · Q 閃躲 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放 · <kbd>F1</kbd>按鍵說明 · <kbd>Esc</kbd>暫停　（其他按鍵走到附近會提示，提示上的按鍵也能用滑鼠點）';
+  // the long key line became the bottom dock (12/14): icons that open each window; movement keys live in F1
+  hud.innerHTML = ''; hud.style.display = 'none'; mountDock();
 
   const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;

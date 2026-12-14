@@ -1,3 +1,4 @@
+import { dockPop } from '../core/dock';
 import { addBond, type Battle } from '../battle/battle';
 import { Explore, RES_INFO, Res } from '../world/explore';
 import { iconURL } from './icons';
@@ -45,7 +46,7 @@ export class Bag {
     });
     this.btn.className = 'bag-btn'; this.btn.innerHTML = `<img src="${iconURL('berry', 2)}" alt="">背包 <kbd>I</kbd>`;
     this.btn.onclick = () => this.toggle();
-    document.body.appendChild(this.btn);
+    // the bottom dock (src/core/dock.ts) is the bag button now; this one stays detached
     addEventListener('keydown', e => {
       if (e.code === 'KeyI') this.toggle();
       else if (this.open && e.code === 'Escape') this.toggle();
@@ -72,7 +73,7 @@ export class Bag {
   /** Use up one of something in the bag; false if there is none. */
   takeLoot(id: string) { if (!(this.loot[id] ?? 0)) return false; this.loot[id]--; this.save(); if (this.open) this.render(); return true; }
   private save() { try { localStorage.setItem('bf.bag', JSON.stringify(this.items)); localStorage.setItem('bf.loot', JSON.stringify(this.loot)); } catch { /* ignore */ } }
-  private pop() { this.btn.classList.remove('pop'); void this.btn.offsetWidth; this.btn.classList.add('pop'); }
+  private pop() { dockPop('KeyI'); }
 
   use(d: Dish) {
     if (!this.items[d]) return this.toast(`背包裡沒有${DISH[d].name}`, '#ff8a7a');

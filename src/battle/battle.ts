@@ -207,7 +207,7 @@ export class Battle {
     let top = Infinity;
     for (let i = 0; i < 3; i++) { // the bag button and the resource bar; moving up can land on the next one
       const q = h.getBoundingClientRect();
-      for (const b of document.querySelectorAll('.bag-btn, .explore .inv')) { const r = b.getBoundingClientRect(); if (r.width && q.left < r.right && q.right > r.left && q.bottom > r.top && q.top < r.bottom) top = Math.min(top, r.top); }
+      for (const b of document.querySelectorAll('.dock, .logdock, .explore .inv')) { const r = b.getBoundingClientRect(); if (r.width && q.left < r.right && q.right > r.left && q.bottom > r.top && q.top < r.bottom) top = Math.min(top, r.top); }
       if (top === Infinity) return;
       const z = parseFloat(getComputedStyle(h).zoom) || 1; h.style.bottom = `${(innerHeight - top + 6) / z}px`;
     }
