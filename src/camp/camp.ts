@@ -1,3 +1,4 @@
+import { logAdd } from '../core/battleLog';
 import { sink } from '../world/sink';
 import { Beacons } from './beacons';
 import { Roster } from './roster';
@@ -339,7 +340,13 @@ export class Camp {
     wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
     battle.onLord = (w, how) => {
       this.nests.down(w, how);
-      if (how !== 'ko') { this.toast(`${lordTitle(w.lord!)}（${w.c.species.name}）成為你的夥伴了！巢穴會平靜 3 天`, '#ffe7a0'); return []; }
+      if (how !== 'ko') {
+        // the forge says 「打倒或締約…會掉」: a contracted lord leaves its core too (it used to give nothing)
+        const core = `core_${w.c.species.id}`, k = this.bag.addLoot(core, 1);
+        this.toast(`${lordTitle(w.lord!)}（${w.c.species.name}）成為你的夥伴了！${k ? `留下了${itemDef(core).name}。` : ''}巢穴會平靜 3 天`, '#ffe7a0');
+        if (k) logAdd({ title: `締約巢主：${lordTitle(w.lord!)}`, got: [`${itemDef(core).name} +1`], xp: [] });
+        return [];
+      }
       const sp = w.c.species, got: string[] = [];
       for (const [id, n] of [[`core_${sp.id}`, 1], [`cr_${sp.element}`, 2], [baseMat(sp), 3]] as [string, number][]) { const k = this.bag.addLoot(id, n); if (k) got.push(`${itemDef(id).name} +${k}`); }
       return [`${lordTitle(w.lord!)} 倒下了！掉落：${got.join('、') || '背包滿了'}`];

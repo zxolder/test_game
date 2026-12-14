@@ -150,6 +150,13 @@ export class Chapter {
     }, { capture: true });
     this.panel.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) this.toggleTrack(+r.dataset.i!); });
     this.menu.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) { if (this.trading) this.tradePick(+r.dataset.i!); else this.boardPick(+r.dataset.i!); } });
+    // 12/14 fix, once: lords contracted before v175 left no core. Every beaten lord whose charm is not made yet and
+    // whose core is not in the bag gets its core now.
+    setTimeout(() => {
+      try { if (localStorage.getItem('bf.corefix')) return; localStorage.setItem('bf.corefix', '1'); } catch { return; }
+      const bag = this.camp.bag;
+      for (const [b, sp] of Object.entries(this.s.beat ?? {})) if (!(this.s.made ?? []).includes(`lord_${b}`) && !(bag.loot[`core_${sp}`] ?? 0)) bag.addLoot(`core_${sp}`, 1);
+    }, 0);
     addEventListener('bf:lord', e => {
       this.s.lords++;
       const d = (e as CustomEvent<LordEvent>).detail, q = this.s.q.b_lord;
