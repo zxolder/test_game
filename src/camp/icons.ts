@@ -165,6 +165,9 @@ MAPS.dish_porridge = [ // 天光羽穀粥
   '..Y......Y..', '.......kk...', '...Y..kzZk..', '......kzk...', '.kkkkkkzkkk.', 'kHHyHHHkyHHk', 'kOHHHyHHHHOk', '.kOOOOOOOOk.', '.koOOOOOOok.', '..kooooook..', '...kkkkkk...', 'Y..........Y'];
 MAPS.fav = [ // 最愛料理已揭曉（供品卡、圖鑑喜好欄）
   '............', '..kkk..kkk..', '.k9wpkk999k.', 'k9wpp99999pk', 'k9p9999999pk', 'k999999999pk', '.k9999999pk.', '..k99999pk..', '...k999pk...', '....k9pk....', '.....kk.....', '............'];
+// bestiary (新物種規格 v1, 12/14): the 4 condition stars beside a legend's silhouette (lit / not yet)
+MAPS.star_on = ['.....kk.....', '....kYYk....', '....kYyk....', 'kkkkkYyykkkk', 'kYYYYYyyyy3k', '.kyYYyyyy3k.', '..kyyyyy3k..', '..kyy33yy3k.', '.kyy3kk3yy3k', '.ky3k..k3y3k', 'kk3k....k3kk', 'kkk......kkk'];
+MAPS.star_off = ['.....kk.....', '....kNNk....', '....kNNk....', 'kkkkkNNNkkkk', 'kNNNNNNNNNNk', '.kNNNNNNNNk.', '..kNNNNNNk..', '..kNNNNNNNk.', '.kNNNkkNNNNk', '.kNNk..kNNNk', 'kkNk....kNkk', 'kkk......kkk'];
 const cache = new Map<string, string>();
 /** Data URL of a pixel icon, scaled up with hard edges. */
 export function iconURL(id: string, scale = 4, tint?: string): string {
