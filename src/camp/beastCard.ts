@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { ELEMENT_INFO, RARITY, SPECIES, type Element } from '../creatures/species';
 import { BERRY_OK, favOf, likeHTML } from '../cooking';
 const hasLike = (sp: string) => !!favOf(sp) || BERRY_OK.includes(sp);
-import { PIXEL_IDS, beastSheet } from '../creatures/pixelBeast';
+import { PIXEL_IDS, beastSheet, hurry } from '../creatures/pixelBeast';
 import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, isPartner, spById, statsOf, xpNeed, rarOf, MAX_LV, type Battle, type Member } from '../battle/battle';
 import type { Wild } from '../world/wildlife';
 
@@ -36,6 +36,7 @@ export function drawSprite(cv: HTMLCanvasElement, id: string, shiny: boolean, di
   const g = cv.getContext('2d')!; g.imageSmoothingEnabled = false; g.clearRect(0, 0, 64, 64);
   if (!PIXEL_IDS.includes(id) && id !== 'seraph') return false; // 焰翼天使 uses the hand-drawn sheet
   const sp = spById(id), a = beastSheet(id, shiny ? sp.shiny : sp.palette, 0, evo);
+  if (!a.done) hurry(a);
   const c = a.base.width / 8; // hand-drawn sheets (焰翼天使) use bigger cells
   g.drawImage(a.base, 0, dir * c, c, c, 0, 0, 64, 64);
   // sheets are painted a cell at a time in idle moments: redraw until this cell is there

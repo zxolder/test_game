@@ -556,7 +556,7 @@ function drawFx(ctx,gctx,F,t,seed){
 }
 
 const DIRS = 8, FR = 8;
-type Atlas = { map: THREE.Texture; emi: THREE.Texture; base: HTMLCanvasElement; glow: HTMLCanvasElement; subs: THREE.Texture[]; done: boolean; drawn: Uint8Array };
+type Atlas = { map: THREE.Texture; emi: THREE.Texture; base: HTMLCanvasElement; glow: HTMLCanvasElement; subs: THREE.Texture[]; done: boolean; drawn: Uint8Array; q?: (() => void)[] };
 const cache: Record<string, Atlas> = {};
 
 /* Rendering a sheet (8 directions x 8 frames of ray-marched sprites) is heavy, so it no longer blocks loading:
@@ -576,6 +576,8 @@ function pump() {
   for (const a of dirty) touch(a); dirty.clear();
   if (queues.length) setTimeout(pump, 0); else pumping = false;
 }
+/** a UI card wants this sheet now (圖鑑, data card): its queue moves to the front */
+export function hurry(a: { q?: (() => void)[] }) { const i = a.q ? queues.indexOf(a.q) : -1; if (i > 0) { queues.splice(i, 1); queues.unshift(a.q!); } }
 function enqueue(list: (() => void)[]) { queues.push(list); if (!pumping) { pumping = true; setTimeout(pump, 0); } }
 let dbP: Promise<IDBDatabase | null> | null = null;
 function db() {
@@ -796,7 +798,7 @@ function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atla
         return;
       } catch { /* fall back to rendering */ }
     }
-    enqueue(list);
+    a.q = list; enqueue(list);
   });
   return a;
 }
