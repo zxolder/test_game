@@ -1,5 +1,5 @@
 import { ELEMENT_INFO, RARITY } from '../creatures/species';
-import { aptitude, gradeOf, hearts, memberStats, spById, type Battle, type Member } from '../battle/battle';
+import { aptitude, gradeOf, hearts, memberStats, rarOf, spById, type Battle, type Member } from '../battle/battle';
 import { JOBS } from './jobs';
 import type { Beacons } from './beacons';
 import type { BeastCard } from './beastCard';
@@ -112,7 +112,7 @@ export class Roster {
   render() {
     const party = this.battle.party, out = party.filter(o => !o.stay).length, lock = !this.camp.inCamp;
     const card = (m: Member) => {
-      const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[sp.rarity ?? 0], s = { ...memberStats(m), apt: m.apt ?? aptitude(m.seed) };
+      const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[rarOf(m)], s = { ...memberStats(m), apt: m.apt ?? aptitude(m.seed) };
       const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>

@@ -42,9 +42,10 @@ export const KIND: Record<string, string> = {
   bubblefrog: 'slow', windweasel: 'multi', shardcrab: 'shell', glowmoth: 'dust', shadecat: 'blink', mossdeer: 'song', stonehound: 'roar', seraph: 'flamewing',
   hearthbadger: 'kiln', sproutwing: 'vine', cloudlamb: 'cloudchain',
 };
-/** fire → plant → thunder → fire; light and dark hurt each other. */
+/** each of the six beats two: fire > plant, rock · plant > thunder, water · thunder > fire, wind · water > fire, rock ·
+ *  wind > plant, water · rock > thunder, wind; neutral pairs: fire–wind, plant–rock, thunder–water. Light and dark hurt each other (×1.5 both ways). */
 const BEATS: Partial<Record<Element, Element[]>> = {
-  fire: ['plant'], plant: ['thunder', 'water'], thunder: ['fire', 'water'], water: ['fire', 'rock'], wind: ['plant'], rock: ['thunder', 'wind'], light: ['dark'], dark: ['light'],
+  fire: ['plant', 'rock'], plant: ['thunder', 'water'], thunder: ['fire', 'wind'], water: ['fire', 'rock'], wind: ['plant', 'water'], rock: ['thunder', 'wind'], light: ['dark'], dark: ['light'],
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 import { lordTitle } from '../world/lordTitle';
@@ -72,7 +73,9 @@ export const MAX_LV = 30;
 /** XP to go from Lv L to L+1. */
 /** XP for the next level, scaled by rarity (普通 1 … 神話 1.7; partners count as the rarity of their current form) */
 const XP_RARE = [1, 1.1, 1.25, 1.45, 1.7];
-export const rarOf = (m: { sp: string; form?: number }) => { const sp = spById(m.sp); return sp.partner ? Math.min(3, (m.form ?? 0) + 1) : sp.rarity ?? 0; };
+export const rarOf = (m: { sp: string; form?: number }) => { const sp = spById(m.sp); return sp.partner ? PARTNER_RAR[Math.min(3, m.form ?? 0)] : sp.rarity ?? 0; };
+/** partner forms count as 稀有 → 傳說 → 傳說 → 神話 */
+export const PARTNER_RAR = [2, 3, 3, 4];
 export const xpNeed = (lv: number, m?: { sp: string; form?: number }) => Math.round(50 * lv ** 1.6 * XP_RARE[m ? rarOf(m) : 0]);
 /** XP one beast of level `mine` gets for knocking out a foe: 15 × foe Lv × rarity × level-gap factor. */
 export function xpFor(mine: number, foeLv: number, rarity = 0) {

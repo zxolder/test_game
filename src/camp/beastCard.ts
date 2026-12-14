@@ -5,7 +5,7 @@ import { ELEMENT_INFO, RARITY, SPECIES, type Element } from '../creatures/specie
 import { BERRY_OK, favOf, likeHTML } from '../cooking';
 const hasLike = (sp: string) => !!favOf(sp) || BERRY_OK.includes(sp);
 import { PIXEL_IDS, beastSheet } from '../creatures/pixelBeast';
-import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, isPartner, spById, statsOf, xpNeed, MAX_LV, type Battle, type Member } from '../battle/battle';
+import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, isPartner, spById, statsOf, xpNeed, rarOf, MAX_LV, type Battle, type Member } from '../battle/battle';
 import type { Wild } from '../world/wildlife';
 
 // 契獸資料卡 (art mock-up v1, planning spec): the full card for your own beasts (click a card in the
@@ -117,7 +117,7 @@ export class BeastCard {
 
   private render() {
     const m = this.m; if (!m) return this.close();
-    const sp = spById(m.sp), el = sp.element, r = sp.partner ? Math.min(3, (m.form ?? 0) + 1) : sp.rarity ?? 0, apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
+    const sp = spById(m.sp), el = sp.element, r = rarOf(m), apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
     const base = statsOf(sp, m.lv, apt, m.form ?? 0), cmod = charmMods(m), ck = cmod.hp - 1, ka = cmod.atk - 1, hk = hearts(m) * 0.02, food = this.battle.atkBuff - 1;
     const next = m.lv < MAX_LV ? statsOf(sp, m.lv + 1, apt, m.form ?? 0) : base, M = maxAt(m.lv);
     // stat bar segments: own value, then charm, bond and today's food, in that order

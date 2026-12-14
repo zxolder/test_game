@@ -1008,3 +1008,8 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 .ocard .orate { white-space: nowrap; } .ocard .orate:not(.hi):not(.mid):not(.lo) { font-size: 18px; }
 .roster .subtog { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; cursor: pointer; background: rgba(255,255,255,.08); color: #b8ad98; }
 .roster .subtog.on { background: rgba(124,255,138,.15); color: #9fe8a6; }
+.eltable { border-collapse: collapse; margin: 6px auto 10px; font-size: 13px; }
+.eltable th, .eltable td { padding: 2px 6px; text-align: center; border: 1px solid rgba(244,234,216,.12); min-width: 44px; }
+.eltable td.up { color: #9fe8a6; font-weight: 700; background: rgba(124,255,138,.08); }
+.eltable td.dn { color: #ff9a8a; background: rgba(255,120,100,.06); }
+.keyhelp.eltab { display: block; } .keyhelp.eltab .sub { line-height: 1.8; }

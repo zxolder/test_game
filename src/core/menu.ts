@@ -8,6 +8,8 @@ import { settings, saveSettings } from './settings';
 import { safeGfx } from './safeGfx';
 import { TIPS, seenTips, tipHTML } from '../camp/tips';
 import { drawSprite } from '../camp/beastCard';
+import { ELEMENT_INFO, type Element } from '../creatures/species';
+import { mult } from '../battle/battle';
 
 export interface MenuDeps {
   /** a game window (dialogue, building menu, bag, map...) is open: Esc belongs to it */
@@ -53,7 +55,7 @@ export class GameMenu {
   private veil = Object.assign(document.createElement('div'), { className: 'pveil' });
   private ts = Object.assign(document.createElement('div'), { className: 'title-screen' });
   private pressed = false;
-  private helpTab: 'keys' | 'tips' = 'keys';
+  private helpTab: 'keys' | 'tips' | 'els' = 'keys';
   private focus = 0;
   deps?: MenuDeps;
   /** the game is frozen: title or any menu page */
@@ -136,7 +138,7 @@ export class GameMenu {
       case 'settings': case 'help': case 'confirm': return this.go(a);
       case 'back': return this.back();
       case 'ui:100': case 'ui:125': case 'ui:150': settings.ui = +a.slice(3); saveSettings(); return this.render();
-      case 'hkeys': case 'htips': this.helpTab = a === 'htips' ? 'tips' : 'keys'; this.focus = a === 'htips' ? 1 : 0; return this.render();
+      case 'hkeys': case 'htips': case 'hels': this.helpTab = a === 'htips' ? 'tips' : a === 'hels' ? 'els' : 'keys'; this.focus = a === 'htips' ? 1 : a === 'hels' ? 2 : 0; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
       case 'new': return this.hasSave() ? this.go('confirm') : this.go('tutq');
@@ -164,9 +166,16 @@ export class GameMenu {
         <hr><button class="pbtn" data-act="back">返回</button><div class="foot">↑↓ 選擇 · ←→ 調整 · Esc 返回</div></div>`;
     } else if (p === 'help') {
       const day = d?.day() ?? 1;
-      const tabs = `<div class="helptabs"><button class="pbtn small${this.helpTab === 'keys' ? ' on' : ''}" data-act="hkeys">按鍵</button><button class="pbtn small${this.helpTab === 'tips' ? ' on' : ''}" data-act="htips">提示</button></div>`;
+      const tabs = `<div class="helptabs"><button class="pbtn small${this.helpTab === 'keys' ? ' on' : ''}" data-act="hkeys">按鍵</button><button class="pbtn small${this.helpTab === 'tips' ? ' on' : ''}" data-act="htips">提示</button><button class="pbtn small${this.helpTab === 'els' ? ' on' : ''}" data-act="hels">相剋</button></div>`;
       const seen = seenTips();
-      if (this.helpTab === 'tips') h = `<div class="pmenu wide"><h2>提示</h2>${tabs}<div class="sub">第一次做某件事時跳出的小卡，看過的都收在這裡</div><div class="keyhelp">${seen.length ? seen.filter(k => TIPS[k]).map(k => `<section class="tipsec">${tipHTML(k).replace('<b>', '<h3>').replace('</b>', '</h3>')}</section>`).join('') : '<section><div>還沒有看過的提示</div></section>'}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
+      if (this.helpTab === 'els') {
+        const els: Element[] = ['fire', 'plant', 'thunder', 'water', 'wind', 'rock', 'light', 'dark'], nm = (e: Element) => `<b style="color:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`;
+        const cell = (a: Element, d: Element) => { const k = mult(a, d); return `<td class="${k > 1 ? 'up' : k < 1 ? 'dn' : ''}">${k > 1 ? '×1.5' : k < 1 ? '×0.7' : ''}</td>`; };
+        h = `<div class="pmenu wide"><h2>屬性相剋</h2>${tabs}<div class="sub">左邊是攻擊方、上面是被打的一方。剋的打 ×1.5，被剋的打 ×0.7；光和暗互剋，都打 ×1.5</div>
+          <div class="keyhelp eltab"><table class="eltable"><tr><th>攻＼守</th>${els.map(e => `<th>${nm(e)}</th>`).join('')}</tr>${els.map(a => `<tr><th>${nm(a)}</th>${els.map(d => cell(a, d)).join('')}</tr>`).join('')}</table>
+          <div class="sub">${els.filter(e => e !== 'light' && e !== 'dark').map(a => `${nm(a)} 剋 ${els.filter(d => mult(a, d) > 1).map(nm).join('、')}`).join('　')}</div></div>
+          <hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
+      } else if (this.helpTab === 'tips') h = `<div class="pmenu wide"><h2>提示</h2>${tabs}<div class="sub">第一次做某件事時跳出的小卡，看過的都收在這裡</div><div class="keyhelp">${seen.length ? seen.filter(k => TIPS[k]).map(k => `<section class="tipsec">${tipHTML(k).replace('<b>', '<h3>').replace('</b>', '</h3>')}</section>`).join('') : '<section><div>還沒有看過的提示</div></section>'}</div><hr><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回 · F1 關閉</div></div>`;
       else h = `<div class="pmenu wide"><h2>按鍵說明</h2>${tabs}<div class="sub">走到東西旁邊時，畫面下方也會提示能按什麼</div><div class="keyhelp">${HELP.map(([g, rows]) => `<section><h3>${g}</h3>${rows.map(([caps, what, open]) => {
         const off = open !== undefined && day < open && !this.title;
         return `<div class="k${off ? ' off' : ''}"><span class="caps">${off ? caps.replace(/class="key/g, 'class="key off') : caps}</span><span>${what}</span>${open !== undefined && (off || this.title) ? `<span class="when">第 ${open} 天開放</span>` : ''}</div>`;

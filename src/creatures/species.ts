@@ -66,7 +66,7 @@ export interface Species {
 }
 
 /** Partner beasts: stat multiplier by form (young, 1st, 2nd, final). Not combined with rarity. */
-export const FORM_MULT = [1.15, 1.35, 1.5, 1.6]; // form 1 = 少見
+export const FORM_MULT = [1.35, 1.6, 1.75, 1.9]; // form 1 = 稀有
 const PARTNER_EVO = [{ lv: 14, item: 'crystal', hearts: 3 }, { lv: 24, item: 'core', hearts: 5 }];
 
 export const RARITY = [
