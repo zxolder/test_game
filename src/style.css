@@ -112,7 +112,7 @@ canvas { display: block; }
 
 .menu .have { color: #d8cdb8; border-top: 1px solid rgba(255,255,255,.08); padding-top: 6px; }
 .menu .done { color: #9ff0a0; font-size: 14px; font-weight: 700; }
-.menu.flash { animation: menuflash .5s ease; }
+.menu.mflash { animation: menuflash .5s ease; }
 @keyframes menuflash { 0% { box-shadow: 0 0 0 3px #ffe7a0; } 100% { box-shadow: 0 0 0 0 transparent; } }
 .bag { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 560px; max-width: calc(100vw - 32px); z-index: 25; font-size: 14px;
   background: linear-gradient(180deg, rgba(46,36,28,.96), rgba(24,20,18,.96)); border: 2px solid #8a6a3e; border-radius: 12px;
@@ -1103,3 +1103,50 @@ body.talking .quickbar { opacity: 0; pointer-events: none; }
 .logdock p { margin: 3px 0 0; color: #a89878; font-size: 11px; }
 .party { bottom: calc(max(84px * var(--ui, 1.25), var(--logdock, 0px) + 18px) / var(--ui, 1.25)); }
 body.talking .dock, body.talking .logdock { opacity: 0; pointer-events: none; }
+/* roster cards v2: name line / chip line, buttons stacked on the right, long columns scroll */
+.roster .card { align-items: stretch; }
+.roster .card .dot { align-self: center; }
+.roster .card .l1 { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; overflow: hidden; }
+.roster .card .l1 b { overflow: hidden; text-overflow: ellipsis; }
+.roster .card .l1 .dexlink { margin-left: auto; }
+.roster .card .l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 2px; }
+.roster .card .l2 .el { margin-left: 0; white-space: nowrap; }
+.roster .card .l2 .rar { background: color-mix(in srgb, var(--c) 22%, transparent); font-weight: 700; }
+.roster .card .l2 .hearts { margin-left: 2px; }
+.roster .card .shiny { color: #ffe46a; font-size: 10px; font-weight: 700; text-shadow: 0 0 6px rgba(255,228,106,.7); }
+.roster .card .btns { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; }
+.roster .card .btns button + button { margin-left: 0; }
+.roster .card .st { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster .col .clist { max-height: calc((100vh - 300px) / var(--ui, 1.25)); min-height: 120px; overflow-y: auto; padding-right: 2px; }
+.roster .card .l1 .dexlink { padding: 0 5px; font-size: 11px; line-height: 1.5; border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); color: #d8cdb8; }
+/* release picker: enough info to choose */
+.menu.release { width: 620px; max-width: calc((100vw - 32px) / var(--ui, 1.25)); }
+.menu.release .rnew { margin: 4px 0 2px; color: #ffe7a0; }
+.menu.release .rrow { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.menu.release .rn { min-width: 150px; }
+.menu.release .rc { font-size: 11px; padding: 0 6px; border-radius: 99px; border: 1px solid var(--c); color: var(--c); white-space: nowrap; }
+.menu.release .rc.f { background: color-mix(in srgb, var(--c) 22%, transparent); font-weight: 700; }
+.menu.release .rshiny { color: #ffe46a; font-size: 11px; font-weight: 700; text-shadow: 0 0 6px rgba(255,228,106,.7); }
+.menu.release .rx { margin-left: auto; color: #c8b490; font-size: 12px; white-space: nowrap; }
+.menu.release .rh { color: #ff8aa0; font-style: normal; margin-right: 4px; }
+/* forge menu: beast rows with element / rarity / stats, why a greyed row can't be picked */
+.menu .done.bad { color: #ff8a7a; }
+.menu .opt .lv { width: auto; padding: 0; }
+.menu .fchip { font-size: 11px; padding: 0 6px; border-radius: 99px; border: 1px solid var(--c); color: var(--c); white-space: nowrap; }
+.menu .fchip.f { background: color-mix(in srgb, var(--c) 22%, transparent); font-weight: 700; }
+.menu .fshiny { color: #ffe46a; font-size: 11px; font-weight: 700; }
+.menu .fst { font-size: 12px; color: #d8cdb8; }
+.menu .opt { cursor: pointer; } .menu .opt:hover { background: rgba(255,255,255,.05); }
+/* building card and building menus open in the middle of the screen (game time stops while they are open) */
+.bldcard { right: auto; bottom: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.menu.bmenu { right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+/* placement: post name tags and the legend chips */
+.placetags { position: fixed; inset: 0; pointer-events: none; z-index: 7; }
+.placetags .ptag { position: absolute; left: 0; top: 0; padding: 2px 8px 3px; border-radius: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; text-align: center; line-height: 1.25;
+  color: #1a120c; box-shadow: 0 2px 6px rgba(0,0,0,.45); font-size: 15px; }
+.placetags .ptag small { display: block; font-size: 11px; font-weight: 400; opacity: .85; }
+.placetags .ptag.melee { background: #ffb45a; } .placetags .ptag.high { background: #8ac8ff; }
+.placetags .ptag.hov { outline: 2px solid #fff; } .placetags .ptag.held { outline: 2px solid #9ff0a0; }
+.placebar .what { color: #ffe7a0; font-weight: 700; }
+.placebar .pk { font-style: normal; font-weight: 700; padding: 0 6px; border-radius: 4px; color: #1a120c; }
+.placebar .pk.melee { background: #ffb45a; } .placebar .pk.high { background: #8ac8ff; }

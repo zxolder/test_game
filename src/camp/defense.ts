@@ -155,7 +155,7 @@ export class Defense {
     }
     for (const sl of [...this.slots, ...this.highs]) { const q = lay?.posts?.[sl.id]; if (q) { sl.x = q[0]; sl.z = q[1]; } terrain.clearings.push({ x: sl.x, z: sl.z, r: 1.8 }); }
     for (const sl of this.slots) this.placePost(sl, sl.x, sl.z);
-    for (const sl of this.highs) { sl.mark.visible = false; sl.name = `${dirName(angOf(sl.x, sl.z))}高台`; }
+    for (const sl of this.highs) { sl.mark.visible = false; sl.name = `${dirName(angOf(sl.x, sl.z))}遠程高台`; }
     // platforms built beyond the first (paid); an old save had two free ones, so it keeps the second as built
     const oldDay = (() => { try { return JSON.parse(localStorage.getItem('bf.camp') ?? '{}').day ?? 1; } catch { return 1; } })();
     this.plat = lay?.plat ?? (lay || oldDay >= 3 ? 1 : 0);
@@ -274,7 +274,7 @@ export class Defense {
   private postG = new Map<string, { g: THREE.Group; light?: THREE.PointLight }>();
   /** (re)build a post where it stands: a lamp for melee posts, a stone platform for high ones */
   placePost(sl: Slot, x: number, z: number) {
-    sl.x = x; sl.z = z; sl.deg = angOf(x, z); sl.name = `${dirName(sl.deg)}${sl.kind === 'melee' ? '近戰點' : '高台'}`;
+    sl.x = x; sl.z = z; sl.deg = angOf(x, z); sl.name = `${dirName(sl.deg)}${sl.kind === 'melee' ? '近戰點' : '遠程高台'}`;
     const old = this.postG.get(sl.id); if (old) { disposeGroup(old.g); old.light?.removeFromParent(); }
     const vb = new VoxelBuilder(new Rng(21)); let light: THREE.PointLight | undefined;
     if (sl.kind === 'melee') {

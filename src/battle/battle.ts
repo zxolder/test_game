@@ -628,8 +628,15 @@ export class Battle {
     this.pendingU = u; this.paused = true;
     const list = this.party.filter(m => !m.away && !isPartner(m));
     this.relEl.className = 'menu release';
-    this.relEl.innerHTML = `<h3>契約成功，但小屋住滿了</h3><p>出營＋留守最多 ${this.outMax() + this.stayMax()} 隻。選一隻放生（留下 2 個牠的素材），或放棄 ${u.c.name}。</p>` +
-      list.map((m, i) => `<div class="opt" data-rel="${i}"><kbd>${i + 1}</kbd>放生 ${m.c.name} Lv${m.lv}${m.stay ? '（留守）' : ''}</div>`).join('') +
+    // enough to choose by: element, rarity, aptitude grade, shiny, bond, charms, job — the newcomer the same way on top
+    const chip = (t: string, c: string, fill = false) => `<span class="rc${fill ? ' f' : ''}" style="--c:${c}">${t}</span>`;
+    const tags = (sp: Species, rar: number, apt: number, shiny: boolean) => chip(ELEMENT_INFO[sp.element].name, ELEMENT_INFO[sp.element].color) + chip(RARITY[rar].name, RARITY[rar].color, true) + `<span class="grade g${gradeOf(apt)}">${gradeOf(apt)}</span>` + (shiny ? '<span class="rshiny">✦閃光</span>' : '');
+    const usp = u.c.species, uapt = u.wild?.apt ?? aptitude(u.c.seed);
+    this.relEl.innerHTML = `<h3>契約成功，但小屋住滿了</h3><div class="rnew">新夥伴：<b>${u.c.name}</b> Lv${u.c.level} ${tags(usp, usp.rarity ?? 0, uapt, !!u.c.shiny)}</div><p>出營＋留守最多 ${this.outMax() + this.stayMax()} 隻。選一隻放生（留下 2 個牠的素材），或放棄 ${u.c.name}。</p>` +
+      list.map((m, i) => {
+        const h = hearts(m), ch = m.charms?.length ?? m.charm ?? 0;
+        return `<div class="opt rrow" data-rel="${i}"><kbd>${i + 1}</kbd><span class="rn">放生 <b>${m.nick ?? m.c.name}</b> Lv${m.lv}</span>${tags(spById(m.sp), rarOf(m), m.apt ?? aptitude(m.seed), !!m.shiny)}<span class="rx">${h ? `<i class="rh">${'♥'.repeat(h)}</i>` : ''}${ch ? `護符 ${ch}` : ''}${m.rare ? ' ✧稀有護符' : ''}${m.job ? ' 工作中' : ''}${m.stay ? ' 留守' : ' 出營'}</span></div>`;
+      }).join('') +
       `<div class="opt" data-rel="-1"><kbd>0</kbd>放棄這次締約（${u.c.name} 會繼續戰鬥）</div>`;
     const done = (i: number) => {
       removeEventListener('keydown', key, true); this.relEl.remove(); this.paused = false;

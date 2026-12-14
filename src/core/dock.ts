@@ -5,6 +5,7 @@ const ITEMS: [code: string, icon: string, label: string, key: string][] = [
   ['KeyI', 'ui_bag', '背包', 'I'],
   ['KeyM', 'ui_map', '地圖', 'M'],
   ['Tab', 'ui_paw', '契獸', 'Tab'],
+  ['KeyB', 'b_house', '建造', 'B'],
   ['KeyK', 'ui_crest', '紋章', 'K'],
   ['KeyL', 'ui_dex', '圖鑑', 'L'],
   ['KeyJ', 'ui_quest', '委託', 'J'],

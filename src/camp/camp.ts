@@ -24,7 +24,7 @@ import { sfx } from '../core/sfx';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
 import { WildNight } from './wildnight';
 import { JOBS } from './jobs';
-import { addBond, grantXp, spById, type Member } from '../battle/battle';
+import { addBond, grantXp, memberStats, rarOf, spById, type Member } from '../battle/battle';
 import { CHARM, CHARM_KINDS, charmList, rareName } from '../battle/charms';
 import { charmImg, rareImg } from './charmIcons';
 import { Defense } from './defense';
@@ -34,7 +34,7 @@ import { lordTitle } from '../world/lordTitle';
 import { perk } from '../world/heroPerks';
 import { BuildCard, BuildPanel, askNight, buildTip, diffLine, short, type BInfo, type UIHost } from './campUI';
 import { settings, saveSettings } from '../core/settings';
-import { ELEMENT_INFO } from '../creatures/species';
+import { ELEMENT_INFO, RARITY } from '../creatures/species';
 import { LAYOUT, segDist } from './defense';
 import { tipOnce, tipHold } from './tips';
 import { inHouse, HOUSE_SPOTS, type House } from '../world/house';
@@ -718,7 +718,7 @@ export class Camp {
       const lack = [(loot.purecrystal ?? 0) < pure ? `純晶 ${pure}` : '', ...need.filter(([id, n]) => (loot[id] ?? 0) < n).map(([id, n]) => `${itemDef(id).name} ${n}`), (d.anyCr ?? 0) > crN ? `任意屬性結晶 ${d.anyCr}` : ''].filter(Boolean);
       const why = tag || (lack.length ? `缺${lack.join('、')}` : '');
       const extra = [...need.map(([id, n]) => `${itemDef(id).name} ${n}`), pure ? `純晶 ${pure}` : '', d.anyCr ? `任意屬性結晶 ${d.anyCr}` : ''].filter(Boolean).join('、');
-      return { label: `${charmImg(k, 24)} <b>${d.name}護符</b>：${d.desc}${tag ? `<em class="tag">${tag}</em>` : ''}<small>${extra ? `另需 ${extra}` : ''}${!tag && lack.length ? `<span class="lack">${extra ? ' · ' : ''}缺${lack.join('、')}</span>` : ''}</small>`, cost, ok: !why, cls: tag ? 'off' : 'lack',
+      return { label: `${charmImg(k, 24)} <b>${d.name}護符</b>：${d.desc}${tag ? `<em class="tag">${tag}</em>` : ''}<small>${extra ? `另需 ${extra}` : ''}${!tag && lack.length ? `<span class="lack">${extra ? ' · ' : ''}缺${lack.join('、')}</span>` : ''}</small>`, cost, ok: !why, why: why ? `${d.name}護符：${why}` : undefined, cls: tag ? 'off' : 'lack',
         run: () => {
           for (let i = 0; i < pure; i++) this.bag.takeLoot('purecrystal');
           for (const [id, n] of need) for (let i = 0; i < n; i++) this.bag.takeLoot(id);
@@ -806,7 +806,7 @@ export class Camp {
   private menuId = '';
   private menuMsg = '';
   private menuClick = false;
-  private opts: { label: string; cost?: Cost; ok?: boolean; cls?: string; sect?: string; run: () => string | void }[] = [];
+  private opts: { label: string; cost?: Cost; ok?: boolean; cls?: string; sect?: string; /** shown when a greyed row is picked */ why?: string; run: () => string | void }[] = [];
   /** forge: the beast whose charms are being chosen (second step of the menu) */
   private forgeFor?: Member;
   private forgeSel = -1; private forgeFlash = -1;
@@ -821,7 +821,7 @@ export class Camp {
       const rl = t.closest('[data-roll]') as HTMLElement | null; if (rl) { this.forgeSel = +rl.dataset.roll!; return this.renderMenu(); }
       if (t.closest('[data-reroll]') && this.forgeFor && this.forgeSel >= 0) { const msg = this.forgeReroll?.(this.forgeFor, this.forgeSel); if (msg) { this.menuMsg = msg; this.forgeFlash = this.forgeSel; this.renderMenu(); this.forgeFlash = -1; } }
     }); }
-    this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu'; this.renderMenu(); document.body.appendChild(this.menuEl);
+    this.menuId = id; this.menuMsg = ''; this.menuEl.className = 'menu bmenu'; this.renderMenu(); document.body.appendChild(this.menuEl);
   }
   outMax() { return DEN_OUT[this.lv.den ?? 0] ?? 5; }
   stayMax() { return DEN_STAY[this.lv.den ?? 0] ?? 24; }
@@ -839,7 +839,9 @@ export class Camp {
     }));
     else if (id === 'forge') this.opts = this.forgeFor ? this.forgeKinds(this.forgeFor) : party.filter(m => !m.away).map(m => {
       const w = charmList(m);
-      return { label: `<b>${m.nick ?? m.c.name}</b> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span><small>一般 ${w.length}/3 · 稀有 ${m.rare ? rareName(m.rare) : '空'}</small>`,
+      const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[rarOf(m)], st = memberStats(m);
+      return { label: `<b>${m.nick ?? m.c.name}</b> <small class="lv">Lv${m.lv}</small><span class="fchip" style="--c:${el.color}">${el.name}</span><span class="fchip f" style="--c:${r.color}">${r.name}</span>${m.shiny ? '<span class="fshiny">✦閃光</span>' : ''}<span class="fst">生命 ${Math.round(st.max)} · 攻擊 ${Math.round(st.atk)} · 防禦 ${Math.round(st.def)}</span> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span>` +
+        `<small>一般護符 ${w.length}/3${w.length ? `：${w.map(k => `${CHARM[k].name}（${CHARM[k].desc}）`).join('、')}` : '（還沒戴）'} · 稀有護符：${m.rare ? rareName(m.rare) : '空'}${m.stay ? ' · 留守' : ' · 出營'}</small>`,
         run: () => { this.forgeFor = m; this.forgeSel = -1; this.menuMsg = ''; } };
     });
     else if (id === 'den') {
@@ -873,20 +875,22 @@ export class Camp {
     }
     const head = id === 'forge' ? (this.forgeFor ? `${this.forgeFor.nick ?? this.forgeFor.c.name}：一般護符最多 3 枚（同種最多 2 枚），稀有護符 1 枚` : '選一隻契獸打護符或換稀有護符') : id === 'campfire' ? '做好的料理會放進背包，想吃的時候再用' : id === 'den' ? `出營 ${party.filter(m => !m.stay).length} / ${this.outMax()} 隻 · 留守 ${party.filter(m => m.stay).length} / ${this.stayMax()} 隻（Tab 總覽可以安排工作）` : '';
     const inv = this.explore.inv, have = (['wood', 'stone', 'berry', 'crystal'] as Res[]).map(r => `${RES_INFO[r].name} ${inv[r]}`).join('　');
-    this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}` + this.opts.map((o, i) =>
+    const msg = this.menuMsg ? `<p class="done${this.menuMsg.startsWith('✗') ? ' bad' : ''}">${this.menuMsg}</p>` : '';
+    this.menuEl.innerHTML = `<h3>${MENU_NAME[id]}</h3>${head ? `<p>${head}</p>` : ''}${msg}` + this.opts.map((o, i) =>
       `${o.sect ? `<h4 class="sect">${o.sect}</h4>` : ''}<div class="opt ${o.ok === false ? o.cls ?? 'off' : ''}" data-i="${i}"><kbd>${i < 10 ? (i + 1) % 10 : '·'}</kbd>${o.label}${o.cost ? `<small>${this.costText(o.cost)}</small>` : ''}</div>`).join('') +
       (id === 'forge' && this.forgeFor && this.forgeFor.rare ? this.forgeCard?.(this.forgeFor, this.forgeSel, this.forgeFlash) ?? '' : '') +
-      `<p class="have">持有：${have}</p>${this.menuMsg ? `<p class="done">${this.menuMsg}</p>` : ''}<p><kbd>F</kbd> 關閉</p>`;
+      `<p class="have">持有：${have}</p><p><kbd>F</kbd> 關閉</p>`;
   }
   private pick(i: number) {
-    const o = this.opts[i]; if (!o || o.ok === false) return;
+    const o = this.opts[i]; if (!o) return;
+    if (o.ok === false) { this.menuMsg = `✗ ${o.why ?? '現在還不能選這一項'}`; this.renderMenu(); return; }
     if (o.cost) {
       for (const r of Object.keys(o.cost) as Res[]) if (this.explore.inv[r] < o.cost[r]!) { this.menuMsg = `✗ ${RES_INFO[r].name} 不夠（需要 ${o.cost[r]}，只有 ${this.explore.inv[r]}）`; this.renderMenu(); return; }
       for (const r of Object.keys(o.cost) as Res[]) this.explore.spend(r, o.cost[r]!);
     }
     const msg = o.run(); if (msg) this.menuMsg = '✓ ' + msg;
     this.renderMenu();
-    this.menuEl.classList.remove('flash'); void this.menuEl.offsetWidth; this.menuEl.classList.add('flash');
+    this.menuEl.classList.remove('mflash'); void this.menuEl.offsetWidth; this.menuEl.classList.add('mflash');
   }
 
   // ------------------------------------------------------------------ per frame

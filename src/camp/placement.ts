@@ -22,6 +22,9 @@ export class Placement {
   private ghost: THREE.Group | null = null; private ghostKey = ''; private ok = false; private why = '';
   private bar = Object.assign(document.createElement('div'), { className: 'placebar' });
   private tip = Object.assign(document.createElement('div'), { className: 'placewhy' });
+  /** 防守點 tab: a name tag over every post (⚔ 近戰點 orange / ➶ 遠程高台 blue) so you can see what is what */
+  private tags = Object.assign(document.createElement('div'), { className: 'placetags' });
+  private tagV = new THREE.Vector3();
   private ndc = new THREE.Vector2(); private px = 0; private py = 0; private down: { x: number; y: number } | null = null;
   private at: { x: number; z: number } | null = null;
   private hover: Fence | Slot | null = null;
@@ -52,7 +55,7 @@ export class Placement {
     }, { capture: true });
   }
   /** fences: the camera rises to show the whole ring */
-  get wideView() { return this.open && this.tab === 'fence'; }
+  get wideView() { return this.open && (this.tab === 'fence' || this.tab === 'post'); }
   /** built buildings' footprints, drawn while placing */
   private feet: THREE.Group | null = null;
   private showFeet(on: boolean) {
@@ -68,13 +71,13 @@ export class Placement {
   /** the mouse wheel turns the fence instead of zooming */
   get wheelBusy() { return this.open && this.tab === 'fence'; }
 
-  toggle() { if (this.open) this.close(); else { const why = this.ui.block(this.tab); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip); this.paintBar(); this.showFeet(true); } }
+  toggle() { if (this.open) this.close(); else { const why = this.ui.block(this.tab); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip, this.tags); this.paintBar(); this.showFeet(true); } }
   /** from the 營地建設 panel: open straight on 防守點 or 柵欄 */
   /** the building being moved (tab 'tower' = move one building) */
   private moving = 'tower';
   openMove(id: string) { this.moving = id; this.openTab('tower'); }
   openTab(t: 'post' | 'fence' | 'tower') { this.tab = t; if (!this.open) this.toggle(); if (this.open) this.setTab(t); }
-  close() { this.showFeet(false); this.open = false; this.d.placing = false; this.held = null; this.clearGhost(); this.bar.remove(); this.tip.remove(); }
+  close() { this.showFeet(false); this.open = false; this.d.placing = false; this.held = null; this.clearGhost(); this.bar.remove(); this.tip.remove(); this.tags.remove(); this.tags.innerHTML = ''; }
   private setTab(t: 'post' | 'fence' | 'tower') { this.tab = t; this.held = null; this.clearGhost(); this.paintBar(); this.showFeet(true); }
   private turn(k: number) { this.rot = (this.rot + 15 * k + 360) % 360; }
   private clearGhost() { if (this.ghost) { disposeGroup(this.ghost); this.ghost.removeFromParent(); } this.ghost = null; this.ghostKey = ''; }
@@ -84,7 +87,8 @@ export class Placement {
     if (this.tab === 'tower') { const [nm, rule] = this.ui.label(this.moving); this.bar.innerHTML = `<b>${nm}</b><span>${rule}</span><small>左鍵放下 · <kbd>Esc</kbd> ${nm.startsWith('蓋') ? '取消（不花材料）' : '離開（移動免費）'}</small>`; return; }
     this.bar.innerHTML = `<b>營地擺放</b><span class="${this.tab === 'post' ? 'on' : ''}"><kbd>1</kbd> 防守點</span><span class="${this.tab === 'fence' ? 'on' : ''}"><kbd>2</kbd> 柵欄</span>`
       + (this.tab === 'fence' ? `<span>剩 <b>${max - used}</b> / ${max} 段 · 下一段 木材 ${LAYOUT.segWood}、石材 ${LAYOUT.segStone}（有 ${this.ui.inv()}）</span><small>左鍵放下 · 右鍵或 <kbd>X</kbd> 拆除（材料全退）· 被打垮的柵欄會整段消失 · 自動沿營火圓弧擺，滾輪或 <kbd>R</kbd> 再轉 15°（Shift+R 反轉）· <kbd>Esc</kbd> 離開</small>`
-        : `<span>${this.held ? `移動中：${this.held.name}` : '點一個防守點拿起來'}</span><small>左鍵拿起／放下 · 右鍵取消 · 近戰點離營火 ${LAYOUT.melee[0]}–${LAYOUT.melee[1]} m、互隔 ${LAYOUT.meleeGap} m；高台 ${LAYOUT.high[0]}–${LAYOUT.high[1]} m、互隔 ${LAYOUT.highGap} m · <kbd>Esc</kbd> 離開</small>`);
+        : `<span class="what">${this.held ? `移動中：<b>${this.held.name}</b>，點地面放下（右鍵取消）` : '防守點＝夜襲時留守契獸站崗的位置。點一個拿起來，再點新位置放下'}</span>`
+          + `<small><i class="pk melee">⚔ 近戰點</i> 擋在前面近身打（離營火 ${LAYOUT.melee[0]}–${LAYOUT.melee[1]} m、互隔 ${LAYOUT.meleeGap} m） · <i class="pk high">➶ 遠程高台</i> 站上去從高處遠程攻擊（${LAYOUT.high[0]}–${LAYOUT.high[1]} m、互隔 ${LAYOUT.highGap} m）${this.d.platUp() ? '' : '：<b>還沒有</b>，蓋瞭望塔 Lv1 後會出現第 1 座'} · 派誰站崗：走到點旁按 <kbd>G</kbd> · <kbd>Esc</kbd> 離開</small>`);
   }
 
   private confirm() {
@@ -143,6 +147,22 @@ export class Placement {
       g.position.set(x, heightAt(x, z) + (this.held?.kind === 'high' ? 0 : 0), z); g.rotation.y = key === 'f' ? (90 - this.dir) * Math.PI / 180 : 0;
       if (g.ok !== ok) { tintGhost(g, ok); g.ok = ok; }
     }
+    // name tags over the posts (防守點 tab only)
+    if (this.tab === 'post') {
+      const list = this.d.slots, kids = this.tags.children;
+      while (kids.length < list.length) this.tags.appendChild(document.createElement('div'));
+      while (kids.length > list.length) kids[kids.length - 1].remove();
+      list.forEach((s, i) => {
+        const el = kids[i] as HTMLElement, hi = s.kind === 'high';
+        this.tagV.set(s.x, heightAt(s.x, s.z) + (hi ? 3.6 : 2.4), s.z).project(this.camera);
+        const vis = this.tagV.z < 1 && Math.abs(this.tagV.x) < 1.1 && Math.abs(this.tagV.y) < 1.1;
+        el.style.display = vis ? '' : 'none'; if (!vis) return;
+        const txt = `${hi ? '➶ 遠程高台' : '⚔ 近戰點'}<small>${s.member ? (s.member.nick ?? s.member.c.name) : s.hero ? '主角' : '空著'}</small>`;
+        if (el.dataset.t !== txt) { el.dataset.t = txt; el.innerHTML = txt; }
+        el.className = `ptag ${hi ? 'high' : 'melee'}${s === this.held ? ' held' : s === this.hover ? ' hov' : ''}`;
+        el.style.transform = `translate(${(this.tagV.x + 1) / 2 * innerWidth}px, ${(1 - this.tagV.y) / 2 * innerHeight}px) translate(-50%, -100%)`;
+      });
+    } else if (this.tags.childElementCount) this.tags.innerHTML = '';
     // the reason (or what a click does) next to the cursor
     const h = this.hover;
     const txt = this.tab === 'fence' && h && !('kind' in h) ? `右鍵拆除（退木材 ${LAYOUT.segWood}、石材 ${LAYOUT.segStone}）`
