@@ -193,7 +193,13 @@ export class Defense {
     const ok = (m: Member) => m.stay && !m.away && !this.slots.some(o => o !== s && o.member === m);
     // 主戰 all five big cells: after the beasts, the hero can take a melee post (then empty again)
     if (s.hero) { s.hero = false; this.ui.toast(`${s.name}空出來了`, '#c8c8c8'); return; }
-    const next = party.slice(i + 1).find(ok);
+    // a 遠程高台 only takes ranged beasts (a melee one up there can't reach anything)
+    const fits = (m: Member) => ok(m) && (s.kind !== 'high' || BASE[m.sp].range > 2);
+    if (s.kind === 'high' && !party.some(fits) && !s.member) {
+      const any = [...new Set(party.filter(m => BASE[m.sp].range > 2).map(m => m.c.name))];
+      return this.ui.toast(`沒有可以上高台的留守遠程契獸${any.length ? `（隊裡的遠程：${any.join('、')}，要設成留守）` : `（遠程的物種：${SPECIES.filter(x => BASE[x.id]?.range > 2 && !x.partner).map(x => x.name).join('、')}）`}`, '#ffd27a');
+    }
+    const next = party.slice(i + 1).find(fits);
     if (!next && s.kind === 'melee' && WAR.every(perk)) {
       this.assign(s, undefined); for (const o of this.slots) o.hero = false; s.hero = true;
       return this.ui.toast(`主角守${s.name}：站在點上，2 公尺內有敵人就自動揮劍`, '#ffb070');

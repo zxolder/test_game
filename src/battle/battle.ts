@@ -81,6 +81,10 @@ export const MAX_LV = 30;
 /** XP to go from Lv L to L+1. */
 /** XP for the next level, scaled by rarity (普通 1 … 神話 1.7; partners count as the rarity of their current form) */
 const XP_RARE = [1, 1.1, 1.25, 1.45, 1.7];
+/** shoots from range (遠程) — these are the beasts for the 遠程高台 */
+export const isRanged = (sp: string) => (BASE[sp]?.range ?? 1) > 2;
+/** a small ⚔近戰 / ➶遠程 tag (CSS .roletag) */
+export const roleTag = (sp: string) => isRanged(sp) ? '<span class="roletag r" title="遠程：適合站遠程高台">➶遠程</span>' : '<span class="roletag m" title="近戰：適合守近戰點">⚔近戰</span>';
 export const rarOf = (m: { sp: string; form?: number }) => { const sp = spById(m.sp); return sp.partner ? PARTNER_RAR[Math.min(3, m.form ?? 0)] : sp.rarity ?? 0; };
 /** partner forms count as 稀有 → 傳說 → 傳說 → 神話 */
 export const PARTNER_RAR = [2, 3, 3, 4];
@@ -630,7 +634,7 @@ export class Battle {
     this.relEl.className = 'menu release';
     // enough to choose by: element, rarity, aptitude grade, shiny, bond, charms, job — the newcomer the same way on top
     const chip = (t: string, c: string, fill = false) => `<span class="rc${fill ? ' f' : ''}" style="--c:${c}">${t}</span>`;
-    const tags = (sp: Species, rar: number, apt: number, shiny: boolean) => chip(ELEMENT_INFO[sp.element].name, ELEMENT_INFO[sp.element].color) + chip(RARITY[rar].name, RARITY[rar].color, true) + `<span class="grade g${gradeOf(apt)}">${gradeOf(apt)}</span>` + (shiny ? '<span class="rshiny">✦閃光</span>' : '');
+    const tags = (sp: Species, rar: number, apt: number, shiny: boolean) => chip(ELEMENT_INFO[sp.element].name, ELEMENT_INFO[sp.element].color) + chip(RARITY[rar].name, RARITY[rar].color, true) + `<span class="grade g${gradeOf(apt)}">${gradeOf(apt)}</span>` + roleTag(sp.id) + (shiny ? '<span class="rshiny">✦閃光</span>' : '');
     const usp = u.c.species, uapt = u.wild?.apt ?? aptitude(u.c.seed);
     this.relEl.innerHTML = `<h3>契約成功，但小屋住滿了</h3><div class="rnew">新夥伴：<b>${u.c.name}</b> Lv${u.c.level} ${tags(usp, usp.rarity ?? 0, uapt, !!u.c.shiny)}</div><p>出營＋留守最多 ${this.outMax() + this.stayMax()} 隻。選一隻放生（留下 2 個牠的素材），或放棄 ${u.c.name}。</p>` +
       list.map((m, i) => {
