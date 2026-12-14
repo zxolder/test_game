@@ -14,6 +14,8 @@ function show(extra = '') {
   if (!note) { note = document.createElement('div'); note.style.cssText = 'position:fixed;left:8px;bottom:6px;z-index:50;font:11px/1.4 sans-serif;color:#f3e3c0;background:rgba(30,22,14,.72);padding:3px 8px;border-radius:4px;pointer-events:none;max-width:60vw'; document.body.appendChild(note); }
   note.textContent = on ? `相容畫面已開啟（F9 切換）${extra}` : '';
   note.style.display = on ? '' : 'none';
+  // it sat on top of the battle log: show it for 10 s, then get out of the way
+  if (on) { const n = note; setTimeout(() => { n.style.display = 'none'; }, 10000); }
 }
 
 function toLambert(m: THREE.MeshStandardMaterial) {

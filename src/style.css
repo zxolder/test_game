@@ -1083,7 +1083,7 @@ body.talking .quickbar { opacity: 0; pointer-events: none; }
 .dock button[data-code="Escape"] { margin-left: 6px; }
 .dock button[data-code="Escape"]::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 1px; background: rgba(244,234,216,.18); }
 
-.logdock { position: fixed; left: 12px; bottom: 8px; width: 236px; zoom: min(var(--ui, 1.25), 1.15); z-index: 5; font-size: 12px; color: var(--parch);
+.logdock { position: fixed; left: 12px; bottom: 8px; width: 240px; zoom: min(var(--ui, 1.25), 1.15); z-index: 5; font-size: 12px; color: var(--parch);
   background: var(--board); box-shadow: var(--frame); border-radius: 6px; padding: 4px 8px 6px; box-sizing: border-box; transition: opacity .2s; }
 .logdock header { display: flex; align-items: center; gap: 6px; min-height: 20px; }
 .logdock button { font: inherit; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; }
@@ -1093,8 +1093,9 @@ body.talking .quickbar { opacity: 0; pointer-events: none; }
 .logdock .fold:hover { background: rgba(244,234,216,.22); }
 .logdock .last { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--wood-text); }
 .logdock .last span { margin-left: 6px; color: #b8e89a; }
-.logdock ul { list-style: none; margin: 3px 0 0; padding: 0; }
-.logdock li { padding: 2px 0; border-top: 1px dashed rgba(244,234,216,.14); line-height: 1.35; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.logdock ul { list-style: none; margin: 3px 0 0; padding: 0; max-height: 16em; overflow-y: auto; scrollbar-width: thin; }
+.logdock li { padding: 3px 0; border-top: 1px dashed rgba(244,234,216,.14); line-height: 1.4; overflow-wrap: anywhere; }
+.logdock li span { display: block; margin-left: 0 !important; font-size: 11.5px; }
 .logdock li small { color: #a89878; margin-right: 5px; font-size: 10px; }
 .logdock li b { font-weight: 400; }
 .logdock li span { margin-left: 6px; color: #b8e89a; }
