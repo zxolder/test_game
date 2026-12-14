@@ -29,6 +29,7 @@ import { mouseSens } from '../core/settings';
 import { inside } from './island';
 import { CAMP } from './zones';
 import { dexOpen, openDex } from '../camp/dexView';
+import { logClock, mountQuickbar, toggleLog } from '../core/battleLog';
 import { SINK_R } from './sink';
 import { toast } from '../core/toast';
 
@@ -44,7 +45,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   // first, so its key listener runs before every game window's (title, Esc pause, F1)
   const menu = new GameMenu();
   // only the keys you always need; everything else shows up as a prompt where it applies
-  hud.innerHTML = 'WASD 移動 · Shift 跑步 · Space 跳躍 · <kbd>I</kbd>背包 · <kbd>M</kbd>地圖 · <kbd>Tab</kbd>契獸總覽 · <kbd>K</kbd>紋章盤 · Q 閃躲 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放 · <kbd>F1</kbd>按鍵說明 · <kbd>Esc</kbd>暫停　（其他按鍵走到附近會提示，提示上的按鍵也能用滑鼠點）';
+  hud.innerHTML = 'WASD 移動 · Shift 跑步 · Space 跳躍 · <kbd>I</kbd>背包 · <kbd>M</kbd>地圖 · <kbd>Tab</kbd>契獸總覽 · <kbd>K</kbd>紋章盤 · <kbd>L</kbd>圖鑑 · <kbd>O</kbd>戰鬥紀錄 · Q 閃躲 · 拖曳滑鼠或 E／Shift+E 轉視角 · 滾輪縮放 · <kbd>F1</kbd>按鍵說明 · <kbd>Esc</kbd>暫停　（其他按鍵走到附近會提示，提示上的按鍵也能用滑鼠點）';
 
   const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
   enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
@@ -124,6 +125,11 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     if (!drag) return;
     cam.yawT -= (e.clientX - drag.x) * mouseSens(); cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
     drag = { x: e.clientX, y: e.clientY };
+  });
+  mountQuickbar(); logClock(() => ({ day: camp.day, at: `${String(Math.floor(camp.hour)).padStart(2, '0')}:${String(Math.floor((camp.hour % 1) * 60)).padStart(2, '0')}` }));
+  addEventListener('keydown', e => {
+    if (e.code !== 'KeyO' || e.repeat || dexOpen() || menu.paused || story.dialog.open) return;
+    toggleLog();
   });
   addEventListener('keydown', e => {
     if (e.code !== 'KeyL' || e.repeat || dexOpen() || menu.paused || story.dialog.open) return;

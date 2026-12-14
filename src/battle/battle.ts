@@ -1,3 +1,4 @@
+import { logAdd, xpCut, type LogXp } from '../core/battleLog';
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, Element, FORM_MULT, RARITY, SPECIES, Species } from '../creatures/species';
@@ -1086,10 +1087,16 @@ export class Battle {
       const foes = this.units.filter(u => u.side === 1 && !u.alive && u.wild);
       const lines: string[] = [];
       let xpShown = 0;
-      for (const u of members) if (u.alive) {
-        const m = u.member!, xp = Math.round(foes.reduce((s, f) => s + xpFor(m.lv, f.c.level, f.c.species.rarity ?? 0), 0) * (perk('k_friend') ? 0.7 : 1)); // 萬獸之友: knock-outs give 30% less
+      const logXp: LogXp[] = [];
+      for (const u of members) {
+        const m = u.member!;
+        if (!u.alive) { logXp.push({ name: m.nick ?? m.c.name, lv: m.lv, xp: 0, note: '倒下了，沒有經驗' }); continue; }
+        const xp = Math.round(foes.reduce((s, f) => s + xpFor(m.lv, f.c.level, f.c.species.rarity ?? 0), 0) * (perk('k_friend') ? 0.7 : 1)); // 萬獸之友: knock-outs give 30% less
+        const cuts = [...new Set(foes.map(f => xpCut(m.lv, f.c.level)).filter(Boolean))], lv0 = m.lv;
+        if (perk('k_friend')) cuts.push('萬獸之友 −30%');
         xpShown = Math.max(xpShown, xp);
         lines.push(...grantXp(m, xp));
+        logXp.push({ name: m.nick ?? m.c.name, lv: lv0, xp, up: m.lv > lv0 ? m.lv : undefined, note: cuts.join('、') || undefined });
       }
       const xp = xpShown;
       if (lines.length) setTimeout(() => sfx('levelup'), 500);
@@ -1101,6 +1108,7 @@ export class Battle {
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
       const berries = Math.random() < 0.3 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.3 : 0.15)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
+      logAdd({ title: `勝利：${foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || '（對手全被締約）'}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp });
       this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
     } else if (outcome === 'lose') {
       this.show(this.heroDown ? '你倒下了' : '全員倒下', this.heroDown ? '全隊撤退回營地，契獸剩 30% 體力' : '你被送回營地，契獸剩 30% 體力');

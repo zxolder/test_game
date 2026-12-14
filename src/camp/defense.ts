@@ -1,3 +1,4 @@
+import { logAdd, xpCut, type LogXp } from '../core/battleLog';
 import { FOG_HUE } from '../creatures/pixelBeast';
 import { heightAt } from '../world/height';
 import * as THREE from 'three';
@@ -103,7 +104,9 @@ export class Defense {
   get chiefNight() { return this.active && this.plan.some(w => (w as { chief?: boolean }).chief); }
   private queue: { dir: Dir; lv: number; t: number; boss?: boolean; elite?: boolean; els?: Element[] }[] = [];
   /** Set by the camp: drops from a knocked-out raider go into the bag. */
-  onDrops?: (sp: import('../creatures/species').Species[], boss: boolean) => void;
+  onDrops?: (sp: import('../creatures/species').Species[], boss: boolean) => string[] | void;
+  /** tonight's tally for the 紀錄 (O): knock-outs, drops, XP per beast */
+  private tally = { ko: 0, got: new Map<string, number>(), xp: new Map<string, LogXp & { cuts: Set<string> }>() };
   /** Called when the chapter boss falls. */
   onBoss?: () => void;
   /** Called when the chapter boss's wave begins. */
@@ -413,6 +416,9 @@ export class Defense {
 
   /** Dawn: clear whatever is left, broken fences stay broken. */
   morning() {
+    const t = this.tally;
+    if (t.ko || t.xp.size) logAdd({ title: `夜襲：擊退 ${t.ko} 隻`, got: [...t.got].map(([k, n]) => `${k} +${n}`), xp: [...t.xp.values()].map(({ cuts, ...x }) => ({ ...x, note: [...cuts].join('、') || undefined })), note: '夜裡擊退敵人時，經驗給出手的防守點契獸；主角帶著的隊伍則全隊都有' });
+    this.tally = { ko: 0, got: new Map(), xp: new Map() };
     this.unbowed = false; this.rush = false; this.fireBar.remove();
     for (const f of this.foes) this.removeFoe(f);
     this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
@@ -516,9 +522,15 @@ export class Defense {
       if (f.boss) { this.chiefDown = true; this.explore.give('crystal', 12); this.onBoss?.(); }
       // night kills: a post beast's blow → XP to that beast; the hero's party → everyone in it (daytime rule)
       const who = team ? this.team() : by ? [by] : [];
-      const ups = who.flatMap(o => grantXp(o, xpFor(o.lv, f.c.level, f.c.species.rarity ?? 0)));
+      const ups = who.flatMap(o => {
+        const key = String(o.seed), lv0 = o.lv, xp = xpFor(o.lv, f.c.level, f.c.species.rarity ?? 0), r = grantXp(o, xp);
+        const t = this.tally.xp.get(key) ?? { name: o.nick ?? o.c.name, lv: lv0, xp: 0, cuts: new Set<string>() };
+        t.xp += xp; if (o.lv > lv0) t.up = o.lv; const cut = xpCut(lv0, f.c.level); if (cut) t.cuts.add(cut); this.tally.xp.set(key, t);
+        return r;
+      });
+      this.tally.ko++;
       if (who.length) { this.battle.save(); this.battle.renderParty(); ups.forEach(t => this.ui.toast(t, '#9ff0a0')); }
-      this.onDrops?.([f.c.species], !!f.boss);
+      for (const g of this.onDrops?.([f.c.species], !!f.boss) ?? []) { const m = /^(.*) \+(\d+)$/.exec(g); if (m) this.tally.got.set(m[1], (this.tally.got.get(m[1]) ?? 0) + +m[2]); }
       if (!f.boss && Math.random() < 0.5) this.fogShard?.();
       this.float(f.c.root.position, f.c.height + 0.4, `${from} 擊退`, '#9ff0a0');
     }
