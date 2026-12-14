@@ -215,7 +215,7 @@ export class Explore {
       while (r > 20 && inside(CAMP.x + ax * r, CAMP.z + az * r) < 10) r -= 4;
       return { id: `rich${i}`, type: b.type, x: CAMP.x + ax * r, z: CAMP.z + az * r, amount: b.type === 'crystal' ? 1 : 3 };
     });
-    this.ruinSpots().forEach((s, i) => { if (s.lit) out.push({ id: `richR${i}`, type: i % 2 ? 'stone' : 'crystal', x: s.x + 4, z: s.z + 1, amount: i % 2 ? 3 : 1 }); });
+    this.ruinSpots().forEach((s, i) => { if (s.lit) out.push({ id: `richR${i}`, type: i % 2 ? 'stone' : 'crystal', x: s.x + 4, z: s.z + 1, amount: i % 2 ? 2 : 1 }); });
     return out;
   }
   private richReady(id: string) { return (this.richDay[id] ?? -1) < this.day() && !this.busy(id); }
