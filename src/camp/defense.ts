@@ -102,6 +102,8 @@ export class Defense {
     this.fireBar.innerHTML = `<b>營火</b><div class="hp"><i style="width:${this.fireHp / this.fireMax * 100}%"></i></div><small>${Math.ceil(this.fireHp)} / ${this.fireMax}</small>`;
   }
   get chiefNight() { return this.active && this.plan.some(w => (w as { chief?: boolean }).chief); }
+  /** the night being planned/fought (numbers Y: night 1 softer, nights 1–2 common species only) */
+  private planDay = 1;
   private queue: { dir: Dir; lv: number; t: number; boss?: boolean; elite?: boolean; els?: Element[] }[] = [];
   /** Set by the camp: drops from a knocked-out raider go into the bag. */
   onDrops?: (sp: import('../creatures/species').Species[], boss: boolean) => string[] | void;
@@ -361,6 +363,7 @@ export class Defense {
   // ------------------------------------------------------------------ night
   /** Pick tonight's directions so the player can prepare. */
   planNight(day: number, wallLv: number, bossNight = false) {
+    this.planDay = day;
     // more waves as the days pass; from the second wave on, two directions can come at once
     const rng = new Rng(day * 131 + 7), waves = Math.min(5, 3 + (day >= 2 ? 1 : 0) + (day >= 5 ? 1 : 0)), /* nights 1–5: 3/4/4/4/5 */ fog = weather.now === 'fog';
     const pickDir = (not?: Dir): Dir => {
@@ -373,8 +376,8 @@ export class Defense {
       const a = pickDir(), b = pickDir(a), last = i === waves - 1;
       // numbers spec v2: from night 3 every wave +1, the last one +1 more (levels unchanged)
       const n = Math.max(1, 2 + Math.floor(day / 2) + (last ? 1 : 0)) + (day >= 3 ? 1 + (last ? 1 : 0) : 0) + (this.extra?.(day) ?? 0);
-      const pool = [...new Set(WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
-      this.plan.push({ dirs: two ? [a, b] : [a], n, lv: Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
+      const pool = [...new Set(WILD_SPECIES.filter(s => (s.rarity ?? 0) < (day <= 2 ? 1 : 2)).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
+      this.plan.push({ dirs: two ? [a, b] : [a], n, lv: day === 1 ? (i >= 2 ? 2 : 1) : Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
     }
     // 側襲 (layout spec v1): from night 3 one wave (never the last) comes from the opposite side of the main attack ±30°,
     // half a normal wave (rounded up); the dusk forecast only says it may happen
@@ -428,7 +431,7 @@ export class Defense {
 
   private spawn(dir: Dir, lv: number, boss = false, els?: Element[], elite = false) {
     this.cameOut.add(dir.deg);
-    const all = WILD_SPECIES.filter(s => (s.rarity ?? 0) < 2), fit = all.filter(s => els?.includes(s.element)), pool = fit.length ? fit : all, sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
+    const all = WILD_SPECIES.filter(s => (s.rarity ?? 0) < (this.planDay <= 2 ? 1 : 2)), fit = all.filter(s => els?.includes(s.element)), pool = fit.length ? fit : all, sp = boss ? SPECIES.find(s => s.id === 'mossshell')! : pool[Math.floor(Math.random() * pool.length)];
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
     if (boss) {
       // the chapter boss: much bigger, a red glow under it so it stands out from the fogged raiders
@@ -805,7 +808,7 @@ export class Defense {
         this.waveAge = 0; this.cameOut.clear();
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
-        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + 2) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
+        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + (this.planDay === 1 ? 1 : 2)) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
         if (w.flank) { sfx('horn'); this.ui.toast(`號角！側襲 10 秒後從${w.dirs[0].name}過來（小地圖）`, '#ffb45a'); [...document.querySelectorAll('.toast')].pop()?.insertAdjacentHTML('afterbegin', `<img src="${iconURL('horn', 2)}" alt="" style="vertical-align:middle;margin-right:6px;image-rendering:pixelated">`); }
         if (chief) { this.queue.push({ dir: w.dirs[0], lv: 8, t: 3, boss: true }); this.onChief?.(); }
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，四面八方都有敵人！' : w.flank ? `側襲！${w.n} 隻從${w.dirs[0].name}繞過來，快帶隊過去` : `${w.n} 隻從${w.dirs.map(d => d.name).join('和')}過來了`);

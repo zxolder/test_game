@@ -1146,8 +1146,9 @@ export class Battle {
   }
 
   /** Morning at camp: everyone gets back a share of their health (fainted ones too). */
-  healAll(frac: number) {
-    for (const m of this.party) { const max = memberStats(m).max; m.hp = Math.min(max, Math.max(m.hp, 0) + max * frac); if (m.hp > 0) m.c.stand(); }
+  /** morning heal: + frac of max, never below `floor` of max (numbers Z: 50% after any night) */
+  healAll(frac: number, floor = 0) {
+    for (const m of this.party) { const max = memberStats(m).max; m.hp = Math.max(max * floor, Math.min(max, Math.max(m.hp, 0) + max * frac)); if (m.hp > 0) m.c.stand(); }
     this.hero.hp = this.hero.max; this.hero.down = 0;
     this.renderParty(); this.save();
   }
