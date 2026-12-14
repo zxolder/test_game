@@ -4,7 +4,7 @@ import { heightAt } from '../world/height';
 import * as THREE from 'three';
 import type { Missile, MissileEl } from '../battle/missile';
 import { Rng } from '../core/rng';
-import { VoxelBuilder, disposeGroup } from '../core/voxel';
+import { VoxelBuilder, disposeGroup, type VoxelOpts } from '../core/voxel';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, SPECIES, WILD_SPECIES, type Element } from '../creatures/species';
 import { HERO, perk } from '../world/heroPerks';
@@ -283,12 +283,40 @@ export class Defense {
       light = new THREE.PointLight(0xffb060, 5, 9, 1.5); light.position.set(lp.x, 2.3, lp.z); this.scene.add(light);
       sl.zone?.position.set(x, 0.06, z);
     } else {
+      // 遠程高台 (art 12/14): a low archers' deck, not a tower — stone footing, plank top with a blue trim,
+      // a stake rail on the outer edge, a blue banner with a white arrow, a blue lamp (melee posts have orange ones),
+      // a barrel of blue-fletched arrows and steps on the camp side. a = outward from the camp, b = sideways.
+      const d = Math.hypot(x - CAMP.x, z - CAMP.z) || 1, ux = (x - CAMP.x) / d, uz = (z - CAMP.z) / d;
+      const box = (a: number, b: number, y: number, s: number, c: number, o?: VoxelOpts) => vb.add(x + ux * a - uz * b, y, z + uz * a + ux * b, s, c, o);
+      const FY = 0.85; // footing top; planks from here to HIGH_Y
       for (let i = 0; i < 9; i++) {
-        const ox = (i % 3 - 1) * 0.72, oz = (Math.floor(i / 3) - 1) * 0.72;
-        vb.add(x + ox, HIGH_Y / 2, z + oz, 0.74, i % 2 ? 0x8d8a84 : 0x7b7872, { sy: HIGH_Y, jitter: 0.15 });
-        vb.add(x + ox, HIGH_Y + 0.04, z + oz, 0.72, 0x6f9a4a, { sy: 0.1 });
+        const ox = (i % 3 - 1) * 0.7, oz = (Math.floor(i / 3) - 1) * 0.7;
+        vb.add(x + ox, FY / 2, z + oz, 0.72, [0x6e6b66, 0x7b7872, 0x625f5a][i % 3], { sy: FY, jitter: 0.18 });
       }
-      const st = at(sl.deg - 6, Math.hypot(x - CAMP.x, z - CAMP.z) - 1.3); vb.add(st.x, 0.3, st.z, 0.5, 0x7b7872, { sy: 0.6 });
+      for (let i = 0; i < 5; i++) vb.add(x - 0.88 + i * 0.44, (FY + HIGH_Y) / 2, z, 0.43, i % 2 ? 0x8a5c34 : 0x7a4e2c, { sy: HIGH_Y - FY, sz: 2.16, jitter: 0.1 });
+      for (const sgn of [-1, 1]) { // blue painted trim round the deck edge
+        vb.add(x + sgn * 1.1, HIGH_Y - 0.1, z, 0.06, 0x2f6cb8, { sy: 0.12, sz: 2.26 });
+        vb.add(x, HIGH_Y - 0.1, z + sgn * 1.1, 0.06, 0x2f6cb8, { sx: 2.26, sy: 0.12 });
+      }
+      for (const b of [-0.85, -0.3, 0.3, 0.85]) { // stake rail on the outer edge (low: they shoot over it)
+        box(0.95, b, HIGH_Y + 0.28, 0.13, 0x6a4428, { sy: 0.56 }); box(0.95, b, HIGH_Y + 0.6, 0.09, 0x9a7048, { sy: 0.1 });
+      }
+      for (let b = -0.85; b <= 0.86; b += 0.17) box(0.95, b, HIGH_Y + 0.48, 0.1, 0x7a5232, { sy: 0.07 });
+      // banner pole at the outer-left corner, flag hanging sideways: blue cloth, white arrow pointing up
+      box(0.85, -0.9, HIGH_Y + 1.15, 0.1, 0x5a3a22, { sy: 2.3 }); box(0.85, -0.9, HIGH_Y + 2.34, 0.14, 0xffd27a);
+      const FLAG = ['bbbbb', 'bbwbb', 'bwwwb', 'bbwbb', 'bbwbb', 'bbwbb', 'bwbwb', 'bbbbb', 'b.b.b'];
+      FLAG.forEach((row, r) => [...row].forEach((ch, k) => {
+        if (ch !== '.') box(0.85, -0.78 + k * 0.13, HIGH_Y + 2.12 - r * 0.13, 0.13, ch === 'w' ? 0xf4f0e6 : (k + r) % 2 ? 0x3a7ccc : 0x346fbc, { jitter: 0.04 });
+      }));
+      // blue lamp at the outer-right corner
+      box(0.85, 0.9, HIGH_Y + 0.55, 0.1, 0x5a3a22, { sy: 1.1 }); box(0.85, 0.9, HIGH_Y + 1.18, 0.22, 0x8ac8ff, { glow: 2.2 });
+      light = new THREE.PointLight(0x8ac8ff, 3.5, 7, 1.5); light.position.set(x + ux * 0.85 - uz * 0.9, HIGH_Y + 1.3, z + uz * 0.85 + ux * 0.9); this.scene.add(light);
+      // camp side: two wooden steps and a barrel of arrows
+      box(-1.35, 0, 0.3, 0.5, 0x7a4e2c, { sy: 0.6, jitter: 0.1 }); box(-1.75, 0, 0.15, 0.45, 0x6a4428, { sy: 0.3, jitter: 0.1 });
+      box(-1.3, 0.85, 0.28, 0.42, 0x7a5232, { sy: 0.56 }); box(-1.3, 0.85, 0.2, 0.44, 0x3a3230, { sy: 0.06 }); box(-1.3, 0.85, 0.44, 0.44, 0x3a3230, { sy: 0.06 });
+      for (const [da, db, h] of [[-0.08, -0.08, 0.5], [0.08, 0, 0.42], [-0.04, 0.1, 0.46], [0.1, 0.12, 0.38]]) {
+        box(-1.3 + da, 0.85 + db, 0.56 + h / 2, 0.035, 0xd8c4a0, { sy: h }); box(-1.3 + da, 0.85 + db, 0.56 + h - 0.04, 0.08, 0x8ac8ff, { sy: 0.1, sx: 0.04 });
+      }
       dropColliders(`td-${sl.id}`); addCollider(`td-${sl.id}`, x - 1.05, x + 1.05, z - 1.05, z + 1.05);
     }
     this.postG.set(sl.id, { g: vb.build(this.scene, { cast: false }), light });
