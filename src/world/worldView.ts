@@ -29,6 +29,7 @@ import { mouseSens } from '../core/settings';
 import { inside } from './island';
 import { CAMP } from './zones';
 import { SINK_R } from './sink';
+import { toast } from '../core/toast';
 
 const dotTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!;
@@ -56,7 +57,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   battle.onStart = () => tipHold('battle');
   const hinted = new Set(seenTips()); // first-time battle hints, checked every frame so kept in memory
   battle.onHint = k => { if (tipHeld() || hinted.has('b_' + k) || document.body.classList.contains('talking')) return; hinted.add('b_' + k); tipOnce('b_' + k, 'side'); }; // first fight: a short card that stops time until read
-  const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => { const e = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); e.style.color = c; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); } });
+  const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => toast(t, c, 2200) });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
   wild.hour = () => camp.hour; wild.day = () => camp.day;
   explore.ruinSpots = () => ruins.sites;
@@ -113,7 +114,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   addEventListener('blur', clearKeys);
   document.addEventListener('visibilitychange', clearKeys);
   addEventListener('contextmenu', clearKeys);
-  let houseK = 0;
+  let houseK = 0, wideK = 0; const campC = new THREE.Vector3();
   const cam = { yaw: 0, yawT: 0, pitch: 0.16, dist: 11, target: new THREE.Vector3(3, 1, 6) };
   let drag: { x: number; y: number } | null = null;
   renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; });
@@ -181,10 +182,13 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, rdt * (fc ? 2.5 : 5)));
     // inside the old house: pull in close (the roof and upper floor fade out in house.ts)
     houseK += ((inHouse(p.x, p.z, -0.3) ? 1 : 0) - houseK) * Math.min(1, rdt * 4);
-    const dist = cam.dist * (fc ? 1.25 : 1) * (1 - houseK * 0.4);
-    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * dist, cam.target.y + sp * dist, cam.target.z + Math.cos(cam.yaw) * cp * dist);
-    camera.lookAt(cam.target);
+    // placing fences: rise over the camp so the whole 10–18 m ring is in view
+    wideK += ((camp.placement?.wideView ? 1 : 0) - wideK) * Math.min(1, rdt * 3);
+    const dist = cam.dist * (fc ? 1.25 : 1) * (1 - houseK * 0.4) * (1 - wideK) + 40 * wideK, pitch = cam.pitch + (0.8 - cam.pitch) * wideK;
+    const tg = wideK > 0.001 ? campC.set(CAMP.x, heightAt(CAMP.x, CAMP.z) + 1, CAMP.z).lerp(cam.target, 1 - wideK) : cam.target;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    camera.position.set(tg.x + Math.sin(cam.yaw) * cp * dist, tg.y + sp * dist, tg.z + Math.cos(cam.yaw) * cp * dist);
+    camera.lookAt(tg);
     if (battle.shake > 0) { const s = battle.shake * 0.35; camera.position.add(tmp.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
     stage.sunFollow(p.x, p.z);
     // particles

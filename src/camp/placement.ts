@@ -28,7 +28,7 @@ export class Placement {
   private ray = new THREE.Raycaster();
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, private canvas: HTMLElement, private d: Defense,
-    private ui: { toast(t: string, c: string): void; inv(): string; block(tab: string): string; whereWhy(id: string, x: number, z: number): string; moveTo(id: string, x: number, z: number): void; label(id: string): [string, string] }) {
+    private ui: { toast(t: string, c: string): void; inv(): string; block(tab: string): string; whereWhy(id: string, x: number, z: number): string; moveTo(id: string, x: number, z: number): void; label(id: string): [string, string]; feet(): { x: number; z: number; r: number }[] }) {
     addEventListener('pointermove', e => { this.px = e.clientX; this.py = e.clientY; this.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
     canvas.addEventListener('pointerdown', e => { if (this.open) this.down = { x: e.clientX, y: e.clientY }; });
     canvas.addEventListener('pointerup', e => {
@@ -51,17 +51,31 @@ export class Placement {
       if (used) { e.stopImmediatePropagation(); e.preventDefault(); }
     }, { capture: true });
   }
+  /** fences: the camera rises to show the whole ring */
+  get wideView() { return this.open && this.tab === 'fence'; }
+  /** built buildings' footprints, drawn while placing */
+  private feet: THREE.Group | null = null;
+  private showFeet(on: boolean) {
+    if (this.feet) { disposeGroup(this.feet); this.feet.removeFromParent(); this.feet = null; }
+    if (!on) return;
+    const g = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+    for (const f of this.ui.feet()) {
+      const m = new THREE.Mesh(new THREE.RingGeometry(f.r - 0.12, f.r, 40), mat);
+      m.rotation.x = -Math.PI / 2; m.position.set(f.x, heightAt(f.x, f.z) + 0.08, f.z); m.renderOrder = 5; g.add(m);
+    }
+    this.scene.add(g); this.feet = g;
+  }
   /** the mouse wheel turns the fence instead of zooming */
   get wheelBusy() { return this.open && this.tab === 'fence'; }
 
-  toggle() { if (this.open) this.close(); else { const why = this.ui.block(this.tab); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip); this.paintBar(); } }
+  toggle() { if (this.open) this.close(); else { const why = this.ui.block(this.tab); if (why) return this.ui.toast(why, '#ffd27a'); this.open = true; this.d.placing = true; document.body.append(this.bar, this.tip); this.paintBar(); this.showFeet(true); } }
   /** from the 營地建設 panel: open straight on 防守點 or 柵欄 */
   /** the building being moved (tab 'tower' = move one building) */
   private moving = 'tower';
   openMove(id: string) { this.moving = id; this.openTab('tower'); }
   openTab(t: 'post' | 'fence' | 'tower') { this.tab = t; if (!this.open) this.toggle(); if (this.open) this.setTab(t); }
-  close() { this.open = false; this.d.placing = false; this.held = null; this.clearGhost(); this.bar.remove(); this.tip.remove(); }
-  private setTab(t: 'post' | 'fence' | 'tower') { this.tab = t; this.held = null; this.clearGhost(); this.paintBar(); }
+  close() { this.showFeet(false); this.open = false; this.d.placing = false; this.held = null; this.clearGhost(); this.bar.remove(); this.tip.remove(); }
+  private setTab(t: 'post' | 'fence' | 'tower') { this.tab = t; this.held = null; this.clearGhost(); this.paintBar(); this.showFeet(true); }
   private turn(k: number) { this.rot = (this.rot + 15 * k + 360) % 360; }
   private clearGhost() { if (this.ghost) { disposeGroup(this.ghost); this.ghost.removeFromParent(); } this.ghost = null; this.ghostKey = ''; }
 

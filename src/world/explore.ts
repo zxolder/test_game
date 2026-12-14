@@ -16,6 +16,7 @@ import { inside } from './island';
 import { lordTitle } from './lordTitle';
 import { perk } from './heroPerks';
 import { gradeOf } from '../battle/aptitude';
+import { toast } from '../core/toast';
 
 // Step 2, exploration: resource nodes to gather, a minimap with fog of war, name plates on
 // nearby wild creatures, and a banner when you cross into a new region.
@@ -295,12 +296,11 @@ export class Explore {
   private renderInv(flash?: Res) {
     const el = this.ui.querySelector('.inv')!;
     el.innerHTML = (Object.keys(RES_INFO) as Res[]).map(r =>
-      `<span class="${r === flash ? 'flash' : ''}" title="${RES_INFO[r].name}"><img src="${iconURL(r, 2)}" alt="">${RES_INFO[r].name} <b>${this.inv[r]}</b></span>`).join('');
+      `<span class="${r === flash ? 'pop' : ''}" title="${RES_INFO[r].name}"><img src="${iconURL(r, 2)}" alt="">${RES_INFO[r].name} <b>${this.inv[r]}</b></span>`).join('');
   }
 
   private toast(text: string, color: string) {
-    const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
-    t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 1200);
+    toast(text, color, 1400);
   }
 
   // ------------------------------------------------------------------ fog of war + minimap

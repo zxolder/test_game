@@ -1,4 +1,4 @@
-// High-rarity humanoid test: 焰翼天使 (a mythic-rarity beast in human form), drawn in code.
+// High-rarity humanoid test: 焰翼天使 (a legendary-rarity beast in human form), drawn in code.
 // The design is described once in resolution-free coordinates (0..1 across, 0..1 down) and then
 // rasterised at any pixel density, so we can compare how much detail survives at 32, 48 and 64 px.
 
@@ -133,7 +133,7 @@ export function drawSeraph(W: number, H: number, frame = 0) {
 export function startSpriteLab(root: HTMLElement) {
   root.innerHTML = '';
   const wrap = Object.assign(document.createElement('div'), { className: 'lab' });
-  wrap.innerHTML = '<h2>焰翼天使（神話・人型）像素密度比較</h2><p>同一份設計，用三種解析度點陣化。主角目前是 32×40。</p>';
+  wrap.innerHTML = '<h2>焰翼天使（傳說・人型）像素密度比較</h2><p>同一份設計，用三種解析度點陣化。主角目前是 32×40。</p>';
   const row = document.createElement('div'); row.className = 'row';
   for (const [w, h] of [[32, 40], [48, 60], [64, 80], [96, 120]]) {
     const box = document.createElement('div'); box.className = 'cell';

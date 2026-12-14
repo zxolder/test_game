@@ -41,7 +41,7 @@ canvas { display: block; }
 .explore .inv { background: var(--panel); border-radius: 6px; padding: 6px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; font-size: 13px; }
 .explore .inv i, .plate i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 1px; }
 .explore .inv b { color: var(--fg); }
-.explore .inv .flash b { color: var(--accent); }
+.explore .inv .pop b { color: var(--accent); }
 .prompt { position: fixed; left: 0; top: 0; pointer-events: none; background: var(--panel); padding: 3px 10px; border-radius: 6px; font-size: 13px; white-space: nowrap; }
 .prompt kbd { font: inherit; font-weight: 700; background: #f4ead8; color: #14100c; border-radius: 4px; padding: 0 6px; margin-right: 6px; }
 .plate { transition: opacity .2s; }
@@ -253,7 +253,7 @@ kbd, .prompt kbd, .bhint kbd, .menu kbd, .bag kbd, .roster kbd {
 .explore .inv span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--wood-text); }
 .explore .inv img { width: 20px; height: 20px; image-rendering: pixelated; }
 .explore .inv b { color: var(--parch); min-width: 1ch; }
-.explore .inv .flash b { color: var(--gold); }
+.explore .inv .pop b { color: var(--gold); }
 @media (max-width: 760px) { .explore .inv { left: 12px; bottom: auto; top: 60px; } }
 .roster footer { display: flex; align-items: center; gap: 8px; } .roster footer .reset { margin-left: auto; border: 1px dashed #a88a5a; background: none; color: #d8c4a0; border-radius: 5px; padding: 2px 8px; font: inherit; font-size: 11px; cursor: pointer; }
 
@@ -996,3 +996,20 @@ body:has(.goal:not([style*="none"])) .firebar { top: calc(var(--clockb, 56px) / 
 .like.unk b { font-family: "Silkscreen", ui-monospace, monospace; color: #8a7a64; letter-spacing: .15em; font-weight: 400; }
 /* long menus (campfire cooking now lists the beast dishes): centre them so the whole list stays on screen and scrolls */
 .menu { top: 50%; transform: translateY(-50%); }
+.bcard .ptag, small.ptag { margin-left: 6px; padding: 0 6px; border-radius: 3px; font-size: 11px; color: #1a1208; background: #ffd27a; vertical-align: 2px; }
+/* centre messages share one column (core/toast.ts): newest at the bottom, older ones pushed up, never printed on top of each other */
+.toasts { position: fixed; top: 42%; left: 50%; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; gap: 6px; z-index: 40; pointer-events: none; width: max-content; max-width: 90vw; }
+.toasts .toast { position: static; transform: none; text-align: center; animation-name: toastq; }
+@keyframes toastq { 0% { opacity: 0; transform: translateY(8px); } 8%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.toasts .toast { background: rgba(10, 8, 6, .55); padding: 2px 14px; border-radius: 4px; }
+/* the crest board fits the screen at any interface size: its box and the board canvas are measured in zoomed px */
+.crest { width: min(1120px, calc(96vw / var(--ui, 1.25))); max-height: calc(96vh / var(--ui, 1.25)); }
+.crest canvas { max-height: calc(96vh / var(--ui, 1.25) - 150px); }
+.ocard .orate { white-space: nowrap; } .ocard .orate:not(.hi):not(.mid):not(.lo) { font-size: 18px; }
+.roster .subtog { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; cursor: pointer; background: rgba(255,255,255,.08); color: #b8ad98; }
+.roster .subtog.on { background: rgba(124,255,138,.15); color: #9fe8a6; }
+.eltable { border-collapse: collapse; margin: 6px auto 10px; font-size: 13px; }
+.eltable th, .eltable td { padding: 2px 6px; text-align: center; border: 1px solid rgba(244,234,216,.12); min-width: 44px; }
+.eltable td.up { color: #9fe8a6; font-weight: 700; background: rgba(124,255,138,.08); }
+.eltable td.dn { color: #ff9a8a; background: rgba(255,120,100,.06); }
+.keyhelp.eltab { display: block; } .keyhelp.eltab .sub { line-height: 1.8; }

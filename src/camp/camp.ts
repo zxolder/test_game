@@ -40,6 +40,7 @@ import { tipOnce, tipHold } from './tips';
 import { inHouse, HOUSE_SPOTS, type House } from '../world/house';
 const { bed: HOUSE_BED, desk: HOUSE_DESK, door: HOUSE_DOOR, stairs: HOUSE_STAIRS, inside: HOUSE_IN } = HOUSE_SPOTS;
 import { heightAt } from '../world/height';
+import { toast } from '../core/toast';
 
 // Step 4, the camp and the five-day loop. Days are for exploring and gathering, building happens on
 // fixed plots around the campfire, and every night wild creatures raid the camp. After night five the
@@ -97,6 +98,7 @@ const MOVABLE = ['den', 'storage', 'forge', 'farm', 'wall', 'tower'];
 const NEAR_R: Record<string, [number, number]> = { tower: [6, 24] };
 const near = (id: string) => NEAR_R[id] ?? [3.8, 16];
 /** the old starting beasts (not 「new」 for the day-1 goal) */
+/** an old save's starters (new saves start with the partner beasts, which never count, so wild 苔甲龜 etc. count there) */
 const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
 const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
@@ -290,7 +292,7 @@ export class Camp {
       buildings: () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && (this.lv[o.id] ?? 0) > 0).map(o => ({ x: o.x, z: o.z })),
     });
     this.defense.wallLv = () => this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
-    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && this.onGround(o.id)).map(o => ({ x: o.x, z: o.z }));
+    this.defense.plots = () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && this.onGround(o.id)).map(o => ({ x: o.x, z: o.z, name: BUILDINGS.find(b => b.id === o.id)?.name }));
     this.defense.towerLv = () => this.lv.tower ?? 0;
     this.defense.towerOk = () => !this.damaged.includes('tower');
     this.defense.wallBuilt = () => this.lv.wall ?? 0;
@@ -299,6 +301,7 @@ export class Camp {
     this.placement = new Placement(stage.scene, stage.camera, stage.renderer.domElement, this.defense, {
       toast: (t, c) => this.toast(t, c), inv: () => `木材 ${this.explore.inv.wood}、石材 ${this.explore.inv.stone}`,
       block: tab => this.placeWhy(tab), whereWhy: (id, x, z) => this.towerWhy(x, z, id), moveTo: (id, x, z) => this.moveTo(id, x, z), label: id => this.moveLabel(id),
+      feet: () => this.plots.filter(o => o.id !== 'campfire' && o.id !== 'house' && this.onGround(o.id)).map(o => ({ x: o.x, z: o.z, r: 2.3 })),
     });
     const host: UIHost = {
       ids: ['campfire', 'house', 'den', 'storage', 'forge', 'tower', 'farm', 'wall'],
@@ -363,7 +366,15 @@ export class Camp {
     this.card.move = (m, to) => this.roster.move(m, to);
     this.card.lootCount = id => this.bag.loot[id] ?? 0;
     this.card.changed = () => { if (this.roster.open) this.roster.render(); };
-    battle.onFresh = m => this.card.show(m, true); battle.dayNow = () => this.day;
+    // a new partner's card: the game waits, and it folds away by itself after 4 s (or any key; a click keeps it open)
+    battle.onFresh = m => {
+      this.card.show(m, true); battle.paused = true;
+      const end = (shut: boolean) => { clearTimeout(t); removeEventListener('keydown', key, true); this.card.box.removeEventListener('pointerdown', grab); battle.paused = false; if (shut && this.card.isOpen) this.card.close(); };
+      const key = (e: KeyboardEvent) => { e.stopImmediatePropagation(); e.preventDefault(); end(true); };
+      const grab = () => end(false);
+      const t = setTimeout(() => end(true), 4000);
+      addEventListener('keydown', key, true); this.card.box.addEventListener('pointerdown', grab);
+    }; battle.dayNow = () => this.day;
     battle.onRelease = m => {
       this.defense.forget(m);
       const id = baseMat(spById(m.sp)), n = this.bag.addLoot(id, 2);
@@ -562,7 +573,8 @@ export class Camp {
     const r = Math.hypot(x - CAMP.x, z - CAMP.z), [r0, r1] = near(id);
     if (r < r0) return `離營火太近（至少 ${r0} 公尺）`;
     if (r > r1) return `離營火太遠（最多 ${r1} 公尺）`;
-    if (this.plots.some(o => o.id !== id && o.id !== 'house' && this.onGround(o.id) && Math.hypot(o.x - x, o.z - z) < 4.6)) return '壓到其他建築';
+    const hit = this.plots.find(o => o.id !== id && o.id !== 'house' && this.onGround(o.id) && Math.hypot(o.x - x, o.z - z) < 4.6);
+    if (hit) return `壓到${BUILDINGS.find(b => b.id === hit.id)?.name ?? '其他建築'}`;
     if (inHouse(x, z, 2.4)) return '壓到房子';
     if (Math.hypot(x - CAMP.x - 4, z - CAMP.z) < 2.6) return '壓到委託板';
     if (this.defense.slots.some(o => Math.hypot(o.x - x, o.z - z) < 3)) return '壓到防守點';
@@ -643,41 +655,30 @@ export class Camp {
     askNight(never => { if (never) { settings.skipNightAsk = true; saveSettings(); } go(); });
   }
 
-  /** Every morning a copy of the save, so a lost boss night can go back to that morning. */
-  private snapshot(morning = true) {
-    try {
-      const data: Record<string, string> = {};
-      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (k.startsWith('bf.') && !KEEP.includes(k)) data[k] = localStorage.getItem(k)!; }
-      // taken at dusk: put the clock back to the morning so a retry still has the day to prepare
-      if (!morning && data['bf.camp']) { const c = JSON.parse(data['bf.camp']); c.hour = 6; data['bf.camp'] = JSON.stringify(c); }
-      localStorage.setItem('bf.snap', JSON.stringify({ day: this.day, data }));
-    } catch { /* private mode */ }
-  }
-  /** The boss night is lost when the campfire goes out: back to that morning's save. */
+  /** The boss night is lost when the campfire goes out (numbers line spec E, the user chose "come back next night, no rewind"):
+   *  the turtle withdraws, the night ends with one ordinary break-in, and the next morning comes with everything kept.
+   *  Tonight is a boss night again, as many times as it takes; scenes and cards already seen don't replay. */
+  private fireLost = false;
   private chiefFail() {
-    if (this.over) return;
-    this.over = true;
-    let day = this.day;
-    try { day = JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day ?? day; } catch { /* keep */ }
+    if (this.over || this.fireLost) return;
+    this.fireLost = true;
     music.stop(1); music.sting('fireout');
-    this.banner('首領夜失敗', `營火被撲滅了……${'4 秒後回到第 ' + day + ' 天早上重來'}`, true);
+    this.breakIn('森冠巨龜'); // the same penalty as any break-in
+    this.banner('營火被撲滅了', '森冠巨龜退回霧裡了，今晚還會再來', true);
     setTimeout(() => {
-      try {
-        const snap = JSON.parse(localStorage.getItem('bf.snap') ?? 'null');
-        if (snap?.data) {
-          for (const k of Object.keys(localStorage)) if (k.startsWith('bf.') && !KEEP.includes(k)) localStorage.removeItem(k);
-          for (const [k, v] of Object.entries(snap.data as Record<string, string>)) if (!KEEP.includes(k)) localStorage.setItem(k, v);
-        }
-      } catch { /* nothing to restore */ }
-      location.reload();
-    }, 4000);
+      this.fade.classList.add('on');
+      setTimeout(() => {
+        this.hour = 6; this.morning(); this.fireLost = false;
+        this.fade.classList.remove('on');
+      }, 700);
+    }, 2500);
   }
   private startNight() {
     this.nightStarted = true; this.cheered = false; this.onNightStart?.();
     tipHold('raid', '夜襲開始'); // the first night: what is at stake (shown once)
     if (this.planDay !== this.day) this.makePlan();
     // no morning copy for today (old save, or first boot this day): take one now so a loss repeats this night
-    try { if (this.bossReady() && !this.chapterClear && JSON.parse(localStorage.getItem('bf.snap') ?? '{}').day !== this.day) { this.save(); this.snapshot(false); } } catch { /* ignore */ }
+    try { localStorage.removeItem('bf.snap'); } catch { /* the old rewind copy is no longer used */ }
     this.defense.start();
     this.banner(`第 ${this.day} 天 · 夜晚`, `今晚 ${this.planText}。守住營火！（Z 丟石頭）`);
   }
@@ -793,7 +794,7 @@ export class Camp {
     this.battle.dayXp = 0;
     this.battle.save();
     this.banner(`第 ${this.day} 天${chiefLost ? ' · 首領夜失守' : ''}`, [chiefLost ? '森冠巨龜退回霧裡了，今晚還會再來（白天先補強隊伍和柵欄）' : '', nightWas ? (held ? '昨晚守住了營地' : `昨晚營地被闖 ${broke} 次，物資被搶走了一些`) : '', `${WEATHER[weather.now].icon} ${WEATHER[weather.now].line}`, messy ? ((this.lv.house ?? 0) >= 1 ? '營地被翻亂了（昨晚被闖 3 次以上：留守產出減半；有舊屋可睡，回復不扣）' : '營地被翻亂了（昨晚被闖 3 次以上：回復 -25%、留守產出減半）') : '', this.damaged.length ? `受損待修：${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}（白天走到旁邊按 F 修理）` : '', `昨晚留守產出：${made.length ? made.join('、') : '沒有（Tab 總覽可以派留守契獸去工作）'}`, berries ? `漿果田收成 +${berries}${honey ? '、蜜漿果 +1' : ''}` : '', `隊伍回復 ${Math.round(heal * 100)}%`, OPEN_TODAY[this.day] ? OPEN_TODAY[this.day] + (this.openFocus() ? '（按 B 查看）' : '') : '', ...extra, this.chapterClear ? '' : this.day === DAYS ? '建議今天打完首領' : this.day > DAYS ? `已超過建議的 ${DAYS} 天` : `建議 ${DAYS} 天內打完，還有 ${DAYS - this.day + 1} 天`].filter(Boolean).join(' · '));
-    this.save(); this.snapshot();
+    this.save();
   }
 
   // ------------------------------------------------------------------ building menus (F)
@@ -1013,7 +1014,7 @@ export class Camp {
     if (this.day === 1 && !this.over) {
       if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
       const g: [string, boolean][] = [['蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造，再點地面放', (this.lv.storage ?? 0) > 0],
-        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !FIRST.has(m.sp) && !spById(m.sp).partner)], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
+        ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !spById(m.sp).partner && !(this.battle.party.some(o => spById(o.sp).partner) ? false : FIRST.has(m.sp)))], ['點亮第 1 座遺跡', this.ruinsLit > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
     const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
@@ -1025,7 +1026,6 @@ export class Camp {
     document.body.appendChild(b); setTimeout(() => b.remove(), long ? 8200 : 3200);
   }
   toast(text: string, color: string) {
-    const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
-    t.style.color = color; document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
+    toast(text, color);
   }
 }

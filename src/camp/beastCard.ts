@@ -5,7 +5,7 @@ import { ELEMENT_INFO, RARITY, SPECIES, type Element } from '../creatures/specie
 import { BERRY_OK, favOf, likeHTML } from '../cooking';
 const hasLike = (sp: string) => !!favOf(sp) || BERRY_OK.includes(sp);
 import { PIXEL_IDS, beastSheet } from '../creatures/pixelBeast';
-import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, isPartner, spById, statsOf, xpNeed, MAX_LV, type Battle, type Member } from '../battle/battle';
+import { BASE, GRADES, KIND, aptitude, gradeOf, hearts, heartCost, mult, isPartner, spById, statsOf, xpNeed, rarOf, MAX_LV, type Battle, type Member } from '../battle/battle';
 import type { Wild } from '../world/wildlife';
 
 // 契獸資料卡 (art mock-up v1, planning spec): the full card for your own beasts (click a card in the
@@ -23,7 +23,9 @@ const SKILL_TEXT: Record<string, string> = {
 };
 const ELS = Object.keys(ELEMENT_INFO) as Element[];
 const role = (id: string) => BASE[id].range > 2 ? ['遠', '遠程'] : BASE[id].def >= 7 ? ['坦', '坦'] : ['近', '近戰'];
-const stars = (r: number) => '★'.repeat(r + 1) + '☆'.repeat(Math.max(0, 2 - r));
+/** stage-1 evolution of wild beasts by rarity: [level, crystals, hearts, core] (numbers line P) */
+const EVO_REQ: [number, number, number, number][] = [[10, 3, 2, 0], [12, 5, 3, 1], [15, 8, 3, 1], [18, 12, 4, 1], [22, 15, 5, 1]];
+const stars = (r: number) => '★'.repeat(r + 1) + '☆'.repeat(Math.max(0, 4 - r));
 const chip = (e: Element, text = ELEMENT_INFO[e].name) => `<span class="ico" style="--c:${ELEMENT_INFO[e].color}"><i>${ELEMENT_INFO[e].name[0]}</i>${text}</span>`;
 /** Bar scale: the highest value of that stat among every species at this level (best aptitude), range 6 m. */
 function maxAt(lv: number) {
@@ -82,6 +84,8 @@ export class BeastCard {
     this.render(); if (!this.open) document.body.appendChild(this.el);
   }
   close() { this.el.remove(); this.fresh = false; }
+  get isOpen() { return this.el.isConnected; }
+  get box() { return this.el; }
   private go(d: number) { if (!this.list.length) return; this.cur = (this.cur + d + this.list.length) % this.list.length; this.fresh = false; this.confirm = false; this.render(); }
 
   private click(t: HTMLElement) {
@@ -113,7 +117,7 @@ export class BeastCard {
 
   private render() {
     const m = this.m; if (!m) return this.close();
-    const sp = spById(m.sp), el = sp.element, r = sp.rarity ?? 0, apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
+    const sp = spById(m.sp), el = sp.element, r = rarOf(m), apt = m.apt ?? aptitude(m.seed), g = gradeOf(apt);
     const base = statsOf(sp, m.lv, apt, m.form ?? 0), cmod = charmMods(m), ck = cmod.hp - 1, ka = cmod.atk - 1, hk = hearts(m) * 0.02, food = this.battle.atkBuff - 1;
     const next = m.lv < MAX_LV ? statsOf(sp, m.lv + 1, apt, m.form ?? 0) : base, M = maxAt(m.lv);
     // stat bar segments: own value, then charm, bond and today's food, in that order
@@ -137,21 +141,21 @@ export class BeastCard {
       ? `<div class="slot full ci" title="${c.name}護符：${c.desc}">${charmImg(k, 40)}<small>${c.name}</small></div>`
       : `<div class="slot empty">${i === 0 ? '鍛造爐打造' : i === 1 ? '第 2 枚要純晶' : '最多 3 枚'}</div>`; }).join('')
       + (m.rare ? `<div class="slot full ci rare" title="${rareName(m.rare)}：${[m.rare.startsWith('lord_') ? '' : '生命、攻擊各 +10%', `專屬 ${rareDesc(m.rare)}`, ...(CHARM_ROLLS[m.rare] ?? []).map(n => ROLLS[n])].filter(Boolean).join('、')}">${rareImg(m.rare, 40)}<small>${rareName(m.rare)}</small></div>`
-        : '<div class="slot empty rare">稀有</div>');
+        : '<div class="slot empty rare">稀有護符</div>');
     const hh = hearts(m), core = this.lootCount?.(`core_${m.sp}`) ?? 0, cr = this.lootCount?.(`cr_${el}`) ?? 0;
     const pf = m.form ?? 0, pe = sp.partner?.evo[pf - 1];
     const reqs: [string, string, number][] = sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
       : pe ? [[`Lv${pe.lv}`, `現在 ${m.lv}`, Math.min(1, m.lv / pe.lv)], pe.item === 'core' ? ['物種之核', `${core}/1`, Math.min(1, core)] : [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], [`羈絆 ${pe.hearts} 顆心`, `${hh}/${pe.hearts}`, Math.min(1, hh / pe.hearts)]] : [])
-      : [[`Lv12`, `現在 ${m.lv}`, Math.min(1, m.lv / 12)], ['物種之核', `${core}/1`, Math.min(1, core)], [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], ['羈絆 3 顆心', `${hh}/3`, Math.min(1, hh / 3)]];
+      : ((q: [number, number, number, number]) => [[`Lv${q[0]}`, `現在 ${m.lv}`, Math.min(1, m.lv / q[0])], ...(q[3] ? [['物種之核', `${core}/1`, Math.min(1, core)]] : []), [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/${q[1]}`, Math.min(1, cr / q[1])], [`羈絆 ${q[2]} 顆心`, `${hh}/${q[2]}`, Math.min(1, hh / q[2])]] as [string, string, number][])(EVO_REQ[sp.rarity ?? 0]);
     const lg = m.log;
     const logs: [string, string][] = [[lg?.day ? `第 ${lg.day} 天` : '最初', lg?.day ? `締約 · ${lg.place}` : '一起出發的夥伴'], [`${lg?.ko ?? 0}`, '擊倒數'], [`${lg?.out ?? 0}`, '一起出營天數'], [`${lg?.boss ?? 0}`, '參加首領夜']];
-    const xpn = xpNeed(m.lv), name = m.nick ?? m.c.name;
+    const xpn = xpNeed(m.lv, m), name = m.nick ?? m.c.name;
     this.el.innerHTML = `<article class="bcard${this.fresh ? ' new' : ''}">
       <div class="nbanner">新夥伴！</div><button class="x" data-x title="關閉（Esc）">✕</button>
       <div class="bcols"><section class="bleft">
         <div class="stage" title="拖曳轉動"><canvas width="64" height="64"></canvas>${m.shiny ? '<span class="shiny">✦ 閃光</span>' : ''}<span class="hint">拖曳轉動</span><b class="fallback" style="color:${ELEMENT_INFO[el].color}">${ELEMENT_INFO[el].name}</b></div>
         <div><div class="name">${this.renaming ? `<input class="nick" maxlength="8" value="${name}">` : `<b>${name}</b><button class="edit" data-rename title="改名">✎</button>`}</div>
-          <div class="sub">${m.nick ? `${m.c.name} · ` : ''}<span class="stars" title="${RARITY[r].name}">${stars(r)}</span></div></div>
+          <div class="sub">${m.nick ? `${m.c.name} · ` : ''}<span class="stars" title="${sp.partner ? `夥伴：能力和${RARITY[r].name}一樣，每次進化多一顆星` : RARITY[r].name}">${stars(r)}</span>${sp.partner ? '<small class="ptag">夥伴</small>' : ''}</div></div>
         <div class="sub">${chip(el, ELEMENT_INFO[el].name + '屬性')}<span class="ico role"><i>${role(m.sp)[0]}</i>${role(m.sp)[1]}</span></div>${hasLike(m.sp) ? `<div class="sub">${likeHTML(m.sp)}</div>` : ''}
         <div><div class="row2"><span class="lv">Lv ${m.lv}</span><span class="small">${m.lv >= MAX_LV ? '已滿級' : `到下一級還差 ${xpn - m.xp}`}</span></div><div class="xpbar"><div style="width:${m.lv >= MAX_LV ? 100 : m.xp / xpn * 100}%"></div></div></div>
         <div class="row2"><span class="tip"><span class="small">羈絆</span> <span class="hrt">${[0, 1, 2, 3, 4].map(i => `<span class="${i < hh ? 'f' : ''}">♥</span>`).join('')}</span>

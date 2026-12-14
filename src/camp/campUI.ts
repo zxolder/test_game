@@ -173,7 +173,7 @@ export class BuildPanel {
       const c = e.code; let used = true;
       if (c === 'Escape' || c === 'KeyB') { if (!e.repeat) this.close(); }
       else if (c === 'KeyQ' || c === 'KeyE') { const k = TABS.findIndex(o => o[0] === this.tab); this.tab = TABS[(k + (c === 'KeyE' ? 1 : 2)) % 3][0]; this.render(); }
-      else if (c === 'KeyW' || c === 'ArrowUp' || c === 'KeyS' || c === 'ArrowDown') { if (this.tab === 'build') { const n = this.host.ids.length; this.sel = (this.sel + (c === 'KeyS' || c === 'ArrowDown' ? 1 : n - 1)) % n; this.render(); } }
+      else if (c === 'KeyW' || c === 'ArrowUp' || c === 'KeyS' || c === 'ArrowDown') { if (this.tab === 'build') { const n = this.host.ids.length; this.sel = (this.sel + (c === 'KeyS' || c === 'ArrowDown' ? 1 : n - 1)) % n; this.render(); this.el.querySelector(`[data-i="${this.sel}"]`)?.scrollIntoView({ block: 'nearest' }); } }
       else if (c === 'KeyF') { if (!e.repeat && this.tab === 'build') this.act('card'); }
       else if (c === 'KeyU') { if (!e.repeat) this.act(this.tab === 'build' ? 'main' : this.tab === 'post' ? 'plat' : ''); }
       else if (c === 'KeyM') { if (!e.repeat && this.tab === 'build') this.act('move'); }

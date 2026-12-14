@@ -54,7 +54,7 @@ const SMALL: Record<string, { i: number; name: string }> = { hp: { i: 0, name: '
 const NAMED: Record<string, string> = {
   烈心: 'n_heart', 不屈: 'n_unbowed', 殘火: 'n_ember', 鐵骨: 'n_iron', 迎擊: 'n_parry', 燃步: 'n_step',
   齊心: 'n_unity', 戰鼓: 'n_drum', 盾陣: 'n_wall', 掩護: 'n_cover', 號角聲: 'n_horn', 調和: 'n_calm',
-  親和: 'n_kin', 休憩: 'n_rest', 採集手: 'n_gather', 靈診: 'n_sense', 餵養: 'n_feed', 夜燈: 'n_lamp', 速詠: 'chant',
+  親和: 'n_kin', 休憩: 'n_rest', 採集手: 'n_gather', 靈診: 'n_sense', 餵養: 'n_feed', 夜燈: 'n_lamp', 惜物: 'chant',
   焚身之刃: 'k_blade', 疾風身法: 'k_gust', 統帥: 'k_marshal', 不動壁壘: 'k_bulwark', 家園守望: 'k_home', 萬獸之友: 'k_friend',
 };
 /** mixed cells by their text → perk key */
@@ -70,7 +70,9 @@ const COL: Record<Arm, [string, string, string]> = { war: ['#d8442a', '#ff8a5a',
 const ARMI: Record<Arm, number> = { war: 0, cmd: 1, bond: 2 };
 const RAD: Record<Kind, number> = { start: 28, small: 16, mix: 16, notable: 21, big: 28, key: 34 };
 /** species that never count as a new contract: partners (story), the old starters and the hatched egg */
-const NO_COUNT = new Set(['emberfox', 'mossshell', 'dawnwing', ...SPECIES.filter(s => s.partner).map(s => s.id)]);
+const PARTNERS = SPECIES.filter(s => s.partner).map(s => s.id);
+/** species that give no shard: the partners, plus the three old starters only on a save that began with them */
+const noCount = () => { const party = read<{ sp: string }[]>('bf.party', []); return new Set(party.some(m => PARTNERS.includes(m.sp)) ? PARTNERS : ['emberfox', 'mossshell', 'dawnwing', ...PARTNERS]); };
 const CMDS: { id: 'rally' | 'guard' | 'light'; cd: number }[] = [{ id: 'rally', cd: 20 }, { id: 'guard', cd: 30 }, { id: 'light', cd: 40 }];
 
 function layout() {
@@ -156,7 +158,7 @@ export class Emblem {
   private tally(): Seen {
     const ch = read<{ species?: string[]; lords?: number; beat?: Record<string, string>; q?: Record<string, { s: string }> }>('bf.ch1q', {});
     return {
-      sp: (ch.species ?? []).filter(id => !NO_COUNT.has(id)),
+      sp: (ch.species ?? []).filter(id => !noCount().has(id)),
       ruins: read<string[]>('bf.ruins', []),
       // one point per nest, the first time its lord is beaten or contracted (a lord that comes back gives none)
       lords: ch.beat ? Object.keys(ch.beat).length : Math.min(ch.lords ?? 0, 6),

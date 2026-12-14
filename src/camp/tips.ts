@@ -6,7 +6,7 @@ export const TIPS: Record<string, { t: string; d: string[] }> = {
   post: { t: '擺防守點', d: ['左鍵點一個防守點拿起來，再點地面放下', '近戰點離營火 8–16 m，遠程高台 6–14 m', '站在點旁按 <kbd>G</kbd> 派留守契獸'] },
   fence: { t: '擺柵欄', d: ['左鍵放一段（木材 1、石材 1），右鍵或 <kbd>X</kbd> 拆掉（全退）', '被打垮的柵欄會整段消失，白天要重蓋', '滾輪或 <kbd>R</kbd> 轉方向', '能擺幾段由圍牆工坊決定'] },
   battle: { t: '戰鬥開始', d: ['<span class="ic">⚔</span><span>契獸會<em>自動攻擊</em></span>', '<span class="ic bang">！</span><span>敵人頭上出現「！」時<br>按 <kbd>Z</kbd> 丟石頭打斷</span>'] },
-  raid: { t: '霧蝕獸來了！', d: ['<span class="ic">➜</span><span>牠們從小地圖<em>紅色箭頭</em>的方向來，靠近就會開打</span>', '<span class="ic">🔥</span><span>闖進營火 6 公尺內：只會<em>偷走資源、弄壞一棟建築</em>，損失還補得回來</span>', '<span class="ic bang">！</span><span>但首領夜不一樣：營火被打到 0 就守不住，<em>會讀回當天早上重來</em></span>'] },
+  raid: { t: '霧蝕獸來了！', d: ['<span class="ic">➜</span><span>牠們從小地圖<em>紅色箭頭</em>的方向來，靠近就會開打</span>', '<span class="ic">🔥</span><span>闖進營火 6 公尺內：只會<em>偷走資源、弄壞一棟建築</em>，損失還補得回來</span>', '<span class="ic bang">！</span><span>但首領夜不一樣：營火被打到 0，<em>森冠會退回霧裡，營地被闖一次，隔天晚上又會再來</em></span>'] },
   b_tame: { t: '可以締約了', d: ['敵人血量低於 40%：按 <kbd>C</kbd> 締約（要 1 個漿果）'] },
   b_ko: { t: '契獸倒下了', d: ['倒下的契獸會退場，回營火旁休息就會恢復', '全隊都倒下會被送回營地'] },
   b_cmd: { t: '指令', d: ['紋章盤點亮的指令，戰鬥中按 <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 使用（右下角看冷卻）'] },

@@ -213,7 +213,7 @@ export class Defense {
   useFineStone?: () => boolean;
   /** Set by the camp: the wall's level (fence budget +2 at Lv2 and Lv3) and every building plot (posts and fences keep off them). */
   wallLv?: () => number;
-  plots?: () => { x: number; z: number }[];
+  plots?: () => { x: number; z: number; name?: string }[];
   /** fence segments allowed: 6 without the 圍牆工坊, 10 at Lv1, +2 at Lv2, +2 more at Lv3 */
   segBudget() { const w = this.wallBuilt?.() ?? this.wallLv?.() ?? 0; return w < 1 ? 6 : LAYOUT.baseSegs + (w >= 2 ? 2 : 0) + (w >= 3 ? 2 : 0); }
   /** Set by the camp: the wall workshop's level even while damaged (the segment budget doesn't drop on a break-in). */
@@ -295,7 +295,8 @@ export class Defense {
     const r = Math.hypot(x - CAMP.x, z - CAMP.z), [lo, hi] = sl.kind === 'melee' ? LAYOUT.melee : LAYOUT.high;
     if (r < lo) return `太靠近營火（${lo}–${hi} 公尺）`;
     if (r > hi) return `離營火太遠（${lo}–${hi} 公尺）`;
-    if (inHouse(x, z, 1.6) || (this.plots?.() ?? []).some(b => Math.hypot(b.x - x, b.z - z) < 2.8)) return '壓到建築';
+    if (inHouse(x, z, 1.6)) return '壓到房子';
+    { const b = (this.plots?.() ?? []).find(b => Math.hypot(b.x - x, b.z - z) < 2.8); if (b) return `壓到${b.name ?? '建築'}`; }
     if (this.fences.some(f => segDist(f, x, z) < 1.4)) return '跟柵欄重疊';
     for (const o of this.slots) {
       if (o === sl) continue; const d = Math.hypot(o.x - x, o.z - z);
@@ -318,7 +319,8 @@ export class Defense {
     if (this.fences.length >= this.segBudget()) return `段數用完了（${this.segBudget()} 段）`;
     if (this.explore.inv.wood < LAYOUT.segWood || this.explore.inv.stone < LAYOUT.segStone) return `材料不夠（每段 木材 ${LAYOUT.segWood}、石材 ${LAYOUT.segStone}）`;
     const seg = { x, z, rot }, pts = Array.from({ length: 13 }, (_, i) => { const [ux, uz] = vec(rot), t = (i / 12 - 0.5) * LAYOUT.seg; return { x: x + ux * t, z: z + uz * t }; });
-    if (pts.some(q => inHouse(q.x, q.z, 0.6) || (this.plots?.() ?? []).some(b => Math.hypot(b.x - q.x, b.z - q.z) < 2.2))) return '壓到建築';
+    if (pts.some(q => inHouse(q.x, q.z, 0.6))) return '壓到房子';
+    { const b = (this.plots?.() ?? []).find(b => pts.some(q => Math.hypot(b.x - q.x, b.z - q.z) < 2.2)); if (b) return `壓到${b.name ?? '建築'}`; }
     if (this.slots.some(o => segDist(seg, o.x, o.z) < 1.4)) return '跟防守點重疊';
     // overlapping another segment (touching at the ends is how they join)
     for (const f of this.fences) { if (Math.hypot(f.x - x, f.z - z) < 0.5) return '跟柵欄重疊'; if (pts.slice(2, -2).some(q => segDist(f, q.x, q.z) < 0.35)) return '跟柵欄重疊'; }
@@ -414,7 +416,8 @@ export class Defense {
     this.unbowed = false; this.rush = false; this.fireBar.remove();
     for (const f of this.foes) this.removeFoe(f);
     this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
-    this.teamTgt.clear(); for (const m of this.battle.party) m.roam = false; for (const s of this.slots) s.tgt = undefined;
+    this.teamTgt.clear(); for (const m of this.battle.party) { m.roam = false; m.rest = false; m.joined = false; } for (const s of this.slots) s.tgt = undefined;
+    this.runs.clear(); this.vacant = []; this.swapAt.clear(); this.spot.clear();
   }
 
   private spawn(dir: Dir, lv: number, boss = false, els?: Element[], elite = false) {
@@ -440,7 +443,50 @@ export class Defense {
 
   private defenders() { return this.slots.filter(s => s.member && s.member.hp > 0 && s.member.stay && !s.member.away) as (Slot & { member: Member })[]; }
   /** the hero's party at night: beasts out with you that are still standing */
-  private team() { return this.battle.party.filter(m => !m.stay && !m.away && !m.post && m.hp > 0); }
+  private team() { return this.battle.party.filter(m => (!m.stay || m.joined) && !m.away && !m.post && m.hp > 0 && !this.runs.has(m)); }
+
+  // ---- bench: when a beast on a post or in the hero's party falls, a beast staying at camp runs in
+  /** bench beasts on their way from the fire (no attacking): to a post, or to the hero */
+  private runs = new Map<Member, { slot?: Slot; key: string }>();
+  private vacant: { key: string; who: string; slot?: Slot }[] = [];
+  private swapAt = new Map<string, number>();
+  /** each beast of the hero's party holds a spot; a sub takes over its spot (one swap per spot per 20 s) */
+  private spot = new Map<Member, string>();
+  private bench() {
+    return this.battle.party.filter(m => m.stay && !m.joined && !m.rest && !m.away && !m.walking && !m.post && !m.nosub && !this.runs.has(m)
+      && !this.slots.some(s => s.member === m) && m.hp > memberStats(m).max * 0.5);
+  }
+  private restAt(m: Member) {
+    m.rest = true; m.roam = true; m.joined = false; this.teamTgt.delete(m); // roam: the follow code leaves it where it lies
+    const k = this.battle.party.filter(o => o.rest).length, a = k * 0.9;
+    m.c.root.position.set(CAMP.x + Math.cos(a) * 2.4, 0, CAMP.z + Math.sin(a) * 2.4); m.c.lift = 0;
+  }
+  private subs(dt: number) {
+    // just fell: on a post, or in the hero's party
+    for (const s of this.slots) { const m = s.member; if (m && m.hp <= 0 && !m.rest) { s.member = undefined; m.post = undefined; this.restAt(m); this.vacant.push({ key: s.id, who: m.c.name, slot: s }); this.downMsg(m, s.id); } }
+    this.battle.party.forEach((m, i) => {
+      if (m.hp > 0 || m.rest || m.away || m.post || (m.stay && !m.joined)) return;
+      const key = this.spot.get(m) ?? `team${i}`; this.restAt(m); this.vacant.push({ key, who: m.c.name }); this.downMsg(m, key);
+    });
+    // fill a spot (not the same spot twice within 20 s)
+    for (const v of [...this.vacant]) {
+      if (this.time - (this.swapAt.get(v.key) ?? -99) < 20) continue;
+      const m = this.bench()[0]; if (!m) break;
+      this.vacant.splice(this.vacant.indexOf(v), 1); this.swapAt.set(v.key, this.time);
+      this.runs.set(m, { slot: v.slot, key: v.key }); m.roam = true; m.c.root.position.set(CAMP.x, 0, CAMP.z + 1);
+      this.ui.toast(`${v.who} 倒下，${m.c.name} 上場`, '#ffe7a0');
+    }
+    // running in at 3.4 m/s (walk() runs at BEAST_RUN)
+    for (const [m, r] of this.runs) {
+      if (m.hp <= 0) { this.runs.delete(m); continue; }
+      const tx = r.slot ? r.slot.x : this.player.p.x, tz = r.slot ? r.slot.z : this.player.p.z;
+      if (this.walk(m, tx, tz, dt, r.slot ? 0.05 : 1.6) > (r.slot ? 0.3 : 1.8)) continue;
+      this.runs.delete(m); m.roam = false;
+      if (r.slot) this.assign(r.slot, m, true); else { m.joined = true; this.spot.set(m, r.key); }
+      this.battle.renderParty();
+    }
+  }
+  private downMsg(m: Member, key: string) { if (!this.bench().length || this.time - (this.swapAt.get(key) ?? -99) < 20) this.ui.toast(`${m.c.name} 倒下了，抬回營火休息（今晚不能再上）`, '#ff8a7a'); }
 
   /** @param team a kill by the hero or the hero's party: XP goes to the whole party like a daytime fight */
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member, team = false, skill = false) {
@@ -640,7 +686,7 @@ export class Defense {
             if (m.shield) { const a = Math.min(m.shield, d); m.shield -= a; d -= a; if (d <= 0) { this.float(m.c.root.position, m.c.height, '格擋', '#bfe6ff'); return; } }
             m.hp = Math.max(0, m.hp - d); m.c.act(m.hp > 0 ? 'hurt' : 'down');
             if (m.hp <= 0 && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; m.hp = memberStats(m).max * 0.2; m.c.stand(); this.float(m.c.root.position, m.c.height + 0.3, '不屈！', '#ffb070'); } // once a night this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
-            if (m.hp <= 0) { this.onBeastDown?.(m); if (!m.stay) { m.roam = false; this.ui.toast(`${m.c.name} 倒下了，今晚不能再戰`, '#ff8a7a'); } }
+            if (m.hp <= 0) this.onBeastDown?.(m); // the bench (subs) carries it to the fire and sends someone in
     }
   }
   /** Energy full: a 0.6 s wind-up with "！" over its head (a hit from you cancels it), then the skill. */
@@ -757,6 +803,7 @@ export class Defense {
     const eff = this.playerHome && this.battle.hero.down <= 0 ? 1 : 0.7; // nobody giving orders (away, or knocked down: the fire burns low)
     const alive = this.foes.filter(f => f.alive), fireD = (f: Foe) => Math.hypot(f.c.root.position.x - CAMP.x, f.c.root.position.z - CAMP.z);
     const dist2 = (f: Foe, x: number, z: number) => Math.hypot(f.c.root.position.x - x, f.c.root.position.z - z);
+    this.subs(dt);
     const defs = this.defenders();
     // posts: high platforms shoot from where they stand; melee posts charge the raider closest to the fire within 10 m
     for (const s of defs) {
@@ -786,7 +833,7 @@ export class Defense {
     }
     // the hero's party: anything within 8 m of the hero gets attacked
     const pp = this.player.p, team = this.battle.hero.down > 0 ? [] : this.team();
-    for (const m of this.battle.party) if (m.roam && !m.post && !team.includes(m)) { m.roam = false; this.teamTgt.delete(m); }
+    for (const m of this.battle.party) if (m.roam && !m.post && !m.rest && !this.runs.has(m) && !team.includes(m)) { m.roam = false; this.teamTgt.delete(m); }
     for (const m of team) {
       let t = this.teamTgt.get(m);
       if (t && (!t.alive || dist2(t, pp.x, pp.z) > TEAM_R + 2)) t = undefined;
