@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { bowlHTML } from './feeding';
 import { FOG_HUE } from '../creatures/pixelBeast';
 import { heightAt } from '../world/height';
 import * as THREE from 'three';
@@ -657,7 +658,7 @@ export class Defense {
     }
     const n = this.near;
     if (n) {
-      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}（換下一隻）` : '空'}`]
+      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}（換下一隻）` : '空'}`]
       const v = new THREE.Vector3(n.x, n.y + 2.2, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;

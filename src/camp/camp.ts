@@ -1,4 +1,5 @@
 import { logAdd } from '../core/battleLog';
+import { feedAll, berriesNeeded } from './feeding';
 import { sink } from '../world/sink';
 import { Beacons } from './beacons';
 import { Roster } from './roster';
@@ -87,7 +88,7 @@ const TOWER_R = [0, 30, 40, 50];
 const WHAT: Record<string, string> = {
   house: '上一代契約師住過的舊屋，每章修好一層。修好 1 樓就能進屋睡覺、在書桌讀遺跡找到的日記',
   campfire: '睡覺回復、料理，夜裡要守住它', den: '決定能帶幾隻出營、幾隻留守', storage: '背包每樣能裝多少、每次採集多拿多少',
-  forge: '提高締約成功率，用素材打護符', tower: '塔周圍永遠看得到，夜裡圈內的敵人會出現在小地圖（濃霧天減半）；放越遠看越遠，在柵欄外會被路過的敵人打壞', farm: '每天早上自動收成漿果', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
+  forge: '提高締約成功率，用素材打護符', tower: '塔周圍永遠看得到，夜裡圈內的敵人會出現在小地圖（濃霧天減半）；放越遠看越遠，在柵欄外會被路過的敵人打壞', farm: '每天早上自動收成漿果（契獸每天都要吃漿果）', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
 };
 /** how high each building's head mark floats */
 const HEAD: Record<string, number> = { house: 3.2, campfire: 1.8, den: 3.2, storage: 2.5, forge: 2.6, tower: 5.2, farm: 1.5, wall: 3.3 };
@@ -797,6 +798,19 @@ export class Camp {
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 把${r}重新立起來了`); } else this.defense.forgetLost();
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
     const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy && (this.lv.house ?? 0) < 1 ? 0.25 : 0));
+    // 每日吃漿果 (12/14): everyone eats before the night's rest is counted (max health depends on it)
+    const fed = feedAll(this.battle.party, m => this.defense.slots.some(o => o.member === m), {
+      berry: () => this.explore.inv.berry, spendBerry: () => this.explore.spend('berry', 1),
+      honey: () => this.bag.loot.honeyberry ?? 0, spendHoney: () => { this.bag.takeLoot('honeyberry'); },
+      dish: id => this.bag.loot[id] ?? 0, spendDish: id => { this.bag.takeLoot(id); },
+    });
+    const eat = fed.berries + fed.honey, need = this.battle.party.length || 1;
+    const fedLine = fed.hungry.length
+      ? `漿果不夠，${fed.hungry.length} 隻契獸今天餓肚子（${fed.hungry.map(m => m.nick ?? m.c.name).join('、')}）`
+      : `契獸吃掉 ${eat} 顆漿果${fed.honey ? `（含蜜漿果 ${fed.honey}）` : ''}，剩 ${fed.left} 顆，約夠 ${Math.floor(fed.left / need)} 天`;
+    setTimeout(() => this.toast(fedLine + (fed.dishes.length ? `；${fed.dishes.join('、')}` : ''), fed.hungry.length ? '#ff8a7a' : '#ffe7a0'), 3400);
+    if (fed.hungry.length) setTimeout(() => tipOnce('hunger'), 4200);
+    extra.push(fedLine);
     this.battle.healAll(heal, 0.5);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
@@ -1039,7 +1053,14 @@ export class Camp {
         ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !spById(m.sp).partner && !(this.battle.party.some(o => spById(o.sp).partner) ? false : FIRST.has(m.sp)))], ['帶木材石材回營地蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造', (this.lv.storage ?? 0) > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
-    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
+    // 每日吃漿果: from 16:00, tomorrow morning's bill under the clock (red when the stock won't cover it)
+    let feedLn = '';
+    if (h >= 16 && !this.isNight && !this.over) {
+      const need = berriesNeeded(this.battle.party, id => this.bag.loot[id] ?? 0), have = this.explore.inv.berry + (this.bag.loot.honeyberry ?? 0);
+      feedLn = `<span class="feedln${have < need ? ' bad' : ''}" title="每隻契獸每天早上吃 1 顆漿果（先扣資源，再扣蜜漿果）；沒吃到的當天攻擊、最大生命 −15%">明早需要 ${need} 顆漿果（存量 ${have}）</span>`;
+      if (this.day === 1 && !document.querySelector('.dlg, .tipcard.once')) tipOnce('feed');
+    }
+    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${feedLn}${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
     if (clk !== this.clockHtml) { this.clockHtml = clk; this.clock.innerHTML = clk; }
   }
 

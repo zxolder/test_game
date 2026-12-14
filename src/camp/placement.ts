@@ -1,6 +1,7 @@
 // 營地擺放 (camp layout spec v1, step 1): move the defence posts and lay straight fence segments, by day and at dusk.
 // Opened from the 營地建設 panel (B → 防守點 / 柵欄 → Enter); 1 / 2 pick 防守點 / 柵欄. A see-through ghost follows the
 // mouse, green where it can go, red with the reason where it can't. Locked once the night raid starts.
+import { bowlHTML } from './feeding';
 import * as THREE from 'three';
 import { CAMP } from '../world/zones';
 import { heightAt } from '../world/height';
@@ -157,7 +158,7 @@ export class Placement {
         this.tagV.set(s.x, heightAt(s.x, s.z) + (hi ? 3.6 : 2.4), s.z).project(this.camera);
         const vis = this.tagV.z < 1 && Math.abs(this.tagV.x) < 1.1 && Math.abs(this.tagV.y) < 1.1;
         el.style.display = vis ? '' : 'none'; if (!vis) return;
-        const txt = `${hi ? '➶ 遠程高台' : '⚔ 近戰點'}<small>${s.member ? (s.member.nick ?? s.member.c.name) : s.hero ? '主角' : '空著'}</small>`;
+        const txt = `${hi ? '➶ 遠程高台' : '⚔ 近戰點'}<small>${s.member ? (s.member.nick ?? s.member.c.name) + bowlHTML(s.member, 12) : s.hero ? '主角' : '空著'}</small>`;
         if (el.dataset.t !== txt) { el.dataset.t = txt; el.innerHTML = txt; }
         el.className = `ptag ${hi ? 'high' : 'melee'}${s === this.held ? ' held' : s === this.hover ? ' hov' : ''}`;
         el.style.transform = `translate(${(this.tagV.x + 1) / 2 * innerWidth}px, ${(1 - this.tagV.y) / 2 * innerHeight}px) translate(-50%, -100%)`;

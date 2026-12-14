@@ -1,4 +1,6 @@
 import { ELEMENT_INFO, RARITY } from '../creatures/species';
+import { bowlHTML } from './feeding';
+import { DISHES, dishDef, dishId, favOf } from '../cooking';
 import { openDex } from './dexView';
 import { aptitude, gradeOf, hearts, memberStats, rarOf, roleTag, spById, type Battle, type Member } from '../battle/battle';
 import { JOBS } from './jobs';
@@ -22,7 +24,7 @@ export class Roster {
   card?: BeastCard;
 
   constructor(private battle: Battle, private beacons: Beacons,
-    private camp: { inCamp: boolean; outMax(): number; stayMax(): number; lv: Record<string, number>; toast(t: string, c: string): void }) {
+    private camp: { inCamp: boolean; outMax(): number; stayMax(): number; lv: Record<string, number>; toast(t: string, c: string): void; bag: { loot: Record<string, number> } }) {
     this.el.className = 'roster';
     addEventListener('keydown', e => {
       if (e.code === 'Tab') { e.preventDefault(); this.toggle(); }
@@ -41,6 +43,16 @@ export class Roster {
       const dx = t.closest('[data-dex]') as HTMLElement | null; if (dx) { openDex(dx.dataset.dex); return; }
       const sb = t.closest('[data-sub]') as HTMLElement | null;
       if (sb) { const m = this.battle.party.find(o => o.seed === +sb.dataset.sub!); if (m) { m.nosub = !m.nosub || undefined; this.battle.save(); this.render(); } return; }
+      // 每日吃漿果: 「優先餵食」 and the breakfast (berry, or a dish from the bag; cycles through what is in stock)
+      const fd = t.closest('[data-feed]') as HTMLElement | null;
+      if (fd) { const m = this.battle.party.find(o => o.seed === +fd.dataset.feed!); if (m) { m.feedFirst = !m.feedFirst || undefined; this.battle.save(); this.render(); } return; }
+      const ml = t.closest('[data-meal]') as HTMLElement | null;
+      if (ml) {
+        const m = this.battle.party.find(o => o.seed === +ml.dataset.meal!); if (!m) return;
+        const opts = [undefined, ...DISHES.filter(d => (this.camp.bag.loot[dishId(d.id)] ?? 0) > 0 || d.id === m.meal).map(d => d.id)];
+        if (opts.length < 2) { this.camp.toast('背包裡沒有料理（營火可以做）', '#ffd27a'); return; }
+        m.meal = opts[(opts.indexOf(m.meal) + 1) % opts.length]; this.battle.save(); this.render(); return;
+      }
       const un = t.closest('[data-unjob]') as HTMLElement | null;
       if (un) { const m = this.battle.party.find(o => o.job === un.dataset.unjob); if (m) this.setJob(m, undefined); }
       // click a card (not one of its buttons): open its data card
@@ -104,6 +116,11 @@ export class Roster {
     this.camp.toast(`${m.c.name} 開始在${j.name}工作：${j.effect}`, '#9ff0a0');
   }
 
+  private feedTags(m: Member) {
+    const d = m.meal ? dishDef(m.meal) : undefined, n = d ? this.camp.bag.loot[dishId(d.id)] ?? 0 : 0, fav = d && favOf(m.sp)?.id === d.id;
+    return ` <label class="subtog${m.feedFirst ? ' on' : ''}" data-feed="${m.seed}" title="漿果不夠時，打開的契獸最先吃">優先餵食 ${m.feedFirst ? '✓' : '✗'}</label>`
+      + ` <label class="subtog meal${d ? ' on' : ''}" data-meal="${m.seed}" title="點一下換早餐：漿果，或背包裡的料理（全能力 +5%，喜歡的 +10%，只算當天）">早餐：${d ? `${d.name}（剩 ${n}${fav ? '・喜歡' : ''}）` : '漿果'}</label>`;
+  }
   private status(m: Member) {
     if (m.away) return this.beacons.info(m);
     if (m.hp <= 0) return '倒下了，回營火睡一覺';
@@ -118,9 +135,9 @@ export class Roster {
       const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>
-        <div class="main" title="點一下看資料卡"><div class="l1"><b>${m.nick ?? m.c.name}</b>${m.shiny ? '<span class="shiny" title="閃光個體">✦閃光</span>' : ''} <small>Lv${m.lv}</small><button class="dexlink" data-dex="${m.sp}" title="看圖鑑">圖鑑</button></div>
+        <div class="main" title="點一下看資料卡"><div class="l1"><b>${m.nick ?? m.c.name}</b>${m.shiny ? '<span class="shiny" title="閃光個體">✦閃光</span>' : ''} <small>Lv${m.lv}</small>${bowlHTML(m)}<button class="dexlink" data-dex="${m.sp}" title="看圖鑑">圖鑑</button></div>
           <div class="l2"><span class="el" style="--c:${el.color}">${el.name}</span><span class="el rar" style="--c:${r.color}" title="稀有度">${r.name}</span>${roleTag(m.sp)}<span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span><span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span></div>
-          <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}${col === 'away' ? '' : ` <label class="subtog${m.nosub ? '' : ' on'}" data-sub="${m.seed}" title="留守時，營地戰鬥有契獸倒下會自動上場（生命要過半）">當替補 ${m.nosub ? '✗' : '✓'}</label>`}</div></div>
+          <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}${col === 'away' ? '' : ` <label class="subtog${m.nosub ? '' : ' on'}" data-sub="${m.seed}" title="留守時，營地戰鬥有契獸倒下會自動上場（生命要過半）">當替補 ${m.nosub ? '✗' : '✓'}</label>`}${this.feedTags(m)}</div></div>
         <div class="btns">${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}"${this.pick === m ? ' class="picked"' : ''}>${this.pick === m ? '取消' : this.pick && !!this.pick.stay !== (col === 'stay') ? '互換' : col === 'out' ? '留守' : '出營'}</button>`}</div>
       </div>`;
     };

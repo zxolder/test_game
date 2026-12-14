@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { hungerMul, feastMul, bowlHTML } from '../camp/feeding';
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, Element, FORM_MULT, RARITY, SPECIES, Species } from '../creatures/species';
@@ -111,10 +112,12 @@ export function hitEnergy(o: { hitWin?: number; hitE?: number }, n = 8) {
   const a = Math.max(0, Math.min(n, 16 - (o.hitE ?? 0))); o.hitE = (o.hitE ?? 0) + a; return a;
 }
 /** A member's stats including its charms (charms.ts) and bond. */
-export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; charms?: CharmKind[]; bond?: number; apt?: number; rare?: RareCharm; form?: number }) => {
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; charms?: CharmKind[]; bond?: number; apt?: number; rare?: RareCharm; form?: number; hungry?: number; feast?: number }) => {
   const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed), m.form ?? 0), c = charmMods(m), h = 1 + hearts(m) * 0.02;
   // 紋章盤: whole-party health / attack / attack speed
-  return { ...s, max: Math.round(s.max * c.hp * h * (1 + HERO.teamHp)), atk: s.atk * c.atk * h * (1 + HERO.teamAtk), def: s.def * h, rate: s.rate * c.rate * (1 + HERO.teamRate), move: s.move * c.move };
+  // 每日吃漿果: 飢餓 on attack and max health, a dish breakfast on everything (feeding.ts)
+  const hg = hungerMul(m), fe = feastMul(m);
+  return { ...s, max: Math.round(s.max * c.hp * h * (1 + HERO.teamHp) * hg * fe), atk: s.atk * c.atk * h * (1 + HERO.teamAtk) * hg * fe, def: s.def * h * fe, rate: s.rate * c.rate * (1 + HERO.teamRate) * fe, move: s.move * c.move };
 };
 /** @deprecated name lookup kept for old callers */
 export const RARE_NAME = new Proxy({} as Record<string, string>, { get: (_, k: string) => rareName(k) });
@@ -130,7 +133,7 @@ const store = {
 
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number; /** 「當替補」 off in the overview */ nosub?: boolean }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number; /** 「當替補」 off in the overview */ nosub?: boolean; /** 每日吃漿果: days unfed in a row (0/1/2), today's dish-breakfast bonus, 「優先餵食」, the dish chosen for breakfast */ hungry?: number; feast?: number; feedFirst?: boolean; meal?: string }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** 守護 shield at night */ shield?: number; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean; /** knocked out in a camp fight: resting by the fire, out for the night */ rest?: boolean; /** a bench beast that came in for a downed one of the hero's party tonight */ joined?: boolean }
 // a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
@@ -296,7 +299,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub, hungry, feast, feedFirst, meal }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub, hungry, feast, feedFirst, meal }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -1064,7 +1067,11 @@ export class Battle {
     if (t.hp <= 0) this.ko(t);
     return dmg;
   }
+  /** set by the tutorial: true while its 締約 step runs (the tutorial beast can't be knocked out then) */
+  tutKeep?: () => boolean;
   private ko(t: Unit) {
+    // 12/14: in the tutorial's contract step the beast stops at 10% instead of falling, so it can always be contracted
+    if (t.wild?.tut && this.tutKeep?.()) { t.hp = Math.max(1, t.max * 0.1); if (!t.alive) { t.alive = true; t.c.stand(); } return; }
     // 不屈: the first of your beasts to fall each fight stays up at 20%
     if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.c.stand(); t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
     t.hp = 0; t.alive = false; t.charge = 0; t.c.act('down'); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
@@ -1181,7 +1188,7 @@ export class Battle {
     const h = this.hero;
     this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + `<div class="pm hero ${h.hp <= 0 || h.down > 0 ? 'down' : ''}"><div>主角${this.heroTag?.() ?? ''} <small>${Math.ceil(h.hp)} / ${h.max}</small></div><div class="hp"><i style="width:${(h.hp / h.max) * 100}%"></i></div></div>` + this.party.filter(m => (!m.stay || m.joined || this.units.some(u => u.member === m && u.side === 0)) && !m.away).map(m => {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
-      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small></div>
+      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small>${bowlHTML(m)}</div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
         <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv, m)) * 100}%"></i></div></div>`;
     }).join('');

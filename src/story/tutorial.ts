@@ -36,8 +36,8 @@ export class Tutorial {
       { id: 'fight', day: 1, enter: t => t.spawnFoe(), text: () => this.hint || `附近有一隻落單的小契獸。靠近牠按 ${K('Z')} 挑戰`, done: t => t.foeGone() },
       { id: 'gather', day: 1, enter: t => { t.got = { wood: 0, stone: 0 }; t.last = { wood: explore.inv.wood, stone: explore.inv.stone }; },
         text: () => `走到樹或石頭旁按 ${K('F')} 採集：木材 ${Math.min(3, this.got.wood)}/3、石材 ${Math.min(3, this.got.stone)}/3（紅色果叢可以採漿果，等一下締約要用）`, done: t => t.got.wood >= 3 && t.got.stone >= 3 },
-      { id: 'tame', day: 1, enter: t => { t.spawnFoe(); if (explore.inv.berry < 1) explore.give('berry', 1); t.partyN = battle.party.length; },
-        text: () => battle.active ? ((battle.foeLow() ?? 1) < 0.4 ? `牠快撐不住了！按 ${K('C')} 締約（要 1 個漿果，畫面會顯示成功率）` : '先把牠打到血量 40% 以下') : `再找那隻小契獸，按 ${K('Z')} 挑戰，這次試著把牠收為夥伴（締約要餵牠 1 顆漿果，背包裡已經有了）`,
+      { id: 'tame', day: 1, enter: t => { t.spawnFoe(); camp.toast('又一隻小契獸出現了（頭上有金色箭頭），這次把牠收為夥伴', '#ffe7a0'); if (explore.inv.berry < 1) explore.give('berry', 1); t.partyN = battle.party.length; },
+        text: () => battle.active ? ((battle.foeLow() ?? 1) < 0.4 ? `牠快撐不住了！按 ${K('C')} 締約（要 1 個漿果，畫面會顯示成功率）` : '先把牠打到血量 40% 以下') : `又出現一隻小契獸（頭上有金色箭頭），按 ${K('Z')} 挑戰，這次把牠收為夥伴（締約要餵牠 1 顆漿果，背包裡已經有了）`,
         done: t => battle.party.length > t.partyN || (t.foeGone() && !battle.active && t.respawn()) },
       { id: 'ruin', day: 1, text: () => `去點亮附近的遺跡（紫色光柱，靠近按 ${K('F')}）`, done: () => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length > 0; } catch { return false; } } },
       { id: 'crest', day: 1, text: () => `拿到紋章點了！按 ${K('K')} 打開紋章盤，點一格`, done: () => q('.crest') },
@@ -58,6 +58,7 @@ export class Tutorial {
     };
     camp.tutLine = () => this.line();
     battle.tutLock = () => this.locked;
+    battle.tutKeep = () => this.s.on && this.cur?.id === 'tame';
   }
   get on() { return this.s.on; }
   private save() { try { localStorage.setItem('bf.tut', JSON.stringify(this.s)); } catch { /* ignore */ } }
