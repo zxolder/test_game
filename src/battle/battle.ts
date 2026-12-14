@@ -648,8 +648,20 @@ export class Battle {
       if (i < 0 || !list[i]) { pu.mana = 100; this.toast(`放棄了和 ${pu.c.name} 的契約`, '#c9bfae'); return; }
       this.toast(`${list[i].c.name} 回到了野外`, '#c9bfae'); this.release(list[i]); this.bind(pu);
     };
-    const key = (e: KeyboardEvent) => { if (/^Digit[0-9]$/.test(e.code)) { e.stopImmediatePropagation(); done(+e.code.slice(5) - 1); } };
-    this.relEl.onclick = e => { const o = (e.target as HTMLElement).closest('[data-rel]') as HTMLElement | null; if (o) done(+o.dataset.rel!); };
+    // two steps so a quick click can't let a beast go: pick a row (highlighted), then confirm it; nothing counts for 0.8 s after it opens
+    const t0 = performance.now(); let sel: number | null = null;
+    const hint = document.createElement('p'); hint.className = 'relhint'; this.relEl.append(hint);
+    const choose = (i: number) => {
+      if (performance.now() - t0 < 800) return;
+      if (i >= 0 && !list[i]) return;
+      if (sel === i) return done(i);
+      sel = i;
+      this.relEl.querySelectorAll('[data-rel]').forEach(o => o.classList.toggle('sel', +(o as HTMLElement).dataset.rel! === i));
+      hint.innerHTML = i < 0 ? `再按一次 <kbd>0</kbd>（或再點一次）確認放棄締約` : `確定要放生 <b>${list[i].nick ?? list[i].c.name}</b> 嗎？再按一次 <kbd>${i + 1}</kbd>（或再點一次）確認，按別的號碼改選`;
+    };
+    hint.textContent = '先選一隻，再按一次確認';
+    const key = (e: KeyboardEvent) => { if (/^Digit[0-9]$/.test(e.code)) { e.stopImmediatePropagation(); const n = +e.code.slice(5); choose(n === 0 ? -1 : n - 1); } };
+    this.relEl.onclick = e => { const o = (e.target as HTMLElement).closest('[data-rel]') as HTMLElement | null; if (o) choose(+o.dataset.rel!); };
     addEventListener('keydown', key, true); document.body.appendChild(this.relEl);
   }
   paused = false;

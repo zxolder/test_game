@@ -1172,3 +1172,5 @@ body.talking .dock, body.talking .logdock { opacity: 0; pointer-events: none; }
 .dex .rtasks { display: flex; flex-direction: column; gap: 2px; margin-top: 5px; } .dex .rtasks span { opacity: .55; } .dex .rtasks span.ok { opacity: 1; color: #9ff0a0; }
 .dex .stamp { position: absolute; right: 6px; top: 4px; transform: rotate(-8deg); border: 2px solid #ff8a5a; color: #ff8a5a; font-weight: 700; font-size: 11px; padding: 0 4px; border-radius: 4px; }
 @media (max-width: 700px) { .dex .dpage { flex-direction: column; } .dex .dpage .dbody { grid-template-columns: 1fr; } }
+.menu.release .opt.sel { outline: 2px solid #ff8a7a; background: rgba(255,138,122,.12); }
+.menu.release .relhint { color: #ffd27a; margin-top: 8px; font-size: 13px; }
