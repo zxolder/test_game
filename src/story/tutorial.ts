@@ -70,6 +70,7 @@ export class Tutorial {
     if (this.foe && this.c.wild.list.includes(this.foe)) return;
     const p = this.c.player.p, a = Math.random() * Math.PI * 2, sp = SPECIES.find(x => x.id === 'mossshell') ?? SPECIES[0];
     this.foe = this.c.wild.spawnAt(sp, 1, p.x + Math.cos(a) * 6, p.z + Math.sin(a) * 6, { tut: true });
+    if (this.cur?.id === 'tame' && this.c.explore.inv.berry < 1) this.c.explore.give('berry', 1); // a knocked-out / lost tame beast comes back with a berry to try again
   }
   private already(st: Step) {
     const { explore, battle } = this.c, read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };

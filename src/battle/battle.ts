@@ -395,6 +395,7 @@ export class Battle {
   /** cooking spec 4: offering base + (1 − hp) × 0.7 − (Lv − 1) × 0.08 − 10%/level over the offering's cap + rarity + favourite 25% + bonuses;
    *  raw berries to a beast that does not eat them × 0.5; cap 95%. `known` false leaves the liking out (shown as 「＋?」). */
   private chance(u: Unit, f: Offer, known = true) {
+    if (u.wild?.tut) return 1; // tutorial beast: the first contract always takes
     const sp = u.c.species, lv = u.c.level, fav = favOf(sp.id);
     let c = TIER_BASE[f.tier] + (1 - u.hp / u.max) * 0.7 - (lv - 1) * 0.08 - Math.max(0, lv - TIER_CAP[f.tier]) * 0.1
       + RARITY[sp.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind - (u.wild?.lord ? 0.15 : 0);
@@ -412,7 +413,7 @@ export class Battle {
     if (u.hp / u.max > this.bindAt(u)) return this.toast(`${u.c.name} 還太有精神，先打到血量 ${Math.round(this.bindAt(u) * 100)}% 以下`, '#ffd27a');
     const list = this.foods();
     if (!list.length) return this.toast('締約要餵牠吃的：身上沒有漿果或料理', '#ff8a7a');
-    const known = likeKnown(u.c.species.id);
+    const known = likeKnown(u.c.species.id) || !!u.wild?.tut;
     this.paused = true; sfx('charge');
     const el = document.createElement('div'); el.className = 'offer-wrap';
     const sp = u.c.species, fav = favOf(sp.id);
