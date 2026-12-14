@@ -73,7 +73,7 @@ class DexView {
   close() { this.el.remove(); }
   private sprite(sp: Species, st: number) {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; cv.className = st ? '' : 'shadow';
-    if (drawSprite(cv, sp.id, false, 2)) setTimeout(() => drawSprite(cv, sp.id, false, 2), 0); // again once on the page: it keeps redrawing while the sheet paints
+    if (drawSprite(cv, sp.id, false, 2)) setTimeout(() => drawSprite(cv, sp.id, false, 2, false, -260), 0); // again once on the page: it keeps redrawing (up to ~36 s) while the sheets paint one cell at a time
     else { // stand-in look until its sprite exists: a token in its colour
       const g = cv.getContext('2d')!; g.fillStyle = `#${sp.palette.base.toString(16).padStart(6, '0')}`; g.beginPath(); g.arc(32, 36, 20, 0, 7); g.fill();
       g.fillStyle = `#${sp.palette.dark.toString(16).padStart(6, '0')}`; g.fillRect(24, 32, 4, 4); g.fillRect(36, 32, 4, 4);
