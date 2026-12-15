@@ -12,7 +12,7 @@ import { HERO, perk } from '../world/heroPerks';
 import { charmMods } from '../battle/charms';
 import { heroHit } from '../world/heroActs';
 const WAR = ['slash', 'drain', 'roll', 'counter', 'whirl'];
-import { hitEnergy, BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo } from '../battle/battle';
+import { hitEnergy, BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo, lvGap } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
 import { elMod, weather } from '../world/weather';
@@ -476,7 +476,7 @@ export class Defense {
     } else if (elite) { c.root.scale.multiplyScalar(1.35); (c as { name: string }).name = `頭目 ${c.name}`; }
     const q = at(dir.deg + (boss ? 0 : (Math.random() * 2 - 1) * dir.spread), START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
     const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4 * (this.bossMul?.() ?? 1), atk: s0.atk * 1.4, def: s0.def * 1.3 } : elite ? { ...s0, max: s0.max * 1.6 } : s0, bar = document.createElement('div');
-    bar.className = 'ubar foe' + (boss ? ' boss' : elite ? ' elite' : ''); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small></b><div class="hp"><i></i></div>`;
+    bar.className = 'ubar foe' + (boss ? ' boss' : elite ? ' elite' : ''); const topLv = Math.max(0, ...this.battle.party.filter(m => !m.away).map(m => m.lv)); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small>${lv >= topLv + 3 ? '<em class="lvsup">等級壓制</em>' : ''}</b><div class="hp"><i></i></div>`;
     this.layer.appendChild(bar);
     // walk straight at the nearest building (the fire when nothing is built)
     const bs = this.ui.buildings(); let goal: { x: number; z: number } | undefined, bd = 1e9;
@@ -535,7 +535,7 @@ export class Defense {
   /** @param team a kill by the hero or the hero's party: XP goes to the whole party like a daytime fight */
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member, team = false, skill = false) {
     const cm = by && charmMods(by), m = mult(el as never, f.c.species.element);
-    let dmg = Math.max(1, Math.round(raw * elMod(el as never) * m * (cm && m > 1 ? cm.el : 1) * defCut(f.c.level, f.def)));
+    let dmg = Math.max(1, Math.round(raw * elMod(el as never) * m * (cm && m > 1 ? cm.el : 1) * (by ? lvGap(by.lv, f.c.level) : 1) * defCut(f.c.level, f.def)));
     // your stone or sword during a wind-up cancels the skill (same as day)
     if (from === '主角' && f.charge && f.charge > 0) { f.charge = 0; f.mana = 0; this.float(f.c.root.position, f.c.height + 0.5, '打斷！', '#9ff0ff'); }
     if (f.shield && f.shield > 0) { const a = Math.min(f.shield, dmg); f.shield -= a; dmg -= a; if (dmg <= 0) { this.float(f.c.root.position, f.c.height, '格擋', '#bfe6ff'); return; } }
@@ -725,7 +725,7 @@ export class Defense {
   }
   /** A raider's blow (or skill, mul) lands on a beast: charms, team cuts, shield, 不屈. */
   private hitMember(f: Foe, m: Member, mul: number, ranged: boolean) {
-    const def = memberStats(m), dmg = Math.max(1, Math.round(charmMods(m).hurt * (ranged ? charmMods(m).ranged : 1) * f.atk * mul * (f.weak && f.weak > 0 ? 0.65 : 1) * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * defCut(m.lv, def.def)));
+    const def = memberStats(m), dmg = Math.max(1, Math.round(charmMods(m).hurt * (ranged ? charmMods(m).ranged : 1) * f.atk * mul * (f.weak && f.weak > 0 ? 0.65 : 1) * elMod(f.c.species.element) * (0.9 + Math.random() * 0.2) * mult(f.c.species.element, spById(m.sp).element) * lvGap(f.c.level, m.lv) * defCut(m.lv, def.def)));
     {
       if (m.hp <= 0) return;
       const mm = m as Member & { nmana?: number }; mm.nmana = Math.min(100, (mm.nmana ?? 0) + 8 * charmMods(m).energy);

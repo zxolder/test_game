@@ -71,14 +71,20 @@ export class Wildlife {
       for (let i = 0; i < n; i++) {
         const x = cx * CHUNK + rng.range(1, CHUNK - 1), z = cz * CHUNK + rng.range(1, CHUNK - 1);
         if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6 || sunk(x, z)) continue;
-        const sp = speciesFor(x, z, rng, this.hour());
-        // day 1 near camp: no +1 (a gentler first day)
-        const zn = zoneAt(x, z), [lo, hi] = zn.lv, up = rng.next() < 0.35 && (zn.tier >= 1 || this.day() >= 2);
-        const level = Math.min(hi, lo + (up ? 1 : 0));
-        const c = new Creature(sp, { level, seed: seedOf(cx, cz, i), shiny: rng.next() < 0.03 });
-        c.root.position.set(x, 0, z); c.root.rotation.y = rng.range(0, 6.28);
-        this.scene.add(c.root);
-        this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: x, tz: z, speed: 0, home: biomeAt(x, z), apt: aptitude(c.seed, this.boost(biomeAt(x, z))) });
+        // 野怪成群 (numbers AC): the middle ring sometimes brings a second beast, the outer ring and 碎空之緣 always come in 2–3
+        const zn = zoneAt(x, z), extra = zn.tier === 1 ? (rng.next() < 0.4 ? 1 : 0) : zn.tier >= 2 ? (rng.next() < 0.6 ? 1 : 2) : 0;
+        for (let j = 0; j <= extra; j++) {
+          let bx = x, bz = z;
+          if (j) { const a = rng.range(0, 6.28), r = rng.range(1.4, 2.8); bx = x + Math.cos(a) * r; bz = z + Math.sin(a) * r; if (!this.terrain.isOpen(bx, bz) || sunk(bx, bz)) continue; }
+          const sp = speciesFor(bx, bz, rng, this.hour());
+          // day 1 near camp: no +1 (a gentler first day)
+          const [lo, hi] = zn.lv, up = rng.next() < 0.35 && (zn.tier >= 1 || this.day() >= 2);
+          const level = Math.min(hi, lo + (up ? 1 : 0));
+          const c = new Creature(sp, { level, seed: seedOf(cx, cz, j ? 100 + i * 4 + j : i), shiny: rng.next() < 0.03 });
+          c.root.position.set(bx, 0, bz); c.root.rotation.y = rng.range(0, 6.28);
+          this.scene.add(c.root);
+          this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: bx, tz: bz, speed: 0, home: biomeAt(bx, bz), apt: aptitude(c.seed, this.boost(biomeAt(bx, bz))) });
+        }
       }
     }
     // despawn far chunks

@@ -1,5 +1,5 @@
 import { logAdd } from '../core/battleLog';
-import { feedAll, berriesNeeded } from './feeding';
+import { feedAll, needs } from './feeding';
 import { sink } from '../world/sink';
 import { Beacons } from './beacons';
 import { Roster } from './roster';
@@ -799,17 +799,20 @@ export class Camp {
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
     const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy && (this.lv.house ?? 0) < 1 ? 0.25 : 0));
     // 每日吃漿果 (12/14): everyone eats before the night's rest is counted (max health depends on it)
-    const fed = feedAll(this.battle.party, m => this.defense.slots.some(o => o.member === m), {
+    const rar = (m: { sp: string }) => rarOf(m as Member), isP = (m: { sp: string }) => !!spById(m.sp).partner;
+    const fed = feedAll(this.battle.party, m => this.defense.slots.some(o => o.member === m), rar, isP, this.day, {
       berry: () => this.explore.inv.berry, spendBerry: () => this.explore.spend('berry', 1),
       honey: () => this.bag.loot.honeyberry ?? 0, spendHoney: () => { this.bag.takeLoot('honeyberry'); },
       dish: id => this.bag.loot[id] ?? 0, spendDish: id => { this.bag.takeLoot(id); },
     });
-    const eat = fed.berries + fed.honey, need = this.battle.party.length || 1;
-    const fedLine = fed.hungry.length
-      ? `漿果不夠，${fed.hungry.length} 隻契獸今天餓肚子（${fed.hungry.map(m => m.nick ?? m.c.name).join('、')}）`
-      : `契獸吃掉 ${eat} 顆漿果${fed.honey ? `（含蜜漿果 ${fed.honey}）` : ''}，剩 ${fed.left} 顆，約夠 ${Math.floor(fed.left / need)} 天`;
-    setTimeout(() => this.toast(fedLine + (fed.dishes.length ? `；${fed.dishes.join('、')}` : ''), fed.hungry.length ? '#ff8a7a' : '#ffe7a0'), 3400);
-    if (fed.hungry.length) setTimeout(() => tipOnce('hunger'), 4200);
+    const nx = needs(this.battle.party, rar, isP, this.day + 1, id => this.bag.loot[id] ?? 0), tomorrow = nx.berry + nx.fine;
+    const nm = (l: { nick?: string; c: { name: string } }[]) => l.map(m => m.nick ?? m.c.name).join('、');
+    const fedLine = `契獸吃掉漿果 ${fed.berries}${fed.honey ? `、蜜漿果 ${fed.honey}` : ''}`
+      + (fed.hungry.length ? `；不夠吃，${fed.hungry.length} 隻今天餓肚子（${nm(fed.hungry)}）` : '')
+      + (fed.half.length ? `；${nm(fed.half)} 只吃到普通漿果，半飽` : '')
+      + `。明天要吃 ${tomorrow} 份${nx.fine ? `（其中 ${nx.fine} 份要蜜漿果或料理）` : ''}、存量 漿果 ${fed.left}${fed.honeyLeft ? ` + 蜜漿果 ${fed.honeyLeft}` : ''}`;
+    setTimeout(() => this.toast(fedLine + (fed.dishes.length ? `；${fed.dishes.join('、')}` : ''), fed.hungry.length ? '#ff8a7a' : fed.half.length ? '#ffd27a' : '#ffe7a0'), 3400);
+    if (fed.hungry.length || fed.half.length) setTimeout(() => tipOnce('hunger'), 4200);
     extra.push(fedLine);
     this.battle.healAll(heal, 0.5);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
@@ -1056,8 +1059,9 @@ export class Camp {
     // 每日吃漿果: from 16:00, tomorrow morning's bill under the clock (red when the stock won't cover it)
     let feedLn = '';
     if (h >= 16 && !this.isNight && !this.over) {
-      const need = berriesNeeded(this.battle.party, id => this.bag.loot[id] ?? 0), have = this.explore.inv.berry + (this.bag.loot.honeyberry ?? 0);
-      feedLn = `<span class="feedln${have < need ? ' bad' : ''}" title="每隻契獸每天早上吃 1 顆漿果（先扣資源，再扣蜜漿果）；沒吃到的當天攻擊、最大生命 −15%">明早需要 ${need} 顆漿果（存量 ${have}）</span>`;
+      const nx = needs(this.battle.party, m => rarOf(m as Member), m => !!spById(m.sp).partner, this.day + 1, id => this.bag.loot[id] ?? 0);
+      const berry = this.explore.inv.berry, honey = this.bag.loot.honeyberry ?? 0, short = berry + honey < nx.berry + nx.fine;
+      feedLn = `<span class="feedln${short ? ' bad' : honey < nx.fine ? ' warn' : ''}" title="每天早上：每隻 1 份，Lv5、Lv10 各 +1，少見以上 +1；稀有以上要吃蜜漿果或料理（只吃普通漿果算半飽 −15%）。沒吃到的當天攻擊、最大生命 −15%，連續兩天 −30%">明早要吃 ${nx.berry + nx.fine} 份${nx.fine ? `（漿果 ${nx.berry}、蜜漿果或料理 ${nx.fine}）` : '漿果'} · 存量 漿果 ${berry}${honey ? `、蜜漿果 ${honey}` : ''}</span>`;
       if (this.day === 1 && !document.querySelector('.dlg, .tipcard.once')) tipOnce('feed');
     }
     const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${feedLn}${tut ? `<div class="goals tut">${tut}</div>` : goals}`;

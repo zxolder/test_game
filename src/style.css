@@ -1190,3 +1190,5 @@ body.talking .dock, body.talking .logdock { opacity: 0; pointer-events: none; }
 svg.bowl { vertical-align: -2px; margin-left: 3px; image-rendering: pixelated; }
 .feast { font-size: 11px; margin-left: 3px; }
 .hungrytx { color: #ff8a7a; margin-left: 4px; font-size: 11px; } .feasttx { color: #b8e89a; margin-left: 4px; font-size: 11px; }
+.ubar .lvsup { margin-left: 5px; padding: 0 4px; border-radius: 3px; font-style: normal; font-size: 10px; font-weight: 800; color: #fff; background: #c8321f; letter-spacing: 0; }
+.clock .feedln.warn { color: #ffcf6a; }
