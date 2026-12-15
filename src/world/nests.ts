@@ -15,6 +15,7 @@ import type { MapMark } from './mapIcons';
 import { TABLE, type Wild, type Wildlife } from './wildlife';
 import { BIOMES, CAMP, type BiomeId, zoneAt } from './zones';
 import { perk } from './heroPerks';
+import { buildShroomCap, type TreeLook } from './shinoArt';
 
 // 巢主 (planning spec "巢主與天氣", kin count from the balance pass): one nest in the middle of every eco-zone
 // except the camp slope, from day 2. The lord is the zone's main species at the zone's top level +1, 1.4x size
@@ -34,7 +35,7 @@ const LOOK: Record<string, { rock: number; dark: number; top: number; glow: numb
   rim: { rock: 0x8d93a0, dark: 0x545a66, top: 0x8d93a0, glow: [0x8fe3f2, 0xb79cf5] },
 };
 const R = 4.6, H = 4.6, V = 0.5;
-interface Cave { n: typeof NESTS[number]; y: number; yaw: number; /** cave only */ roof?: THREE.Group; claw: THREE.MeshBasicMaterial; /** where the lord sits (local) */ throne: { x: number; z: number }; bubbles?: THREE.Mesh[]; crystal?: THREE.MeshBasicMaterial; /** swaying cloth strips, the sky-light shaft, the water ripple texture */ sway?: THREE.Group; shaft?: THREE.Group; ripple?: THREE.Texture }
+interface Cave { n: typeof NESTS[number]; y: number; yaw: number; /** cave only */ roof?: THREE.Group; claw: THREE.MeshBasicMaterial; /** where the lord sits (local) */ throne: { x: number; z: number }; bubbles?: THREE.Mesh[]; crystal?: THREE.MeshBasicMaterial; /** swaying cloth strips, the sky-light shaft, the water ripple texture */ sway?: THREE.Group; /** 螢菇林: the big mushroom's cap per look */ tree?: Partial<Record<TreeLook, THREE.Group>>; shaft?: THREE.Group; ripple?: THREE.Texture }
 
 export const NESTS: { biome: BiomeId; x: number; z: number }[] = [
   { biome: 'wind', x: 31.8, z: -49.3 }, { biome: 'moss', x: -49.3, z: 31.8 }, { biome: 'lake', x: 0.7, z: 66.8 },
@@ -198,10 +199,9 @@ export class Nests {
         for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + rng.range(-0.1, 0.1), x = Math.sin(a) * 7, z = Math.cos(a) * 7, c = i % 2 ? 0x6ff0e0 : 0xc58cf0;
           f.add(x, 0.15, z, U, 0xd8e8e0, { sy: 0.3 }); f.add(x, 0.36, z, 0.4, c, { glow: 1.5, sy: U }); }
         b.add(1.6, 2.5, -1.6, 0.5, 0xe8dcc8, { sx: 0.9, sy: 5, sz: 0.9 }); // stem, off to one side so the lord sits under the cap
-        for (let a = 0; a < Math.PI * 2; a += 0.2) for (let r = 0; r < 3; r += 0.5) {
-          const y = 5.4 - (r / 3) ** 2 * 1.1; b.add(1.6 + Math.sin(a) * r, y, -1.6 + Math.cos(a) * r, 0.5, (Math.round(a * 3 + r * 2) % 7 === 0) ? 0xf4ead8 : 0x9a3a6a);
-        }
-        for (let i = 0; i < 6; i++) { const a = rng.range(0, 6.28), r = rng.range(1, 2.8), L = rng.range(0.4, 1.2); for (let d = 0; d < L; d += U) f.add(1.6 + Math.sin(a) * r, 4.3 - d, -1.6 + Math.cos(a) * r, U, 0xe8dcc8); }
+        // the cap (and its hanging strands) in four looks, switched by shroomTree(): 菇林憶歌 quest (art line 12/15)
+        cv.tree = {};
+        for (const st of ['normal', 'sleep', 'rot', 'warm'] as const) { const tg = buildShroomCap(st, n.x * 5 + n.z + 1); tg.position.set(1.6, 0, -1.6); tg.visible = st === 'normal'; g.add(tg); cv.tree[st] = tg; }
         for (let i = 0; i < 30; i++) { const a = rng.range(0, 6.28), r = rng.range(0, 6); f.add(Math.sin(a) * r, 0.03, Math.cos(a) * r, 0.08, i % 2 ? 0x6ff0e0 : 0xc58cf0, { glow: 1.2, sy: 0.03 }); }
         const st = this.toWorld(cv, 1.6, -1.6); addCollider(`nest-${n.biome}`, st.x - 0.5, st.x + 0.5, st.z - 0.5, st.z + 0.5, y0 - 1, y0 + 6);
         cv.throne = { x: -0.2, z: -0.4 };
@@ -225,6 +225,9 @@ export class Nests {
     if (b.count) b.build(g, { tex: true }); if (f.count) f.build(g, { tex: true });
     return cv;
   }
+
+  /** 螢菇林 big mushroom look (菇林憶歌 quest): see TreeLook */
+  shroomTree(look: TreeLook) { const t = this.caves.find(c => c.n.biome === 'shroom')?.tree; if (t) for (const k in t) t[k as TreeLook]!.visible = k === look; }
 
   private has(b: BiomeId) { return this.day() >= Math.max(2, this.back[b] ?? 0); }
   /** Calm days after a lord fell: A/S odds x2 in that zone. */

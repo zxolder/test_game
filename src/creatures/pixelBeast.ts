@@ -10,6 +10,10 @@ import seraphAtlasUrl from './art/seraphAtlas.png';
 import seraphGlowUrl from './art/seraphGlow.png';
 import seraphActUrl from './art/seraphAction.png';
 import seraphActGlowUrl from './art/seraphActionGlow.png';
+import shinoAtlasUrl from './art/shinoAtlas.png';
+import shinoGlowUrl from './art/shinoGlow.png';
+import shinoActUrl from './art/shinoAction.png';
+import shinoActGlowUrl from './art/shinoActionGlow.png';
 const S = 64, OX = 32, OY = 54; let ZS = 1.3;
 /* ---------- utils ---------- */
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -442,6 +446,23 @@ const CLOUD=[[0,8.8,0,6.8],[3.4,9.6,0,5],[-3.4,9.6,0,5.4],[0,12.4,0,5.2],[1.6,8.
 function fly(f){const walk=f>=4,i=f%4;return {walk,flap:[1,.25,-.7,.25][i],b:(walk?[0,.6,1,.6]:[0,.4,.8,.4])[i]}}
 function sdRB(px,py,pz,bx,by,bz,r){const qx=Math.abs(px)-bx+r,qy=Math.abs(py)-by+r,qz=Math.abs(pz)-bz+r;return Math.hypot(Math.max(qx,0),Math.max(qy,0),Math.max(qz,0))+Math.min(Math.max(qx,qy,qz),0)-r}
 const SPOTS=[];{for(let i=0;i<9;i++){const a=i*2.39996,r=Math.sqrt((i+.5)/9)*.92;const dx=Math.cos(a)*r,dz=Math.sin(a)*r;const dy=Math.sqrt(Math.max(0,1-dx*dx-dz*dz));SPOTS.push([dx*10.5,18.5+dy*6.6,dz*10.5])}}
+/* 蕈音 (菇林憶歌 quest, art line 12/15): a 菌傘仔 Vera raised. Same body; a faded cloth strip tied round the cap (a bit
+   crooked: 「歪了。算了，歪的比較可愛。」) with the knot and two tails at the back, and every other cap spot glowing
+   pale green. Its girl form (菌林隱者) is the hand-drawn sheet: PixelBeast(…, 'shino', pal, 0, evo = true). */
+SPECS.shino={...SPECS.mushkin,
+  map(x0,y0,z0,P){
+    let d=SPECS.mushkin.map(x0,y0,z0,P),m=MAT;
+    const [x,y,z]=squash(x0,y0,z0,P);
+    if(m===3&&d<.8){for(let i=0;i<SPOTS.length;i++){if(i%3===2)continue;const q=SPOTS[i];if(Math.hypot(x-q[0],y-q[1],z-q[2])<2.3){m=4;break}}}
+    const yb=y-16.9-.11*z+.05*x;                                    // the strip, tied a little crooked
+    const band=Math.max(sdEll(x,y-18.5,z,10.95,7.05,10.95),Math.abs(yb)-.75);
+    if(band<d+.25){m=10} d=Math.min(d,band);
+    const k=[-9.9,16.6-.11*4.6,4.6];                                 // the knot at the back
+    const kn=sdEll(x-k[0],y-k[1],z-k[2],1.3,1.2,1.3); if(kn<d){m=10} d=Math.min(d,kn);
+    for(const [ex,ey,ez,r] of [[-11.6,10.8,7.2,.62],[-11,11.6,2.6,.55]]){
+      const t=sdRC(x,y,z,k,[ex,ey,ez],.85,r); if(t<d){m=10} d=Math.min(d,t);}
+    MAT=m; return d;},
+  fx(P){return [{p:[0,26+P.jy,0],kind:'mote'},{p:[-6,20+P.jy,6],kind:'mote'}]}};
 
 function cam(yaw){const p=.42,cp=Math.cos(p),sp=Math.sin(p),sa=Math.sin(yaw),ca=Math.cos(yaw);
   return {v:[sa*cp,sp,ca*cp],r:[ca,0,-sa],u:[-sp*sa,cp,-sp*ca]}}
@@ -524,6 +545,7 @@ const VIOLET=['#fff0ff','#e8c0ff','#c48cff','#9a5ae8','#5a2a9a'];
 const DUST=['#ffffff','#fff6c0','#ffe07a','#e8b840','#a07820'];
 const FLUFF=['#ffffff','#fffdf0','#f4f0dc','#dcd8c4','#b8b4a0'];
 const SPORE=['#fff8ff','#e8d8ff','#c4a0ff','#a07ae0','#7a5ab8'];
+const MOTE=['#f4fff0','#d4ffc8','#a8f0a0','#78d080','#4a9a5a'];
 function flame(ctx,gctx,x,y,t,n,h,w,cols,seed){
   for(let i=0;i<n;i++){const ph=(t*1.3+i/n+h3(i,seed,1)*.5)%1;const sway=Math.sin(i*12.9+t*5+seed)*(1-ph)*w*.5;
     const px=Math.round(x+sway+(h3(i,seed,2)-.5)*w*(1-ph)),py=Math.round(y-ph*h*(.6+.4*h3(i,seed,3)));
@@ -549,6 +571,7 @@ function drawFx(ctx,gctx,F,t,seed){
   else if(F.kind==='ember')flame(ctx,gctx,F.x,F.y,t,8,5,3,FIRE,seed);
   else if(F.kind==='violet')flame(ctx,gctx,F.x,F.y,t,10,6,3.5,VIOLET,seed);
   else if(F.kind==='spore')sparkle(ctx,gctx,F.x,F.y,t,7,12,16,SPORE,seed);
+  else if(F.kind==='mote')sparkle(ctx,gctx,F.x,F.y,t,5,12,18,MOTE,seed);
   else if(F.kind==='fluff')sparkle(ctx,gctx,F.x,F.y,t,6,14,14,FLUFF,seed);
   else if(F.kind==='dust')sparkle(ctx,gctx,F.x,F.y+8,t,8,-10,14,DUST,seed);
   else if(F.kind==='bubble')bubble(ctx,gctx,F.x,F.y,t,seed,BLUE);
@@ -739,9 +762,14 @@ export interface ActSpec { url: string; glow: string; cols: number; rows: number
 export const ACTIONS: Record<string, ActSpec> = {
   seraph: { url: seraphActUrl, glow: seraphActGlowUrl, cols: 6, rows: 4, act: {
     attack: { row: 0, dur: 0.4, hit: 2 }, skill: { row: 1, dur: 0.6, hit: 3 }, hurt: { row: 2, dur: 0.3 }, down: { row: 3, dur: 0.6, hold: true } } },
+  // 菌林隱者 (蕈音 evo = true): hop-bump attack (spore shot leaves on frame 3), green spore cloud skill
+  'shino:evo': { url: shinoActUrl, glow: shinoActGlowUrl, cols: 6, rows: 4, act: {
+    attack: { row: 0, dur: 0.45, hit: 3 }, skill: { row: 1, dur: 0.7, hit: 2 }, hurt: { row: 2, dur: 0.3 }, down: { row: 3, dur: 0.7, hold: true } } },
 };
+/** the ACTIONS key of a beast: its evolved form may have its own sheet ('<id>:evo') */
+export const actKey = (id: string, evo = false) => evo && ACTIONS[id + ':evo'] ? id + ':evo' : id;
 /** seconds from the start of an action to its hit frame (0 if the species has no such action) */
-export const actHitDelay = (id: string, k: ActKind) => { const a = ACTIONS[id]?.act[k]; return a?.hit !== undefined ? a.dur * a.hit / (ACTIONS[id].cols) : 0; };
+export const actHitDelay = (id: string, k: ActKind, evo = false) => { id = actKey(id, evo); const a = ACTIONS[id]?.act[k]; return a?.hit !== undefined ? a.dur * a.hit / (ACTIONS[id].cols) : 0; };
 const actCache: Record<string, { map: THREE.Texture; emi: THREE.Texture }> = {};
 function actTex(id: string) {
   if (actCache[id]) return actCache[id];
@@ -749,7 +777,7 @@ function actTex(id: string) {
   return actCache[id] = { map: load(A.url), emi: load(A.glow) };
 }
 /** Hand-drawn sheets (the user's own art, keyed and downscaled offline) that replace the generator for a species. */
-const DRAWN: Record<string, [string, string]> = { seraph: [seraphAtlasUrl, seraphGlowUrl] };
+const DRAWN: Record<string, [string, string]> = { seraph: [seraphAtlasUrl, seraphGlowUrl], 'shino:evo': [shinoAtlasUrl, shinoGlowUrl] };
 function drawnAtlas(id: string): Atlas {
   const key = 'drawn:' + id; if (cache[key]) return cache[key];
   // the sheet may be drawn at a finer density than 64 px a cell (same world size, more pixels): canvases take the image's size
@@ -762,6 +790,7 @@ function drawnAtlas(id: string): Atlas {
 }
 function atlas(id: string, shiny: boolean, pal: any, fog = 0, evo = false): Atlas {
   if (DRAWN[id] && !fog) return drawnAtlas(id);
+  if (evo && DRAWN[id + ':evo'] && !fog) return drawnAtlas(id + ':evo'); // a hand-drawn evolved form (蕈音 → 菌林隱者)
   const key = id + (shiny ? ':s' : '') + (fog ? ':f' + fog : '') + (evo ? ':e' : '');
   if (cache[key]) return cache[key];
   const spec = evo ? evolve(SPECS[id], id) : SPECS[id]; if (evo) pal = evoPal(pal);
@@ -856,7 +885,7 @@ export class PixelBeast {
       this.dir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
       this.mesh.rotation.y = Math.atan2(dx, dz) - ry;
       this.mesh.position.y = this.bob;
-      const act = this.act, A = act && ACTIONS[this.src.id], sp = act && A?.act[act.k];
+      const act = this.act, A = act && ACTIONS[actKey(this.src.id, this.src.evo)], sp = act && A?.act[act.k];
       if (act && A && sp) {
         // side sheet, facing left; facing right on screen → mirror
         const right = fx * cz - fz * cx > 0, col = Math.min(A.cols - 1, Math.floor(act.t / sp.dur * A.cols));
@@ -887,11 +916,11 @@ export class PixelBeast {
   }
   /** Play an action from the species' action sheet; returns false if it has none (or is fogged). */
   play(k: ActKind) {
-    const A = ACTIONS[this.src.id], sp = A?.act[k]; if (!sp || this.atl !== atlas(this.src.id, this.src.shiny, this.src.pal, 0, this.src.evo)) return false;
+    const A = ACTIONS[actKey(this.src.id, this.src.evo)], sp = A?.act[k]; if (!sp || this.atl !== atlas(this.src.id, this.src.shiny, this.src.pal, 0, this.src.evo)) return false;
     if (this.act?.k === 'down') return false;
     // a hurt never cuts off an attack or a skill
     if (k === 'hurt' && this.act && (this.act.k === 'attack' || this.act.k === 'skill')) return false;
-    if (!this.act) { const T = actTex(this.src.id), map = T.map.clone(), emi = T.emi.clone(); map.needsUpdate = emi.needsUpdate = true; this.act = { k, t: 0, map, emi }; this.mat.map = map; this.mat.emissiveMap = emi; this.mat.needsUpdate = true; }
+    if (!this.act) { const T = actTex(actKey(this.src.id, this.src.evo)), map = T.map.clone(), emi = T.emi.clone(); map.needsUpdate = emi.needsUpdate = true; this.act = { k, t: 0, map, emi }; this.mat.map = map; this.mat.emissiveMap = emi; this.mat.needsUpdate = true; }
     else { this.act.k = k; this.act.t = 0; }
     return true;
   }
@@ -902,7 +931,7 @@ export class PixelBeast {
     this.mat.map = this.map; this.mat.emissiveMap = this.emi; this.mat.needsUpdate = true;
   }
   update(time: number, moving: boolean, dt = 1 / 60) {
-    if (this.act) { const sp = ACTIONS[this.src.id].act[this.act.k]!; this.act.t += dt; if (this.act.t >= sp.dur) { if (sp.hold) this.act.t = sp.dur * 0.999; else this.endAct(); } }
+    if (this.act) { const sp = ACTIONS[actKey(this.src.id, this.src.evo)].act[this.act.k]!; this.act.t += dt; if (this.act.t >= sp.dur) { if (sp.hold) this.act.t = sp.dur * 0.999; else this.endAct(); } }
     this.frame = moving ? 4 + Math.floor(time * 10) % 4 : Math.floor(time * 4) % 4;
     this.bob = 0;
   }

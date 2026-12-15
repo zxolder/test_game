@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng, hash2 } from '../core/rng';
 import { VoxelBuilder, boxGeo } from '../core/voxel';
-import { PixelBeast, ACTIONS, actHitDelay, type ActKind } from './pixelBeast';
+import { PixelBeast, ACTIONS, actHitDelay, actKey, type ActKind } from './pixelBeast';
 /** Art-direction test: species drawn as pixel-art billboards instead of voxels. */
 export const PIXEL_SPECIES = new Set(['emberfox', 'shadecat', 'mossshell', 'bubblefrog', 'mushkin', 'voltrhino', 'dawnwing', 'windweasel', 'shardcrab', 'glowmoth', 'mossdeer', 'stonehound', 'hearthbadger', 'sproutwing', 'cloudlamb', 'seraph', 'fluffbun', 'rippleduck', 'staticmouse', 'tideshell']);
 import { LEVELS, Palette, Species, resolveForm, Form } from './species';
@@ -88,9 +88,9 @@ export class Creature {
   get fogged() { return this.fog > 0; }
   unfog() { this.fog = 0; this.pix?.unfog(); }
   /** Play an action-sheet animation (pixelBeast ACTIONS); seconds to its hit frame, 0 when there is no such art. */
-  act(k: ActKind) { return this.pix?.play(k) ? actHitDelay(this.species.id, k) : 0; }
+  act(k: ActKind) { return this.pix?.play(k) ? actHitDelay(this.species.id, k, this.evolved) : 0; }
   /** has drawn action art for this action (and isn't fogged) */
-  hasAct(k: ActKind) { return !this.fog && !!ACTIONS[this.species.id]?.act[k]; }
+  hasAct(k: ActKind) { return !this.fog && !!ACTIONS[actKey(this.species.id, this.evolved)]?.act[k]; }
   stand() { this.pix?.stand(); }
 
   /** Fixed per beast; also sets its individual aptitude. */
