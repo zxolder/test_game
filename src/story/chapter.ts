@@ -1,9 +1,14 @@
+import { dockBadge } from '../core/dock';
 // Chapter 1 commissions and wrap-up (planning spec 「第1章 委託與收尾規格」 2026-12-04, art 「第1章委託與收尾美術」).
 // J opens the commission list (track up to 2 on the HUD); Kuri's second and third commissions and Ola's charm;
 // the commission board from day 2 (one of five posted each morning, 2-day deadline, at most 2 up); campfire stars
 // (a night held, +1 more for 「無人受傷」) that buy the 營火之心 at the forge; and the chapter rating that replaces
 // the old 「五天過去了」 score screen.
 import * as THREE from 'three';
+import { iconURL } from '../camp/icons';
+import porOla from './art/por_ola.png';
+import porKuri from './art/por_kuri.png';
+import { pressKey } from '../core/clickKeys';
 import { music } from '../core/music';
 import { VoxelBuilder } from '../core/voxel';
 import { Rng } from '../core/rng';
@@ -138,6 +143,10 @@ export class Chapter {
     addEventListener('keydown', e => {
       if (e.code === 'KeyJ' && !e.repeat) { if (this.panel.isConnected) this.panel.remove(); else { this.renderPanel(); document.body.appendChild(this.panel); } return; }
       if (this.panel.isConnected && /^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); this.toggleTrack(+e.code.slice(5) - 1); return; }
+      // 手冊第二批: ↑↓ pick, F track, M the map
+      if (this.panel.isConnected && /^(ArrowUp|ArrowDown|KeyW|KeyS)$/.test(e.code)) { e.stopImmediatePropagation(); e.preventDefault(); this.qsel += /Down|KeyS/.test(e.code) ? 1 : -1; this.renderPanel(); return; }
+      if (this.panel.isConnected && e.code === 'KeyF' && !e.repeat) { e.stopImmediatePropagation(); const t = this.panel.querySelector('[data-trk]') as HTMLElement | null; if (t) this.toggleTrack(+t.dataset.trk!); return; }
+      if (this.panel.isConnected && e.code === 'KeyM' && !e.repeat) { this.panel.remove(); return; }
       if (this.menu.isConnected) {
         if (e.code === 'KeyF' || e.code === 'Escape') { this.menu.remove(); e.stopImmediatePropagation(); }
         else if (/^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); if (this.trading) this.tradePick(+e.code.slice(5) - 1); else this.boardPick(+e.code.slice(5) - 1); }
@@ -150,7 +159,12 @@ export class Chapter {
         else if (this.near === 'shard') { this.s.shard = undefined; this.setQ('b_shard', 'ready'); this.camp.toast('撿起了壁畫碎片，回委託板回報', '#d8c8ff'); }
       }
     }, { capture: true });
-    this.panel.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) this.toggleTrack(+r.dataset.i!); });
+    this.panel.addEventListener('click', e => {
+      const t = e.target as HTMLElement;
+      const tr = t.closest('[data-trk]') as HTMLElement | null; if (tr) return this.toggleTrack(+tr.dataset.trk!);
+      if (t.closest('[data-map]')) { this.panel.remove(); return pressKey('KeyM'); }
+      const r = t.closest('[data-k]') as HTMLElement | null; if (r) { this.qsel = +r.dataset.k!; this.renderPanel(); }
+    });
     this.menu.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) { if (this.trading) this.tradePick(+r.dataset.i!); else this.boardPick(+r.dataset.i!); } });
     // 12/14 fix, once: lords contracted before v175 left no core. Every beaten lord whose charm is not made yet and
     // whose core is not in the bag gets its core now.
@@ -384,6 +398,7 @@ export class Chapter {
     return out;
   }
 
+  private dotT = 0;
   // ---------------------------------------------------------------- list, HUD
   private active() {
     const out: { id: string; name: string; prog: string; ready: boolean; left?: number }[] = [];
@@ -406,11 +421,35 @@ export class Chapter {
     else { this.s.track.push(a.id); if (this.s.track.length > 2) this.s.track.shift(); }
     this.save(); this.renderPanel(); this.paintHud();
   }
+  /** 手冊第二批 (art): who asked, what it pays, where — for the right-hand detail */
+  private qmeta(id: string) {
+    const M: Record<string, { who: string; npc?: 'kuri' | 'ola'; where: string; reward: string }> = {
+      kuri1: { who: '小栗', npc: 'kuri', where: '營地・小栗的帳篷', reward: '開放漿果田、紋章碎片 ×1' },
+      kuri2: { who: '小栗', npc: 'kuri', where: '外圈東側斷崖（地圖上有標記）', reward: '一顆會孵化的蛋、紋章碎片 ×1' },
+      kuri3: { who: '小栗', npc: 'kuri', where: '營地・倉庫', reward: '小栗管倉庫（每天木材 +2）、紋章碎片 ×1' },
+      ola1: { who: '歐拉', npc: 'ola', where: '燈塔', reward: '稀有護符「石心」、紋章碎片 ×1' },
+    };
+    const b = BOARD[id as BoardId];
+    return M[id] ?? (b ? { who: '委託板', where: '營地・委託板', reward: b.reward } : { who: '歐拉', npc: 'ola' as const, where: '碎空之緣', reward: '天光之羽' });
+  }
+  private qsel = 0;
   private renderPanel() {
-    const list = this.active();
-    this.panel.innerHTML = `<h3>委託清單 <small><kbd>J</kbd> 關閉 · 數字鍵或點一下：追蹤（最多 2 個）</small></h3>` + (list.length ? list.map((a, i) =>
-      `<div class="q ${a.ready ? 'ready' : ''} ${this.s.track.includes(a.id) ? 'on' : ''}" data-i="${i}"><kbd>${i + 1}</kbd><b>${a.name}</b>${a.left != null ? `<em>剩 ${Math.max(0, a.left)} 天</em>` : ''}<small>${a.prog}</small></div>`).join('') : '<p>沒有進行中的委託。找頭上有「！」的人，或看看營火東側的委託板。</p>')
-      + `<p class="foot">已完成 ${this.doneCount} 個 · ${icon('star')} 營火之星 ${this.s.stars} · ${icon('stone')} 石心 ${this.s.charms.stone} · ${icon('heart')} 營火之心 ${this.s.charms.heart}</p>`;
+    const list = this.active(), ready = list.filter(a => a.ready), on = list.filter(a => !a.ready), order = [...ready, ...on];
+    this.qsel = Math.max(0, Math.min(this.qsel, order.length - 1));
+    const por = (id: string) => { const m = this.qmeta(id); return m.npc === 'kuri' ? porKuri : m.npc === 'ola' ? porOla : iconURL('ui_quest', 3); };
+    const row = (a: typeof list[number]) => { const i = list.indexOf(a), m = this.qmeta(a.id), k = order.indexOf(a);
+      return `<div class="qr ${a.ready ? 'ready' : ''} ${this.s.track.includes(a.id) ? 'trk' : ''} ${k === this.qsel ? 'sel' : ''}" data-i="${i}" data-k="${k}"><img src="${por(a.id)}" alt=""><div><b>${a.name}</b><small>${m.who}${m.where ? `・${m.where.split('（')[0]}` : ''}</small></div><em>${a.prog}</em>${a.left != null ? `<span class="left">剩 ${Math.max(0, a.left)} 天</span>` : '<span></span>'}</div>`; };
+    const done = [...(this.host.questDone('kuri1') ? ['kuri1'] : []), ...Object.keys(this.s.q).filter(id => this.s.q[id as QId]?.s === 'done')].map(id => this.name(id));
+    const a = order[this.qsel], m = a && this.qmeta(a.id), quote = a ? (QUESTS[a.id]?.take ?? BOARD[a.id as BoardId]?.desc ?? '') : '';
+    const detail = a ? `<div class="panel2 detail"><div class="big"><img src="${por(a.id)}" alt=""><div><div class="nm">${a.name.split('：').pop()}</div><span class="chip">${a.name.includes('：') ? a.name.split('：')[0] : m!.who}</span>${a.ready ? '<span class="chip" style="background:#3a8a3a">可以回報</span>' : this.s.track.includes(a.id) ? '<span class="chip" style="background:#8a6a2a">追蹤中</span>' : ''}</div></div>
+        ${quote ? `<p>「${quote}」</p>` : ''}<div class="stat"><span>目標</span><b>${a.prog}${a.ready ? ' ✓' : ''}</b><span>獎勵</span><b>${m!.reward}</b><span>在哪</span><b>${m!.where}</b></div>
+        <div class="btns"><span class="wb main" data-trk="${list.indexOf(a)}"><span class="k">F</span> ${this.s.track.includes(a.id) ? '取消追蹤' : '追蹤'}</span><span class="wb" data-map><span class="k">M</span> 地圖上看</span></div></div>`
+      : '<div class="panel2 detail"><p>沒有進行中的委託。找頭上有「！」的人，或看看營火東側的委託板。</p></div>';
+    this.panel.innerHTML = `<h3>委託清單</h3><div class="pg2 qpg"><div class="qcol">
+        ${ready.length ? `<div class="qsec"><h4>可以回報 <small>回去找委託人</small><span class="n">${ready.length}</span></h4>${ready.map(row).join('')}</div>` : ''}
+        <div class="qsec"><h4>進行中 <small>最多追蹤 2 個，會顯示在畫面右上</small><span class="n">${on.length}</span></h4>${on.map(row).join('') || '<p class="qnone">沒有進行中的委託。找頭上有「！」的人，或看看營火東側的委託板。</p>'}</div>
+        <div class="qsec done"><h4>已完成 <small>${done.length}</small></h4><div class="qdone">${done.map(n => `<span>✓ ${n}</span>`).join('') || '<span>還沒有</span>'}</div></div></div>
+      <div class="qcol">${detail}<div class="panel2 qinv"><div><img src="${iconURL('star_on', 2)}" alt="">營火之星 <b>${this.s.stars}</b></div><div><img src="${iconURL('stone', 2)}" alt="">石心 <b>${this.s.charms.stone}</b></div><div><img src="${iconURL('berry', 2)}" alt="">營火之心 <b>${this.s.charms.heart}</b></div></div></div></div>`;
   }
   private paintHud() {
     const list = this.active(); this.s.track = this.s.track.filter(id => list.some(a => a.id === id));
@@ -427,6 +466,7 @@ export class Chapter {
   // ---------------------------------------------------------------- per frame
   update(dt: number, cam: THREE.Camera) {
     this.t += dt;
+    this.dotT -= dt; if (this.dotT <= 0) { this.dotT = 1; dockBadge('KeyJ', this.active().filter(q => q.ready).length); }
     const p = this.player.p, d = this.camp.day, night = this.camp.hour >= 18 || this.camp.hour < 6;
     // newly contracted beasts: species count, the 「稀有個體」 commission
     for (const m of this.battle.party) if (!this.known.has(m)) {

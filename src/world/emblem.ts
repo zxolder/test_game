@@ -137,7 +137,12 @@ export class Emblem {
     this.renderBar();
     addEventListener('keydown', e => {
       if (e.code === 'KeyK' && !e.repeat) { if (this.win.isConnected) this.close(); else if (!this.busy()) this.open(); return; }
-      if (this.win.isConnected) { if (e.code === 'Escape') this.close(); return; }
+      if (this.win.isConnected) {
+        if (e.code === 'Escape') this.close();
+        else if (e.code === 'KeyF' && this.hover) { this.take(this.hover); this.info(); }
+        else if (e.code === 'KeyR') this.reset();
+        return;
+      }
       if (e.code === 'KeyQ' && !e.repeat) this.roll();
       if (/^Digit[1-3]$/.test(e.code) && (this.battle.active || this.battle.posting) && !document.querySelector('.menu')) this.cmd(+e.code.slice(5) - 1);
     });
@@ -146,13 +151,13 @@ export class Emblem {
     this.cv.addEventListener('pointerdown', e => { this.drag = mpos(e); this.moved = 0; this.cv.setPointerCapture(e.pointerId); });
     this.cv.addEventListener('pointermove', e => {
       if (this.drag) { const [mx, my] = mpos(e); this.vx += mx - this.drag[0]; this.vy += my - this.drag[1]; this.moved += Math.abs(mx - this.drag[0]) + Math.abs(my - this.drag[1]); this.drag = [mx, my]; this.vx = Math.max(-1000, Math.min(1000, this.vx)); this.vy = Math.max(-1000, Math.min(1000, this.vy)); }
-      else { this.hover = this.cellAt(e); this.info(); }
+      else { const c = this.cellAt(e); if (c && c !== this.hover) { this.hover = c; this.info(); } }
     });
     this.cv.addEventListener('pointerup', e => { this.drag = null; if (this.moved > 6) return; const c = this.cellAt(e); if (c) this.take(c); });
     this.cv.addEventListener('wheel', e => { e.preventDefault(); const z0 = this.Z; this.Z = Math.max(0.4, Math.min(1.1, this.Z * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); this.vx *= this.Z / z0; this.vy *= this.Z / z0; }, { passive: false });
     this.win.addEventListener('click', e => {
-      const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-      if (b.dataset.act === 'close') this.close(); else if (b.dataset.act === 'reset') this.reset();
+      const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null; if (!b) return;
+      if (b.dataset.act === 'close') this.close(); else if (b.dataset.act === 'reset') this.reset(); else if (b.dataset.act === 'take' && this.hover) { this.take(this.hover); this.info(); }
     });
   }
 
@@ -268,16 +273,15 @@ export class Emblem {
   // ------------------------------------------------------------------ board window
   private open() {
     this.check();
-    this.win.innerHTML = `<div class="whead"><b>紋章盤</b><div class="pts"><img src="${emblemUrl}">紋章點 <span class="ptn"></span></div><span class="stat"></span>
-      <button data-act="reset" class="btn"></button><button data-act="close" class="btn">關閉（K）</button></div>
-      <div class="wbody"><div class="bwrap"></div><div class="side"><div class="info"></div>
-      <div class="lg"><div><span style="background:#d8442a"></span>主戰（左）</div><div><span style="background:#e8b048"></span>指揮（右上）</div><div><span style="background:#4fae4a"></span>締約（右下）</div>
-      <div><span style="background:linear-gradient(90deg,#e8b048 50%,#4fae4a 50%)"></span>混合格（路線之間的橋）</div>
-      <small>小格 1 點、中格 2、大格 3、傳說格 5。和已點的格子有線相連才能點。拖曳移動盤面、滾輪縮放。在營火 4 公尺內可以免費重點。</small></div><div class="src"></div></div></div>`;
+    this.win.innerHTML = `<div class="whead"><b>紋章盤</b><button data-act="close" class="btn">關閉（K）</button></div>
+      <div class="pg2 cpg"><div class="panel2 cboard"><div class="cstat"><span class="pts"><img src="${emblemUrl}">紋章點 <b class="big ptn"></b></span><span class="stat"></span>
+        <span class="lgd"><i style="background:#d8442a"></i>主戰 <i style="background:#e8b048"></i>指揮 <i style="background:#4fae4a"></i>締約 <i style="background:linear-gradient(90deg,#e8b048 50%,#4fae4a 50%)"></i>混合</span></div>
+        <div class="bwrap cvwrap"></div><div class="cmini">小格 1 點・中格 2・大格 3・傳說格 5・和已點的格子相連才能點</div></div>
+      <div class="cside"><div class="panel2 detail info"></div><div class="panel2 src2 src"></div><div class="panel2 hintbox"></div></div></div>`;
     this.win.querySelector('.bwrap')!.appendChild(this.cv);
     document.body.appendChild(this.win);
     this.head(); this.info();
-    const loop = (t: number) => { if (!this.win.isConnected) return; this.draw(t); requestAnimationFrame(loop); };
+    const loop = (t: number) => { if (!this.win.isConnected) return; const w = this.cv.clientWidth, h = this.cv.clientHeight; if (w > 50 && h > 50 && (this.cv.width !== w || this.cv.height !== h)) { this.cv.width = w; this.cv.height = h; } this.draw(t); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
   private close() { this.win.remove(); this.hover = null; }
@@ -285,16 +289,18 @@ export class Emblem {
     if (!this.win.isConnected) return;
     const q = (s: string) => this.win.querySelector(s) as HTMLElement;
     q('.ptn').textContent = `${this.free()}`;
-    q('.stat').innerHTML = `生命 <b>${this.battle.hero.max}</b>・攻擊 <b>${Math.round(HERO.atk * 10)}</b>・受傷減免 <b>${Math.round(HERO.dr * 100)}%</b>`;
-    const b = q('[data-act=reset]') as HTMLButtonElement, near = this.nearFire();
-    b.disabled = !near || this.s.taken.length <= 1; b.textContent = near ? '重點（全部退回）' : '重點（需在營火旁）';
+    q('.stat').innerHTML = `<span>生命 <b>${this.battle.hero.max}</b></span><span>攻擊 <b>${Math.round(HERO.atk * 10)}</b></span><span>受傷減免 <b>${Math.round(HERO.dr * 100)}%</b></span>`;
+    const near = this.nearFire(), d = Math.round(Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z));
+    q('.hintbox').innerHTML = `<span class="k">R</span> 重點：營火旁免費，全部退回<br><small>${near ? (this.s.taken.length > 1 ? '現在在營火旁，可以重點' : '還沒點任何格子') : `現在離營火 ${d} m，要回營地才能重點`}</small>`;
     const t = this.s.seen!;
-    q('.src').innerHTML = `<b>紋章來源</b>（共 ${this.earned()} 點）<span class="shards"><img src="${halfUrl}" alt="">碎片 ${this.shards(t) % 2}/2</span><br>碎片：新物種 ${t.sp.length}・巢主 ${t.lords}・委託 ${t.q}${t.lm ? `・地標 ${t.lm}` : ''}（共 ${this.shards(t)} 片＝${Math.floor(this.shards(t) / 2)} 點）<br>紋章點：遺跡 ${t.ruins.length}・章節首領 ${t.boss * 2}`;
+    const sh = this.shards(t) % 2;
+    q('.src').innerHTML = `<h4>紋章來源 <small>共 ${this.earned()} 點</small></h4><div class="shardrow"><img src="${halfUrl}" alt="">碎片 <b>${sh} / 2</b><div class="cap"><i style="width:${sh * 50}%;background:#ffd23a"></i></div></div>
+      <div class="stat"><span>遺跡</span><b>${t.ruins.length} 點</b><span>碎片合成</span><b>${Math.floor(this.shards(t) / 2)} 點（新物種 ${t.sp.length}・巢主 ${t.lords}・委託 ${t.q}${t.lm ? `・地標 ${t.lm}` : ''}）</b><span>章節首領</span><b>${t.boss * 2}</b></div>`;
   }
   private info() {
     if (!this.win.isConnected) return;
     const el = this.win.querySelector('.info') as HTMLElement, c = this.hover;
-    if (!c) { el.innerHTML = '<small>把滑鼠移到格子上看說明。亮金框的格子可以點。</small>'; return; }
+    if (!c) { el.innerHTML = '<p>把滑鼠移到格子上看說明。亮金框的格子可以點。</p>'; return; }
     let n: string, d: string, icon: string;
     if (c.t === 'start') { n = '起點'; d = '紋章盤的中心，一開始就點亮。'; icon = `<img src="${emblemUrl}">`; }
     else if (c.t === 'big') { n = SKILL[c.k].name; d = SKILL[c.k].desc; icon = this.iconHtml(c); }
@@ -304,7 +310,9 @@ export class Emblem {
     const tk = this.s.taken.includes(c.id), av = !tk && c.nb.some(o => this.s.taken.includes(o.id));
     const st = tk ? '已點' : av ? (this.free() >= cost(c) ? '可點（點一下學習）' : '紋章點不夠') : '鎖住：要先點相連的格子';
     const arm = c.t === 'mix' ? `${ARM_NAME[c.a!]}／${ARM_NAME[c.b!]}・混合格` : c.a ? `${ARM_NAME[c.a]}・${TYPE[c.t]}` : '';
-    el.innerHTML = `<div class="ttl">${icon}<div><b>${n}</b><br><small>${arm}</small></div></div><div>${d}</div><small>花費 ${cost(c)} 點・${st}</small>`;
+    const ok = av && this.free() >= cost(c), col = tk ? '#9ff0a0' : ok ? '#ffe7a0' : '#a89878';
+    el.innerHTML = `<div class="big ttl">${icon}<div><div class="nm">${n}</div>${arm ? `<span class="chip">${arm}</span>` : ''}<span class="chip">${cost(c)} 點</span></div></div><p>${d}</p>
+      <div class="stat"><span>狀態</span><b style="color:${col}">${st.replace('（點一下學習）', '')}</b></div>${ok ? '<div class="btns"><span class="wb main" data-act="take"><span class="k">F</span> 點這格</span></div>' : ''}`;
   }
   /** icon sheet, index and drawn size for a cell */
   private iconOf(c: Cell): [HTMLImageElement, string, number, number, number] {

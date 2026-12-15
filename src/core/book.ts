@@ -11,17 +11,17 @@ const QE = `<span>${K('Q')}${K('E')} 換頁</span>`;
 const PAGES: Page[] = [
   { id: 'bag', cls: 'bag', code: 'KeyI', icon: 'ui_bag', name: '背包', key: 'I', foot: `<span>${K('←→↑↓')} 選擇</span><span>${K('Enter')} 使用</span><span>${K('1')}${K('2')}${K('3')} 快速吃</span>${QE}<span>${K('I')} 關閉</span>` },
   { id: 'beast', cls: 'roster', code: 'Tab', icon: 'ui_paw', name: '契獸', key: 'Tab', foot: `<span>${K('拖曳')} 換位置</span><span>${K('點卡片')} 資料卡</span>${QE}<span>${K('Tab')} 關閉</span><span class="r">在營地外只能查看，不能換位置</span>` },
-  { id: 'crest', cls: 'crest', code: 'KeyK', icon: 'ui_crest', name: '紋章', key: 'K', foot: `<span>${K('點格子')} 點亮</span><span>${K('拖曳')} 移動盤面</span><span>${K('滾輪')} 縮放</span>${QE}<span>${K('K')} 關閉</span><span class="r">營火 4 公尺內可以免費重點</span>` },
-  { id: 'dex', cls: 'dex', code: 'KeyL', icon: 'ui_dex', name: '圖鑑', key: 'L', foot: `<span>${K('點契獸')} 看詳細</span><span>${K('Esc')} 返回／關閉</span>${QE}<span>${K('L')} 關閉</span>` },
-  { id: 'quest', cls: 'qpanel', code: 'KeyJ', icon: 'ui_quest', name: '委託', key: 'J', foot: `<span>${K('1')}–${K('9')} 或點一下 追蹤（最多 2 個）</span>${QE}<span>${K('J')} 關閉</span>` },
-  { id: 'log', cls: 'logp', code: 'KeyO', icon: 'ui_log', name: '紀錄', key: 'O', foot: `${QE}<span>${K('O')} 關閉</span><span class="r">最近的戰鬥在最上面</span>` },
+  { id: 'crest', cls: 'crest', code: 'KeyK', icon: 'ui_crest', name: '紋章', key: 'K', foot: `<span>${K('拖曳')} 移動盤面</span><span>${K('滾輪')} 縮放</span><span>${K('F')} 點格子</span><span>${K('R')} 重點</span>${QE}<span>${K('K')} 關閉</span><span class="r">金框＝現在可以點的格子</span>` },
+  { id: 'dex', cls: 'dex', code: 'KeyL', icon: 'ui_dex', name: '圖鑑', key: 'L', foot: `<span>${K('←→↑↓')} 選擇</span><span>${K('F')} 完整頁</span><span>${K('T')} 相剋表</span>${QE}<span>${K('L')} 關閉</span><span class="r">剪影＝還沒見過・金框「契」＝已締約</span>` },
+  { id: 'quest', cls: 'qpanel', code: 'KeyJ', icon: 'ui_quest', name: '委託', key: 'J', foot: `<span>${K('↑↓')} 選擇</span><span>${K('F')} 追蹤／取消</span><span>${K('M')} 地圖上看</span>${QE}<span>${K('J')} 關閉</span><span class="r">綠＝可以回報・黃旗＝追蹤中</span>` },
+  { id: 'log', cls: 'logp', code: 'KeyO', icon: 'ui_log', name: '紀錄', key: 'O', foot: `<span>${K('↑↓')} 選擇</span>${QE}<span>${K('O')} 關閉</span><span class="r">紫＝巢主・藍＝夜襲・綠＝締約・紅＝損失</span>` },
 ];
 const pageOf = (n: Node) => n instanceof HTMLElement ? PAGES.find(p => n.classList.contains(p.cls)) : undefined;
 
 const veil = Object.assign(document.createElement('div'), { className: 'bveil' });
 const book = Object.assign(document.createElement('div'), { className: 'book' });
 book.innerHTML = `<div class="hd"><span class="ttl">營地手冊</span><span class="k qe" data-turn="-1">Q</span><div class="tabs">${PAGES.map(p =>
-  `<div class="tab" data-page="${p.id}"><img src="${iconURL(p.icon, 2)}" alt="">${p.name}<span class="k">${p.key}</span></div>`).join('')}</div><span class="k qe" data-turn="1">E</span><span class="x" data-shut>✕ <span class="k">Esc</span></span></div><div class="bd"></div><div class="ft"></div>`;
+  `<div class="tab" data-page="${p.id}" data-code="${p.code}"><img src="${iconURL(p.icon, 2)}" alt="">${p.name}<span class="k">${p.key}</span></div>`).join('')}</div><span class="k qe" data-turn="1">E</span><span class="x" data-shut>✕ <span class="k">Esc</span></span></div><div class="bd"></div><div class="ft"></div>`;
 const bd = book.querySelector('.bd') as HTMLElement, ft = book.querySelector('.ft') as HTMLElement;
 let cur: Page | undefined;
 

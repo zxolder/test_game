@@ -1,8 +1,10 @@
 /** 紀錄 (O): what each fight gave — drops and every beast's XP, with the low-level XP cut marked. Last 60 entries in bf.log. */
 export interface LogXp { name: string; lv: number; xp: number; up?: number; note?: string }
-export interface LogEntry { day: number; at: string; title: string; got: string[]; xp: LogXp[]; note?: string }
+export interface LogEntry { day: number; at: string; title: string; got: string[]; xp: LogXp[]; note?: string; /** 手冊第二批 colour band; guessed from the title for old entries */ kind?: Kind }
+type Kind = 'day' | 'lord' | 'night' | 'contract' | 'loss' | 'event';
 
 import { dockPop } from './dock';
+import { iconURL } from '../camp/icons';
 
 const KEY = 'bf.log', MAX = 60;
 let when = () => ({ day: 1, at: '' });
@@ -22,28 +24,48 @@ export function xpCut(mine: number, foeLv: number) {
 }
 
 const el = document.createElement('div'); el.className = 'logp';
-let filter: 'all' | 'day' | 'night' = 'all';
+type F = 'all' | 'day' | 'lord' | 'night' | 'event';
+let filter: F = 'all', sel = 0;
 export const logOpen = () => el.isConnected;
 const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
+const kindOf = (e: LogEntry): Kind => e.kind ?? (e.title.startsWith('夜襲') ? 'night' : /巢主|王/.test(e.title) ? 'lord' : e.title.startsWith('締約') ? 'contract' : /倒下|失守|被偷/.test(e.title) ? 'loss' : e.title.startsWith('勝利') ? 'day' : 'event');
+const inF = (e: LogEntry, f: F) => f === 'all' || (f === 'event' ? ['contract', 'loss', 'event'].includes(kindOf(e)) : kindOf(e) === f);
+const ICON: Record<Kind, string> = { day: 'ui_log', lord: 'ui_crest', night: 'b_campfire', contract: 'ui_paw', loss: 'ui_menu', event: 'ui_quest' };
+const CLS: Record<Kind, string> = { day: '', lord: 'lord', night: 'night', contract: 'good', loss: 'bad', event: '' };
+// the newest entries stay at the top, one band per day (第 N 天 / 第 N 天・夜 for entries from 18:00 on)
 function render() {
-  const a = read().filter(e => filter === 'all' || (filter === 'night') === e.title.startsWith('夜襲'));
-  el.innerHTML = `<header><h3>戰鬥紀錄 <small>最近 ${MAX} 筆</small></h3>` +
-    `<span class="lf">${(['all', 'day', 'night'] as const).map(k => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${{ all: '全部', day: '白天戰鬥', night: '夜襲' }[k]}</button>`).join('')}</span>` +
-    `<button class="x" data-close>✕ <kbd>O</kbd></button></header>` +
-    (a.length ? a.map(e => `<section><div class="lh"><b>${esc(e.title)}</b><small>第 ${e.day} 天 ${e.at}</small></div>` +
-      (e.got.length ? `<div class="lg">得到：${e.got.map(esc).join('、')}</div>` : '') +
-      (e.xp.length ? `<table>${e.xp.map(x => `<tr><td>${esc(x.name)}</td><td>Lv${x.lv}${x.up ? ` → <b class="up">Lv${x.up}</b>` : ''}</td><td class="n">+${x.xp} exp</td><td class="cut">${x.note ? esc(x.note) : ''}</td></tr>`).join('')}</table>` : '') +
-      (e.note ? `<div class="ln">${esc(e.note)}</div>` : '') + `</section>`).join('')
-      : '<p class="empty">還沒有紀錄。打贏一場戰鬥後，得到的東西和每隻契獸的經驗會記在這裡。</p>');
+  const all = read(), a = all.filter(e => inF(e, filter)); sel = Math.max(0, Math.min(sel, a.length - 1));
+  const night = (e: LogEntry) => { const h = parseInt(e.at, 10); return h >= 18 || h < 6; };
+  let band = '', list = '';
+  a.forEach((e, i) => {
+    const b = `第 ${e.day} 天${night(e) ? '・夜' : ''}`; if (b !== band) { band = b; list += `<div class="lday">${b}</div>`; }
+    const k = kindOf(e), ups = e.xp.filter(x => x.up).map(x => `${esc(x.name)} 升到 Lv${x.up}`), sum = [...e.got.map(esc), ...ups].join('・') || (e.xp.length ? `+${Math.max(...e.xp.map(x => x.xp))} exp` : '');
+    list += `<div class="lr ${CLS[k]} ${i === sel ? 'sel' : ''} ${!e.got.length && !ups.length && k === 'day' ? 'dim' : ''}" data-s="${i}"><img src="${iconURL(ICON[k], 2)}" alt=""><div><b>${esc(e.title.replace(/^勝利：/, ''))}</b><small>${sum}</small></div><em>${e.at}</em></div>`;
+  });
+  const today = all.filter(e => e.day === (all[0]?.day ?? 0));
+  const cnt = (f: F) => all.filter(e => inF(e, f)).length;
+  const d = a[sel];
+  const detail = d ? `<div class="panel2 detail"><div class="big"><img src="${iconURL(ICON[kindOf(d)], 4)}" alt=""><div><div class="nm" style="font-size:17px">${esc(d.title.replace(/^勝利：/, ''))}</div><span class="chip">第 ${d.day} 天 ${d.at}</span></div></div>
+      ${d.got.length ? `<div class="lgot2">${d.got.map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>` : ''}
+      ${d.xp.length ? `<table class="lxp">${d.xp.map(x => `<tr><td>${esc(x.name)}</td><td>Lv${x.lv}${x.up ? ` → <b class="up">Lv${x.up}</b>` : ''}</td><td>+${x.xp}</td></tr>${x.note ? `<tr><td colspan="3" class="cut">${esc(x.note)}</td></tr>` : ''}`).join('')}</table>` : ''}
+      ${d.note ? `<small style="color:#a89878">${esc(d.note)}</small>` : ''}</div>`
+    : '<div class="panel2 detail"><p>還沒有紀錄。打贏一場戰鬥後，得到的東西和每隻契獸的經驗會記在這裡。</p></div>';
+  el.innerHTML = `<header><h3>戰鬥紀錄</h3><button class="x" data-close>✕</button></header><div class="pg2 lpg">
+    <div class="sub"><h4>篩選</h4>${(['all', 'day', 'lord', 'night', 'event'] as F[]).map(k => `<span data-f="${k}" class="${filter === k ? 'on' : ''}">${{ all: '全部', day: '白天戰鬥', lord: '巢主', night: '夜襲', event: '事件' }[k]}<b>${cnt(k)}</b></span>`).join('')}
+      <div class="panel2 ltot"><small>今天合計</small><div class="stat"><span>戰鬥</span><b>${today.filter(e => ['day', 'lord'].includes(kindOf(e))).length} 場</b><span>升級</span><b>${today.reduce((n, e) => n + e.xp.filter(x => x.up).length, 0)} 次</b><span>締約</span><b>${today.filter(e => kindOf(e) === 'contract').length} 隻</b></div></div></div>
+    <div class="llist">${list || '<p class="empty">這一類還沒有紀錄。</p>'}</div>${detail}</div>`;
+  el.querySelector('.lr.sel')?.scrollIntoView({ block: 'nearest' });
 }
 el.addEventListener('click', e => {
   const t = e.target as HTMLElement, f = t.closest('[data-f]') as HTMLElement | null;
-  if (f) { filter = f.dataset.f as typeof filter; render(); }
+  if (f) { filter = f.dataset.f as typeof filter; sel = 0; render(); }
+  const r = t.closest('[data-s]') as HTMLElement | null; if (r) { sel = +r.dataset.s!; render(); }
   if (t.closest('[data-close]')) el.remove();
 });
 export function toggleLog() { if (el.isConnected) el.remove(); else { render(); document.body.appendChild(el); el.scrollTop = 0; } }
 addEventListener('keydown', e => {
   if (e.code === 'Escape' && el.isConnected) { e.stopImmediatePropagation(); el.remove(); }
+  else if (el.isConnected && /^(ArrowUp|ArrowDown|KeyW|KeyS)$/.test(e.code)) { e.stopImmediatePropagation(); e.preventDefault(); sel += /Down|KeyS/.test(e.code) ? 1 : -1; render(); }
 }, true);
 
 // 常駐紀錄 (12/14): the newest entries stay docked at the bottom; the arrow folds it down to one line (bf.logdock)

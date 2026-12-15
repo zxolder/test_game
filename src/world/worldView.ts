@@ -32,7 +32,7 @@ import { ambient } from '../core/ambient';
 import { mouseSens } from '../core/settings';
 import { inside } from './island';
 import { CAMP } from './zones';
-import { dexOpen, openDex } from '../camp/dexView';
+import { closeDex, dexOpen, openDex } from '../camp/dexView';
 /** windows that stop game time while open (building card/menus, B panel, overview, bag, crest board, quests, log) */
 const PAUSE_WIN = '.bldcard, .menu, .bpanel, .roster, .bag, .crest, .qpanel, .logp, .bcard-wrap';
 import { logClock, mountQuickbar, toggleLog } from '../core/battleLog';
@@ -147,8 +147,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   });
   mountQuickbar(); mountBook(); logClock(() => ({ day: camp.day, at: `${String(Math.floor(camp.hour)).padStart(2, '0')}:${String(Math.floor((camp.hour % 1) * 60)).padStart(2, '0')}` }));
   addEventListener('keydown', e => {
-    if (e.code !== 'KeyO' || e.repeat || dexOpen() || menu.paused || story.dialog.open) return;
-    toggleLog();
+    if (e.code !== 'KeyO' || e.repeat || menu.paused || story.dialog.open) return;
+    if (dexOpen()) closeDex(); toggleLog();
   });
   addEventListener('keydown', e => {
     if (e.code !== 'KeyL' || e.repeat || dexOpen() || menu.paused || story.dialog.open) return;

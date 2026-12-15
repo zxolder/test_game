@@ -28,6 +28,8 @@ export function dockPop(code: string) {
 }
 /** 12/14: a red count on a dock button (紋章: unspent points); 0 hides it */
 export function dockBadge(code: string, n: number) {
+  const tb = document.querySelector(`.book .tab[data-code="${code}"]`) as HTMLElement | null;
+  if (tb) { let d = tb.querySelector('.tdot'); if (!n) d?.remove(); else { if (!d) { d = document.createElement('i'); d.className = 'tdot'; tb.appendChild(d); } d.textContent = n > 9 ? '9+' : `${n}`; } }
   const b = el.querySelector(`[data-code="${code}"]`) as HTMLElement | null; if (!b) return;
   let d = b.querySelector('.dbadge') as HTMLElement | null;
   b.title = b.title.replace(/（可用 \d+\+? 點）$/, '');

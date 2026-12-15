@@ -390,11 +390,28 @@ export class Battle {
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
     this.active = true; this.outcome = ''; this.vacant = []; for (const u of this.units) if (u.side === 1) dexSee(u.c.species.id); this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
+    { const L = this.units.find(u => u.side === 1 && u.wild?.lord); if (L) this.lordWarn(L); }
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
   }
 
   /** 巢主第 2 階段 (numbers AF): at half health once: attack speed +30% and one more of its kin (the zone's lowest level) */
+  // 手冊第二批 notices: the 巢主 warning strip at the start, then its own bar at the top with the 50 % line
+  private lordEl: HTMLElement | null = null;
+  private lordWarn(u: Unit) {
+    this.lordEl?.remove(); const el = this.lordEl = document.createElement('div'); el.className = 'nlord';
+    el.innerHTML = `<div class="strip"><span class="warn">⚠ 巢主</span><b>${lordTitle(u.wild!.lord!)}</b><small>${u.c.species.name} Lv${u.c.level}・${ELEMENT_INFO[u.el].name}</small><span class="warn">⚠</span></div>
+      <div class="lbar"><div class="ln"><b>${lordTitle(u.wild!.lord!)}</b><small>Lv${u.c.level}</small><em>50% 時會狂怒</em></div><div class="hpb"><i></i><s style="left:50%"></s></div></div>`;
+    document.body.appendChild(el); sfx('horn');
+    setTimeout(() => el.querySelector('.strip')?.classList.add('out'), 2200);
+  }
+  private lordHud() {
+    const el = this.lordEl; if (!el) return;
+    const u = this.units.find(o => o.side === 1 && o.wild?.lord);
+    if (!this.active || !u || !u.alive) { el.remove(); this.lordEl = null; return; }
+    (el.querySelector('.hpb i') as HTMLElement).style.width = `${Math.max(0, u.hp / u.max * 100)}%`;
+    const em = el.querySelector('.ln em')!; if (u.phase2 && !em.classList.contains('rage')) { em.classList.add('rage'); em.textContent = '狂怒中'; }
+  }
   private lordPhase2(t: Unit) {
     t.phase2 = true; t.rate *= 1.3;
     const lord = t.wild!.lord!, p = t.c.root.position, a = Math.random() * 6.28, x = p.x + Math.cos(a) * 2.5, z = p.z + Math.sin(a) * 2.5;
@@ -730,7 +747,7 @@ export class Battle {
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, playerMoving: boolean) {
     this.shake = Math.max(0, this.shake - dt * 2.5);
-    this.mfx.update(dt);
+    this.mfx.update(dt); this.lordHud();
     if (this.paused) return;
     if (this.active && !this.outcome && this.onHint) {
       if ((this.foeLow() ?? 1) < 0.4) this.onHint('tame');
@@ -1186,7 +1203,7 @@ export class Battle {
       logAdd({ title: `勝利：${foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || '（對手全被締約）'}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp });
       this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
     } else if (outcome === 'lose') {
-      this.show(this.heroDown ? '你倒下了' : '全員倒下', this.heroDown ? '全隊撤退回營地，契獸剩 30% 體力' : '你被送回營地，契獸剩 30% 體力');
+      this.wipe(this.heroDown);
     } else this.toast('撤退了', '#c9bfae');
     this.save();
   }
@@ -1238,6 +1255,15 @@ export class Battle {
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
         <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv, m)) * 100}%"></i></div></div>`;
     }).join('');
+  }
+  /** 全滅 (手冊第二批): red full-screen words and what it cost; a click or 3.5 s closes it */
+  private wipe(hero: boolean) {
+    document.querySelector('.nwipe')?.remove(); const el = document.createElement('div'); el.className = 'nwipe';
+    el.innerHTML = `<div class="big">${hero ? '你倒下了' : '全隊倒下'}</div><div class="sub2">${hero ? '全隊撤退回營地' : '被送回營地'}</div>
+      <div class="loss"><span>代價</span><img src="${iconURL('ui_paw', 2)}" alt="">出戰契獸只剩 <b>30%</b> 體力<span>・戰利品沒拿到</span></div><div class="tip">在營火邊休息，契獸會慢慢回血</div>`;
+    document.body.appendChild(el); sfx('bindFail');
+    const off = () => { el.classList.add('out'); setTimeout(() => el.remove(), 400); };
+    el.addEventListener('click', off); setTimeout(off, 3500);
   }
   show(title: string, sub: string) {
     this.banner.innerHTML = `<b>${title}</b><span>${sub}</span>`;
