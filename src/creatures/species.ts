@@ -469,13 +469,13 @@ export const SPECIES: Species[] = [
 
 // 菇林憶歌 (planning 「蘑菇少女任務線」, numbers AO): 蕈音, a special 菌傘仔 with a faded cloth strip on its cap.
 // Plant, partner rules (3★ 稀有 young, 4★ 傳說 after 憶歸), can't be released, no ordinary evolution.
-// Placeholder look: the 菌傘仔 body in brown and pale green until the art line draws it.
+// Look (art line): 菌傘仔 body, a crooked blue cloth strip, pale green spots; the girl form is the user's hand-drawn sheet.
 {
   const mk = SPECIES.find(s => s.id === 'mushkin')!;
   SPECIES.push({ ...mk, id: 'shino', rarity: 0, habitat: '故事：菇林憶歌', name: '蕈音', evoName: '菌林隱者', element: 'plant',
     partner: { forms: ['蕈音', '菌林隱者', '菌林隱者', '菌林隱者'], evo: [] },
     blurb: '傘帽上綁著一條褪色布條的小蘑菇，只會哼一段沒有歌詞的調子。牠是薇拉在螢菇林養大的孩子。',
-    palette: { ...mk.palette, base: 0x8a7a5a, accent: 0xa8f0c0, glow: 0xb8ffd0, hard: 0x9a6a40, soft: 0xe8f0d8 },
+    palette: { base: 0x6e5a3e, belly: 0xf2e4cc, dark: 0x3a2a20, accent: 0x7f97b0, glow: 0xb8ffb0, eye: 0x3a2010, hard: 0xa8683e, soft: 0xf4dcc0 },
     shiny: { ...mk.shiny! } });
 }
 

@@ -60,6 +60,7 @@ export class Tutorial {
     battle.tutLock = () => this.locked;
     battle.tutKeep = () => this.s.on && this.cur?.id === 'tame';
     battle.tutCalm = () => this.calm;
+    battle.tameCue = () => !this.s.on || this.cur?.id === 'tame' || this.s.done.includes('tame');
   }
   get on() { return this.s.on; }
   /** a new step: shown big in the middle of the screen first, then it settles into the goal box (which glows a while) */
@@ -159,6 +160,8 @@ export class Tutorial {
       }
     } else if (this.ruinArrow?.parent) this.ruinArrow.removeFromParent();
     this.t -= dt; if (this.t > 0) return; this.t = 0.3;
+    // never move on mid-conversation (歐拉's first talk used to be cut by the next step's card)
+    if (document.body.classList.contains('talking')) return;
     if (!this.cur) {
       const next = this.steps.find(x => !this.s.done.includes(x.id) && x.day <= camp.day);
       if (!next) return;

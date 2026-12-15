@@ -940,4 +940,3 @@ export class PixelBeast {
 /* shared with other pixel-art generators (hero) */
 export { ramp, bayer, vnoise, sdEll, sdRC, smin, cam, dot, mk, flame, FIRE };
 
-EVO.shino = EVO.mushkin; EVO_SHAPE.shino = EVO_SHAPE.mushkin;

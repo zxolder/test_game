@@ -148,7 +148,7 @@ export class BeastCard {
         : '<div class="slot empty rare">稀有護符</div>');
     const hh = hearts(m), core = this.lootCount?.(`core_${m.sp}`) ?? 0, cr = this.lootCount?.(`cr_${el}`) ?? 0;
     const pf = m.form ?? 0, pe = sp.partner?.evo[pf - 1];
-    const reqs: [string, string, number][] = sp.id === 'shino' ? (pf === 0 ? shinoReqs(m.lv, hh) : []) : sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
+    const reqs: [string, string, number][] = sp.id === 'shino' ? (pf === 0 ? shinoReqs(m.lv, hh, id => id === 'crystal' ? +(JSON.parse(localStorage.getItem('bf.inv') ?? '{}').crystal ?? 0) : this.lootCount?.(id) ?? 0) : []) : sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
       : pe ? [[`Lv${pe.lv}`, `現在 ${m.lv}`, Math.min(1, m.lv / pe.lv)], pe.item === 'core' ? ['物種之核', `${core}/1`, Math.min(1, core)] : [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], [`羈絆 ${pe.hearts} 顆心`, `${hh}/${pe.hearts}`, Math.min(1, hh / pe.hearts)]] : [])
       : ((q: [number, number, number, number]) => [[`Lv${q[0]}`, `現在 ${m.lv}`, Math.min(1, m.lv / q[0])], ...(q[3] ? [['物種之核', `${core}/1`, Math.min(1, core)]] : []), [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/${q[1]}`, Math.min(1, cr / q[1])], [`羈絆 ${q[2]} 顆心`, `${hh}/${q[2]}`, Math.min(1, hh / q[2])]] as [string, string, number][])(EVO_REQ[sp.rarity ?? 0]);
     const lg = m.log;

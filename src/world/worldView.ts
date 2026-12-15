@@ -216,7 +216,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     camp.update(dt, time, camera);
     ruins.update(p, camera, time); landmarks.update(dt, p, camera, time);
     tutorial.update(rdt);
-    story.update(rdt, camera); chapter.update(rdt, camera); shino.update(dt, time, camera); emblem.update(dt, camera); sinkChunks.update(time);
+    story.update(rdt, camera); chapter.update(rdt, camera); shino.update(dt, rdt, time, camera); emblem.update(dt, camera); sinkChunks.update(time);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);

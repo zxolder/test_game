@@ -17,6 +17,7 @@ const MAT: Record<string, string> = {
   shardcrab: 'shard', stonehound: 'shard',
 };
 const BASE: Record<string, ItemDef> = {
+  rot_core: { name: '腐傘之核', icon: 'core', desc: '腐傘之王留下的核心，霧散了，裡面還留著半首歌。蕈音「憶歸」的素材。不能賣、不能換。' },
   fur: { name: '獸毛', icon: 'fur', desc: '獸類契獸掉的柔軟毛皮。之後用來做護具和寢具。' },
   scale: { name: '甲片', icon: 'scale', desc: '硬殼、鱗片類掉的甲片。之後用來強化柵欄和護甲。' },
   feather: { name: '羽毛', icon: 'feather', desc: '飛行類掉的羽毛。之後用來做箭矢和歸巢羽。' },

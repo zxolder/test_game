@@ -64,6 +64,10 @@ export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BE
 import { lordTitle } from '../world/lordTitle';
 /** a lord's shown title (腐傘之王 brings its own) */
 const ttl = (w: Wild) => w.title ?? lordTitle(w.lord!);
+/** by the camp fire: beasts get back 1% of max health a second (12/16: was 25%, a full heal in 4 s made sleeping pointless; the hero 2%) */
+const CAMP_HEAL = 0.01;
+/** the big 「C 締約！」 card shows once per save (the small tag over the head stays) */
+const cueShown = (set = false) => { try { if (set) localStorage.setItem('bf.tamecue', '1'); return !!localStorage.getItem('bf.tamecue'); } catch { return true; } };
 import { critPost, fxUpdate, heroWhirl, hitFx, hurtPost, koFx, koPost, shapeOf, windup, shatter, skillFx } from './hitFx';
 /** 壓扁回彈: a hit squashes the beast flat, then it springs back a little past its size */
 const squash = (g: THREE.Object3D, b: number, h: number) => { const k = Math.min(1, h), q = h <= 0 ? 0 : Math.min(1.5, h) * Math.cos((1 - k) * 9) * Math.exp(-(1 - k) * 2) * 0.22; g.scale.set(b * (1 + q), b * (1 - q), b * (1 + q)); };
@@ -257,6 +261,8 @@ export class Battle {
   onEnd?: (outcome: string) => void;
   /** set by the tutorial: during its fight/tame steps only the tutorial beast can be challenged */
   tutLock?: () => boolean;
+  /** set by the tutorial: false until its contract step (the 「C 締約」 cue waits for it) */
+  tameCue?: () => boolean;
   /** set by the tutorial: true before its 挑戰 step (12/15: no fights yet, wild beasts don't come at you; night raids still do) */
   tutCalm?: () => boolean;
   /** first-time hints as they become useful: tame (foe under 40%), ko (own beast falls), cmd, slash */
@@ -434,7 +440,7 @@ export class Battle {
   }
   /** 菇林憶歌: the lord's 50% moment (蕈音 transforms), and when the temporary ally fades */
   onBloom?: () => void;
-  onTempEnd?: () => void;
+  onTempEnd?: (at: THREE.Vector3) => void;
   /** 腐傘之王 at 70%: three fog 菌傘仔 Lv3 (AO) */
   private rotWave(t: Unit) {
     const p = t.c.root.position, sp = t.c.species;
@@ -453,14 +459,14 @@ export class Battle {
   }
   /** 菇林憶歌: a temporary ally beside the hero (lasts `sec`, or to the end of the fight; never drops below 1 hp).
    *  Level = your highest out of camp; stats of the given form; timed songs (seconds into its time). */
-  summonTemp(spId: string, form: number, sec: number, songs: number[]) {
+  summonTemp(spId: string, form: number, sec: number, songs: number[], at?: THREE.Vector3) {
     if (!this.active || this.outcome) return null;
     const lv = Math.max(1, ...this.party.filter(m => !m.stay).map(m => m.lv)), sp = spById(spId);
     const c = new Creature(sp, { level: lv, seed: 424242, form }), p = this.player.p;
-    c.root.position.set(p.x + 0.9, 0, p.z + 0.6); this.scene.add(c.root);
+    if (at) c.root.position.set(at.x, 0, at.z); else c.root.position.set(p.x + 0.9, 0, p.z + 0.6); this.scene.add(c.root);
     const u = this.unit(c, 0, -1, { form, apt: 1 });
     Object.assign(u, { temp: sec, undying: true, songs: [...songs], songT: 0, mana: 0 });
-    this.units.push(u); c.flash(1.6); this.sparks(c.root.position, '#9ff0a0', c.height * 0.5);
+    this.units.push(u);
     return u;
   }
   private tickTemp(u: Unit, dt: number) {
@@ -470,9 +476,9 @@ export class Battle {
     return false;
   }
   private dropTemp(u: Unit) {
-    this.sparks(u.c.root.position, '#9ff0a0', u.c.height * 0.5);
+    const at = u.c.root.position.clone();
     u.alive = false; u.bar.remove(); this.units = this.units.filter(o => o !== u); u.c.dispose();
-    this.onTempEnd?.();
+    this.onTempEnd?.(at);
   }
   private lordPhase2(t: Unit) {
     t.phase2 = true; t.rate *= 1.3;
@@ -859,13 +865,13 @@ export class Battle {
       let changed = false;
       for (const m of this.party) {
         const max = memberStats(m).max, before = m.hp;
-        m.hp = Math.min(max, m.hp + dt * (atCamp && !this.posting ? max * 0.25 : this.posting ? 0 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
+        m.hp = Math.min(max, m.hp + dt * (atCamp && !this.posting ? max * CAMP_HEAL : this.posting ? 0 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
         if (Math.round(m.hp) !== Math.round(before)) changed = true;
         m.c.root.rotation.z = m.hp > 0 || m.c.hasAct('down') ? 0 : 1.4;
       }
       const hb = this.hero.hp;
       // field: 2% a second once 5 s pass without being hit
-      if (this.hero.down <= 0) this.hero.hp = Math.min(this.hero.max, this.hero.hp + dt * (atCamp && !this.posting ? 25 : this.posting ? 0 : this.hero.calm >= 5 ? this.hero.max * 0.02 : 0));
+      if (this.hero.down <= 0) this.hero.hp = Math.min(this.hero.max, this.hero.hp + dt * (atCamp && !this.posting ? this.hero.max * 0.02 : this.posting ? 0 : this.hero.calm >= 5 ? this.hero.max * 0.02 : 0));
       if (Math.round(hb) !== Math.round(this.hero.hp)) changed = true;
       if (changed) this.renderParty();
     } else this.fight(dt, time);
@@ -928,15 +934,18 @@ export class Battle {
     (this.arena.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(time * 4) * 0.15;
     this.hint.style.display = '';
     const foes = this.units.filter(u => u.side === 1 && u.alive);
-    const low = foes.find(u => u.hp / u.max <= this.bindAt(u));
+    // only beasts you could really contract get the cue (no trial foes, night raiders, fog beasts, 腐傘之王),
+    // and not before the tutorial's contract step
+    const cueOk = this.tameCue?.() ?? true;
+    const low = foes.find(u => u.hp / u.max <= this.bindAt(u) && !!u.wild && !u.wild.trial && !u.wild.raid && !u.wild.shadow && !u.wild.rotKing && !u.c.fogged);
     this.hint.innerHTML = this.casting ? `締約施法中…（別走動、別被打中）`
       : `<kbd>Z</kbd> ${perk('slash') ? '投石／近身揮劍' : '投石'}${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
     // can be contracted now: a pulsing 「C 締約」 tag over its head, and the first time a big cue in the middle
-    if (low && !this.casting && this.cam) {
+    if (low && cueOk && !this.casting && this.cam) {
       const v = low.c.root.position.clone(); v.y += low.c.height + 0.95; v.project(this.cam);
       this.cTag.style.display = ''; this.cTag.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; this.cTag.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
       if (!this.cTag.isConnected) this.layer.appendChild(this.cTag);
-      if (!low.tameCue) { low.tameCue = true; const el = Object.assign(document.createElement('div'), { className: 'tamepop' }); el.innerHTML = `<b><kbd>C</kbd> 締約！</b><span>${low.c.name} 體力低於 40%，現在可以締約（要 1 個漿果）</span>`; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
+      if (!low.tameCue && !cueShown()) { low.tameCue = true; cueShown(true); const el = Object.assign(document.createElement('div'), { className: 'tamepop' }); el.innerHTML = `<b><kbd>C</kbd> 締約！</b><span>${low.c.name} 體力低於 40%，現在可以締約（要 1 個漿果）</span>`; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
     } else this.cTag.style.display = 'none';
     this.dodgeBag(dt); this.fillBench();
     if (this.spikeNear?.(this.center.x, this.center.z)) for (const u of this.units) if (u.side === 0 && u.alive && u.el === 'light') u.hp = Math.min(u.max, u.hp + u.max * 0.01 * dt);
