@@ -81,7 +81,7 @@ const GRADE_FRAG = /* glsl */ `
     vec3 hlT = mix(mix(vec3(1.05, 1.01, .93), vec3(1.12, .98, .82), uDusk), vec3(1.05, .98, .9), uNight);
     c *= mix(vec3(1.), shT, sh) * mix(vec3(1.), hlT, hl);
     c += vec3(.008, .014, .03) * uNight * (1. - l);
-    c *= mix(.6 - uNight * .08, 1., smoothstep(.95, .3, length((vUv - .5) * vec2(1.2, 1.))));
+    c *= mix(.6 - uNight * .08, 1., (1.-smoothstep(.3,.95, length((vUv - .5) * vec2(1.2, 1.)))));
     gl_FragColor = vec4(c, 1.);
   }`;
 
@@ -142,7 +142,7 @@ export function createStage(container: HTMLElement): Stage {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // battle effects (hitFx.ts): their own scene in a HalfFloat target, laid over the world before bloom
-  fxSetup(camera);
+  fxSetup(camera, scene);
   const fxRT = new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType });
   const combine = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tFx: { value: fxRT.texture } }, vertexShader: QUAD_VERT,
     fragmentShader: `uniform sampler2D tDiffuse,tFx;varying vec2 vUv;void main(){vec4 b=texture2D(tDiffuse,vUv);vec4 f=texture2D(tFx,vUv);gl_FragColor=vec4(b.rgb*(1.-f.a)+f.rgb,b.a);}` });

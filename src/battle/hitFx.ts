@@ -9,7 +9,8 @@ import * as THREE from 'three';
 export const fxScene = new THREE.Scene();
 let cam: THREE.Camera = new THREE.PerspectiveCamera();
 let lite = false;
-export function fxSetup(c: THREE.Camera) { cam = c; }
+let mainScene: THREE.Scene | null = null;
+export function fxSetup(c: THREE.Camera, sc?: THREE.Scene) { cam = c; if (sc) mainScene = sc; }
 export function fxLite(v: boolean) { lite = v; }
 /** post-process state read by stage.ts each frame */
 export const post = { chroma: 0, zoom: 0, flash: 0, desat: 0, red: 0, cx: 0.5, cy: 0.5 };
@@ -33,7 +34,7 @@ class PSys {
     const A = (k: string, n: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n); a.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, a); return a; };
     this.aP = A('iPos', 3); this.aV = A('iVel', 3); this.aC = A('iCol', 4); this.aM = A('iM', 4); geo.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
-      defines: add ? { ADDM: 1 } : {}, transparent: true, depthTest: false, depthWrite: false, ...(add ? ADD : NRM),
+      defines: add ? { ADDM: 1 } : {}, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, ...(add ? ADD : NRM),
       vertexShader: `attribute vec3 iPos,iVel;attribute vec4 iCol,iM;varying vec2 vUv;varying vec4 vC;varying float vS;
       void main(){vec4 c=modelViewMatrix*vec4(iPos,1.);vec2 vv=(modelViewMatrix*vec4(iVel,0.)).xy;float sp=length(vv);
       vec2 d=sp>1e-4?vv/sp:vec2(0.,1.);vec2 n=vec2(-d.y,d.x);float s=iM.x;float L=s*(1.+iM.y*sp);
@@ -42,7 +43,7 @@ class PSys {
       void main(){vec2 q=vUv*2.-1.;float r=length(q);float a;
       if(vS<.5)a=pow(max(0.,1.-r),2.);else if(vS<1.5)a=exp(-r*r*5.);
       else if(vS<2.5){float b=min(abs(q.x),abs(q.y));a=(b<.3&&max(abs(q.x),abs(q.y))<.9)?1.:0.;}
-      else if(vS<3.5)a=smoothstep(1.,.2,r)*.85;else{a=(abs(q.x)<.8&&abs(q.y)<.8)?1.:0.;}
+      else if(vS<3.5)a=(1.-smoothstep(.2,1.,r))*.85;else{a=(abs(q.x)<.8&&abs(q.y)<.8)?1.:0.;}
       a*=vC.a;a=min(a,1.);
       #ifdef ADDM
       gl_FragColor=vec4(vC.rgb*a,0.);
@@ -73,10 +74,12 @@ class PSys {
 }
 const padd = new PSys(5000, true), pnrm = new PSys(1500, false);
 
-type Upd = (k: number, o: THREE.Mesh & { setPts?: (p: THREE.Vector3[], w: number | ((x: number) => number)) => void }) => void;
-interface Fx { obj: THREE.Mesh; t: number; dur: number; upd: Upd }
+type Upd = (k: number, o: THREE.Mesh & { setPts?: (p: THREE.Vector3[], w: number | ((x: number) => number)) => void }, f: { t: number }) => void;
+interface Fx { obj: THREE.Mesh | null; t: number; dur: number; upd: Upd; main?: boolean }
 const fx: Fx[] = [];
-function addFx(obj: THREE.Mesh, dur: number, upd: Upd) { fxScene.add(obj); fx.push({ obj, t: 0, dur, upd }); }
+function addFx(obj: THREE.Mesh | null, dur: number, upd: Upd, main = false) { if (obj) (main && mainScene ? mainScene : fxScene).add(obj); fx.push({ obj, t: 0, dur, upd, main: main && !!mainScene }); }
+const later: { t: number; fn: () => void }[] = [];
+export function after(sec: number, fn: () => void) { later.push({ t: sec, fn }); }
 const C = (h: string) => new THREE.Color(h);
 const hot = (h: string, k: number) => C(h).multiplyScalar(k);
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -85,8 +88,8 @@ const bill = (o: THREE.Object3D) => o.quaternion.copy(cam.quaternion);
 const camR = () => new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), camU = () => new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
 
 const starFrag = `uniform float seed;void main(){vec2 q=vUv*2.-1.;float r=length(q);float an=atan(q.y,q.x);
-float rays=pow(abs(cos(an*3.+seed)),14.)*smoothstep(1.,.05,r)+pow(abs(cos(an*5.+seed*2.)),30.)*smoothstep(.8,.0,r)*.6;
-float core=exp(-r*r*14.);float ring=smoothstep(.07,0.,abs(r-k*.95))*(1.-k)*.8;
+float rays=pow(abs(cos(an*3.+seed)),14.)*(1.-smoothstep(.05,1.,r))+pow(abs(cos(an*5.+seed*2.)),30.)*(1.-smoothstep(.0,.8,r))*.6;
+float core=exp(-r*r*14.);float ring=(1.-smoothstep(0.,.07,abs(r-k*.95)))*(1.-k)*.8;
 float a=(rays*1.3+core*1.6+ring)*pow(1.-k,1.5);gl_FragColor=vec4(mix(col,vec3(1.),core*.7)*a*1.15,0.);}`;
 export function impactStar(p: THREE.Vector3, col: string, size: number) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fxMat(starFrag, { seed: { value: Math.random() * 6 } }));
@@ -95,7 +98,7 @@ export function impactStar(p: THREE.Vector3, col: string, size: number) {
 }
 const slashFrag = `uniform float prog;void main(){float an=atan(vP.y,vP.x);if(an<0.)an+=6.2832;float f=an/4.4;float r=length(vP.xy);float w=(r-.55)/.45;
 float body=smoothstep(prog-.55,prog,f)*step(f,prog);float thick=smoothstep(0.,1.,f)*.9+.1;
-float prof=smoothstep(1.-thick,1.-thick*.5,w)*smoothstep(1.02,.9,w);float edge=smoothstep(.8,.97,w);
+float prof=smoothstep(1.-thick,1.-thick*.5,w)*(1.-smoothstep(.9,1.02,w));float edge=smoothstep(.8,.97,w);
 float a=body*prof*(1.-smoothstep(.55,1.,k));gl_FragColor=vec4(mix(col,vec3(1.),edge)*a*2.6,0.);}`;
 export function slash(p: THREE.Vector3, col: string, size: number, rot: number) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 40, 1, 0, 4.4), fxMat(slashFrag, { prog: { value: 0 } }));
@@ -213,7 +216,7 @@ export interface HitOpts { crit?: boolean; skill?: boolean; adv?: boolean; foe?:
 export function hitFx(shape: Shape | 'none', p: THREE.Vector3, col: string, dir: THREE.Vector3, o: HitOpts = {}) {
   const sz = (o.foe ? 0.7 : 1) * (o.crit ? 1.25 : 1), ground = o.ground ?? 0;
   if (o.fog) col = '#8a9cff';
-  const star = (o.crit ? 2.1 : o.skill ? 1.5 : 1.2) * (o.adv ? 1.25 : 1) * (o.foe ? 0.7 : 1);
+  const star = (o.crit ? 2.1 : o.skill ? 0.8 : 1.2) * (o.adv ? 1.25 : 1) * (o.foe ? 0.7 : 1);
   switch (shape) {
     case 'claw': {
       const cross = o.sp === 'shadecat' || o.fog;
@@ -248,9 +251,13 @@ export function hurtPost() { if (!lite) post.red = 0.55; }
 let hold = false;
 export function fxUpdate(dt: number, gdt: number) {
   if (hold) { dt = gdt = 0.0001; }
+  for (const l of [...later]) if ((l.t -= dt) <= 0) { later.splice(later.indexOf(l), 1); l.fn(); }
   for (const f of [...fx]) {
-    f.t += dt; const k = Math.min(1, f.t / f.dur); f.upd(k, f.obj);
-    if (f.t >= f.dur) { fx.splice(fx.indexOf(f), 1); fxScene.remove(f.obj); f.obj.geometry.dispose(); (f.obj.material as THREE.Material).dispose(); }
+    f.t += dt; const k = Math.min(1, f.t / f.dur); f.upd(k, f.obj as THREE.Mesh, f);
+    if (f.t >= f.dur) {
+      fx.splice(fx.indexOf(f), 1); const o = f.obj; if (!o) continue;
+      o.removeFromParent(); o.traverse(c => { const m = c as THREE.Mesh; m.geometry?.dispose(); const mt = m.material; if (mt) (Array.isArray(mt) ? mt : [mt]).forEach(x => x.dispose()); });
+    }
   }
   padd.update(gdt); pnrm.update(gdt);
   for (const k of ['chroma', 'zoom', 'flash', 'red'] as const) post[k] = Math.max(0, post[k] - dt * (k === 'red' ? 1.8 : k === 'flash' ? 1 : k === 'zoom' ? 0.25 : 0.04));
@@ -258,4 +265,208 @@ export function fxUpdate(dt: number, gdt: number) {
   if (lite) { post.chroma = post.zoom = post.flash = post.desat = post.red = 0; }
 }
 export const fxBusy = () => fx.length + padd.count + pnrm.count > 0;
-(globalThis as unknown as { __fx: unknown }).__fx = { fxScene, post, n: () => [fx.length, padd.count, pnrm.count], star: impactStar, hold: (v: boolean) => { hold = v; } };
+(globalThis as unknown as { __fx: unknown }).__fx = { fxScene, post, n: () => [fx.length, padd.count, pnrm.count], star: impactStar, padd, pnrm, C, hold: (v: boolean) => { hold = v; }, step: (s: number) => { const h = hold; hold = false; for (let i = 0; i < s * 60; i++) fxUpdate(1 / 60, 1 / 60); hold = h; }, clear: () => { for (const f of fx) f.t = f.dur; later.length = 0; fxUpdate(0.001, 0.001); } };
+
+// ================================================================== B: skills (前搖 → 主體 → 命中), batch 1
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const pillarFrag = `uniform float A;void main(){float v=vUv.y;float band=.6+.4*sin(v*18.-t*10.);float edge=pow(abs(sin(vUv.x*3.1416)),.5);
+float a=pow(1.-v,1.6)*band*A*(.4+.6*edge);gl_FragColor=vec4(col*a*.75,0.);}`;
+/** 前搖: a light pillar on the caster and motes pulled in; ends early when `on()` turns false (interrupted) */
+export function windup(g: THREE.Vector3, h: number, col: string, dur: number, on: () => boolean, foe = false) {
+  const s = foe ? 0.7 : 1;
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.55 * s, 0.7 * s, 3.2 * s, 28, 1, true).translate(0, 1.6 * s, 0), fxMat(pillarFrag, { A: { value: 0 } }));
+  (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.position.copy(g);
+  let end = -1;
+  addFx(m, dur + 0.6, (_k, o, f) => {
+    const U = (o.material as THREE.ShaderMaterial).uniforms; if (end < 0 && (!on() || f.t >= dur)) end = f.t;
+    const a = end < 0 ? Math.min(1, f.t / 0.15) : Math.max(0, 1 - (f.t - end) / 0.25);
+    U.A.value = a; U.t.value = f.t; o.scale.set(1 + (1 - a) * 0.4, 1, 1 + (1 - a) * 0.4);
+    if (end < 0) for (let i = 0; i < 3; i++) {
+      const an = rnd(0, 6.28), r = rnd(1, 1.6) * s, q = V(g.x + Math.cos(an) * r, g.y + rnd(0, h * 1.4), g.z + Math.sin(an) * r);
+      padd.emit({ p: q, v: V(g.x - q.x, 0, g.z - q.z).multiplyScalar(4).setY(1.5), c: hot(col, 3), life: 0.25, s: 0.06, s1: 0.02, drag: 0, st: 2, sh: 1 });
+    }
+  });
+}
+/** 打斷: blue-white glass shards fly off */
+export function shatter(p: THREE.Vector3) {
+  for (let i = 0; i < 18; i++) padd.emit({ p, v: rv(rnd(2, 5)).setY(rnd(1, 4)), c: hot(i % 2 ? '#bfe6ff' : '#ffffff', 2.2), life: rnd(0.4, 0.7), s: 0.09, s1: 0.04, drag: 1, g: 9, st: 1, sh: 4 });
+  impactStar(p, '#bfe6ff', 1.4);
+}
+function ball(a: THREE.Vector3, b: THREE.Vector3, col: string, dur: number, arc: number, size: number, trail: (p: THREE.Vector3) => void) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fxMat(starFrag, { seed: { value: 0 } })); (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col);
+  addFx(m, dur, (k, o) => { bill(o); o.position.lerpVectors(a, b, k).y += Math.sin(k * Math.PI) * arc; o.scale.setScalar(size); (o.material as THREE.ShaderMaterial).uniforms.k.value = 0.15; o.rotateZ(k * 12); trail(o.position); });
+}
+function scorch(g: THREE.Vector3, R: number) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), fxMat(`void main(){vec2 q=vUv*2.-1.;float r=length(q);float an=atan(q.y,q.x);
+    float c=(1.-smoothstep(0.,.06,abs(fract(an*7./6.2832+r*.4+sin(r*9.)*.05)-.5)*r*2.))*step(r,k*1.4)+(1.-smoothstep(.0,.6,r))*.5;float a=min(1.,c)*(1.-smoothstep(.6,1.,r))*(1.-smoothstep(.7,1.,t));
+    gl_FragColor=vec4(vec3(.12,.08,.04)*a,a*.8);}`, {}, NRM));
+  m.position.set(g.x, g.y + 0.04, g.z); m.scale.setScalar(R);
+  addFx(m, 1.8, (k, o) => { const U = (o.material as THREE.ShaderMaterial).uniforms; U.k.value = Math.min(1, k * 8); U.t.value = k; });
+}
+function fireball(b: THREE.Vector3, size: number) {
+  const sph = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), fxMat(`void main(){float n=sin(vP.x*9.+t*14.)*sin(vP.y*8.-t*17.)*sin(vP.z*10.+t*9.);
+    float h=1.-k+n*.25;vec3 c=h>.85?vec3(1.,.7,.35)*.8:h>.6?vec3(1.,.4,.08)*.7:h>.35?vec3(.7,.16,.03)*.6:vec3(.3,.08,.02);
+    float a=smoothstep(k-.15,k+.05,.5+.5*n+.25)*(1.-k)*.6;gl_FragColor=vec4(c*a,0.);}`));
+  sph.position.copy(b);
+  addFx(sph, 0.55, (k, o, f) => { o.scale.setScalar(size * (0.2 + 0.75 * Math.pow(k, 0.35))); const U = (o.material as THREE.ShaderMaterial).uniforms; U.k.value = k; U.t.value = f.t; });
+}
+function flameCol(g: THREE.Vector3, s: number) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, 2.6, 20, 1, true).translate(0, 1.3, 0), fxMat(`void main(){float v=vUv.y;float n=sin(vUv.x*25.+v*6.-t*30.)*.5+.5;float n2=sin(vUv.x*13.-v*9.-t*22.)*.5+.5;
+    float h=(1.-v)*(.55+.45*n*n2);vec3 c=h>.6?vec3(1.,.85,.5)*1.6:h>.35?vec3(1.,.45,.1)*1.3:vec3(.8,.15,.03);float a=smoothstep(0.,.25,h)*(1.-k*k)*smoothstep(0.,.08,v+.02);
+    gl_FragColor=vec4(c*a*.9,0.);}`));
+  m.position.copy(g);
+  addFx(m, 0.55, (k, o, f) => { const U = (o.material as THREE.ShaderMaterial).uniforms; U.k.value = k; U.t.value = f.t; o.scale.set(s * (1 - k * 0.4), s * Math.min(1, f.t / 0.08) * (1 + k * 0.3), s * (1 - k * 0.4)); });
+}
+function jag(a: THREE.Vector3, b: THREE.Vector3, n: number, amp: number) {
+  const pts: THREE.Vector3[] = []; for (let i = 0; i < n; i++) { const k = i / (n - 1), p = a.clone().lerp(b, k); if (i && i < n - 1) p.add(rv(amp * Math.sin(k * Math.PI) + amp * 0.3)); pts.push(p); } return pts;
+}
+function zap(a: THREE.Vector3, b: THREE.Vector3, col: string, w = 0.11, dur = 0.38) {
+  const s = strip(14, col); let tt = 0;
+  addFx(s, dur, (k, o, f) => { if (f.t >= tt) { tt = f.t + 0.04; o.setPts!(jag(a, b, 14, 0.28), () => w * (1 - k * 0.6)); } A(o).value = (1 - k) * (0.7 + 0.3 * Math.random()); });
+}
+function blossom(g: THREE.Vector3) {
+  for (let i = 0; i < 8; i++) { const an = i / 8 * 6.28; pnrm.emit({ p: V(g.x, g.y + 0.15, g.z), v: V(Math.cos(an) * 1.6, 0.6, Math.sin(an) * 1.6), c: C(i % 2 ? '#ff9ab8' : '#ffd0e0'), life: 1, s: 0.24, s1: 0.14, drag: 3, g: -0.6, sh: 0, a: 1 }); }
+}
+/** a healed one: green glow rising, crosses among the motes */
+export function healFx(g: THREE.Vector3, h: number) {
+  for (let i = 0; i < 26; i++) { const an = rnd(0, 6.28), r = rnd(0.2, 0.7); padd.emit({ p: V(g.x + Math.cos(an) * r, g.y + rnd(0, h), g.z + Math.sin(an) * r), v: V(0, rnd(1.2, 2.4), 0), c: hot('#7cff8a', 2), life: rnd(0.6, 1), s: i % 3 ? 0.14 : 0.3, s1: 0.06, drag: 1, sh: i % 3 ? 1 : 2 }); }
+}
+function vines(g: THREE.Vector3, hold: number) {
+  const vineMat = new THREE.MeshLambertMaterial({ color: 0x3f8a2a }), leafMat = new THREE.MeshLambertMaterial({ color: 0x6fc040, side: THREE.DoubleSide });
+  for (let v = 0; v < 3; v++) {
+    const ph = v * 2.09, pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 10; i++) { const h = i / 10, an = ph + h * 4.2, r = 0.62 - h * 0.3; pts.push(V(Math.cos(an) * r, h * 1.15 - 0.15, Math.sin(an) * r)); }
+    const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.075, 6), m = new THREE.Mesh(geo, vineMat.clone());
+    for (let l = 2; l < 10; l += 2) { const lf = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.12), leafMat); lf.position.copy(pts[l]).multiplyScalar(1.15); lf.lookAt(0, pts[l].y, 0); lf.rotateZ(0.6); lf.scale.setScalar(0.01); lf.userData.at = l / 10; m.add(lf); }
+    m.position.copy(g); const full = geo.index!.count, dur = hold + 0.6;
+    addFx(m, dur, (_k, o, f) => {
+      const grow = Math.min(1, f.t / 0.22), wither = Math.max(0, (f.t - hold) / 0.6);
+      o.geometry.setDrawRange(0, Math.floor(full * grow / 6) * 6);
+      o.children.forEach(c => c.scale.setScalar(grow >= c.userData.at ? 1 - wither : 0.01));
+      (o.material as THREE.MeshLambertMaterial).color.setHex(0x3f8a2a).lerp(C('#7a5a30'), wither); o.position.y = g.y - wither * 0.5;
+      if (wither > 0 && Math.random() < 0.4) pnrm.emit({ p: g.clone().add(rv(0.4)).setY(g.y + rnd(0.3, 1)), v: V(rnd(-0.5, 0.5), -0.3, rnd(-0.5, 0.5)), c: C('#8aa040'), life: 0.8, s: 0.09, s1: 0.07, drag: 2, g: 1, sh: 4, a: 1 });
+    }, true);
+  }
+  for (let i = 0; i < 14; i++) pnrm.emit({ p: V(g.x, g.y + 0.1, g.z), v: rv(2).setY(rnd(1.5, 3)), c: C('#6a4a2a'), life: 0.6, s: 0.08, s1: 0.05, drag: 1, g: 10, sh: 4, a: 1 });
+}
+function shellDome(g: THREE.Vector3, R: number, col: string, hex: boolean, dur: number) {
+  const geo = hex ? new THREE.CylinderGeometry(R, R, R * 1.3, 6, 1, true).translate(0, R * 0.65, 0) : new THREE.SphereGeometry(R, 24, 16, 0, Math.PI * 2, 0, Math.PI / 1.8);
+  const m = new THREE.Mesh(geo, fxMat(hex ? `void main(){float e=smoothstep(.85,1.,abs(vUv.x*6.-floor(vUv.x*6.)-.5)*2.)+smoothstep(.9,1.,vUv.y)*.6;float a=(.18+e*.9)*(1.-k*k);gl_FragColor=vec4(col*a*1.4,0.);}`
+    : `void main(){float w=.5+.5*sin(vP.y*9.-t*4.+vP.x*3.);float e=pow(1.-abs(normalize(vP).y),3.);float a=(.03+.07*w+e*.2)*(1.-k);gl_FragColor=vec4(col*a,0.);}`));
+  (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.position.copy(g);
+  addFx(m, dur, (k, o, f) => { const U = (o.material as THREE.ShaderMaterial).uniforms; U.k.value = k; U.t.value = f.t; o.scale.setScalar(Math.min(1, f.t / 0.15)); o.rotation.y = f.t * 0.4; });
+}
+function taunt(g: THREE.Vector3, h: number) { // red 「!」 over a foe that turns on the shell
+  for (let i = 0; i < 4; i++) padd.emit({ p: V(g.x, g.y + h + 0.3 + i * 0.09, g.z), v: V(0, 0.4, 0), c: hot('#ff4a3a', 2.4), life: 0.7, s: i === 3 ? 0.07 : 0.05, s1: 0.05, drag: 2, sh: 4 });
+}
+function stars(g: THREE.Vector3, h: number, col: string) { // dizzy stars circling a stunned head
+  const c = g.clone().setY(g.y + h + 0.25);
+  addFx(null, 0.9, (_k, _o, f) => { for (let i = 0; i < 3; i++) { const an = f.t * 7 + i * 2.09; padd.emit({ p: V(c.x + Math.cos(an) * 0.35, c.y, c.z + Math.sin(an) * 0.35), c: hot(col, 2.4), life: 0.12, s: 0.08, s1: 0.05, sh: 2 }); } });
+}
+function ripples(a: THREE.Vector3, b: THREE.Vector3, col: string) { for (let i = 0; i < 4; i++) after(i * 0.07, () => shock(a.clone().lerp(b, (i + 1) / 4), col, 0.8, 0.4)); }
+
+export interface SkillCtx {
+  sp: string; col: string; foe: boolean;
+  /** caster feet / mid, target feet / mid */
+  ug: THREE.Vector3; um: THREE.Vector3; tg: THREE.Vector3; tm: THREE.Vector3; th: number;
+  /** everyone the skill hit (feet, height) and the ally it heals */
+  hits: { g: THREE.Vector3; h: number }[]; ally?: { g: THREE.Vector3; h: number }; heat?: number;
+}
+/** the skill's own look (B, batch 1). Returns false when the beast has no shape yet (the caller falls back to rings) */
+export function skillFx(x: SkillCtx): boolean {
+  const s = x.foe ? 0.7 : 1, up = (g: THREE.Vector3, h: number) => g.clone().setY(g.y + h * 0.55);
+  switch (x.sp) {
+    case 'emberfox': { // 焰尾爆: a fire fountain shoots up under the target (upright column)
+      const g = x.tg; shock(g, '#ff8a3a', 1.6 * s); flameCol(g, s);
+      addFx(null, 0.5, (k) => { for (let i = 0; i < 5; i++) padd.emit({ p: V(g.x + rnd(-0.3, 0.3) * s, g.y + rnd(0, 0.6), g.z + rnd(-0.3, 0.3) * s), v: V(rnd(-0.5, 0.5), rnd(4, 7) * (1 - k * 0.6) * s, rnd(-0.5, 0.5)), c: hot(i % 3 ? '#ff7a2a' : '#ffd070', 2.2), life: rnd(0.3, 0.5), s: 0.32 * s, s1: 0.08, drag: 2, g: 2, st: 0.8, sh: 1 }); });
+      smoke(V(g.x, g.y + 1.6 * s, g.z), '#40342c', 8, 1.5, 0.6); return true;
+    }
+    case 'hearthbadger': { // 爆炎: a lava ball arcs over, round blast + scorch; hotter = bigger
+      const heat = 1 + Math.min(0.3, (x.heat ?? 0) * 0.05);
+      ball(x.um, x.tm, '#ff7a2a', 0.3, 1.2, 0.9 * s, p => { for (let i = 0; i < 3; i++) padd.emit({ p: p.clone().add(rv(0.08)), v: rv(0.6), c: hot(i ? '#ff7a2a' : '#ffd070', 3), life: rnd(0.25, 0.45), s: 0.22 * s, s1: 0.03, drag: 2, g: -1.5 }); });
+      after(0.3, () => { fireball(x.tm, s * heat); impactStar(x.tm, '#ffb050', 2.4 * s); shock(x.tg, '#ff8a3a', 2.6 * s * heat); sparks(x.tm, '#ffa040', 40, 9); smoke(x.tm, '#40342c', 14, 2.5, 0.8); scorch(x.tg, 1.3 * heat); if (!x.foe) post.flash = Math.max(post.flash, 0.04); });
+      return true;
+    }
+    case 'sproutwing': { // 藤縛: a seed flies, the ground cracks, three solid vines hold the target, then wither; the weakest ally blooms
+      ball(x.um, x.tm, '#9be060', 0.3, 0.6, 0.45 * s, p => padd.emit({ p, v: rv(0.3), c: hot('#9be060', 1.6), life: 0.25, s: 0.1, s1: 0.02, drag: 2 }));
+      after(0.3, () => { scorch(x.tg, 1.3); vines(x.tg, 1.5); });
+      if (x.ally) { blossom(x.ally.g); healFx(x.ally.g, x.ally.h); }
+      return true;
+    }
+    case 'cloudlamb': { // 連鎖雷: a little rain cloud over its head, a bolt drops on the first, then jumps sideways
+      const cl = x.ug.clone().setY(x.um.y + 1.4);
+      for (let i = 0; i < 10; i++) pnrm.emit({ p: cl.clone().add(rv(0.35)), v: rv(0.2), c: C(i % 2 ? '#6a7080' : '#8a90a0'), life: 1, s: 0.3, s1: 0.45, drag: 3, sh: 3, a: 0.8 });
+      x.hits.forEach((h, i) => after(0.12 + i * 0.09, () => {
+        const top = h.g.clone().setY(h.g.y + 4), m = up(h.g, h.h);
+        if (i === 0) zap(top, m, '#ffe25a', 0.14 * s); else zap(up(x.hits[i - 1].g, x.hits[i - 1].h), m, '#ffe25a', 0.1 * s);
+        sparks(m, '#ffe25a', 10, 5); post.flash = Math.max(post.flash, x.foe ? 0 : 0.03);
+      }));
+      return true;
+    }
+    case 'voltrhino': { // 雷鳴衝: a thick sideways bolt from the charge, jumping through up to 3
+      let prev = x.um; x.hits.forEach((h, i) => after(i * 0.09, () => { const m = up(h.g, h.h); zap(prev.clone().setY(m.y), m, '#ffe25a', 0.16 * s); prev = m; dustCone(h.g, h.g.y, h.g.clone().sub(x.ug).setY(0).normalize(), 6); }));
+      return true;
+    }
+    case 'mossshell': { // 苔癒: petals drift to the ally, a flower opens at its feet, green cross rises
+      if (!x.ally) return false; const a = x.ally;
+      for (let i = 0; i < 10; i++) pnrm.emit({ p: x.um.clone().add(rv(0.3)), v: a.g.clone().sub(x.ug).multiplyScalar(1.6).setY(1.2), c: C(i % 2 ? '#ff9ab8' : '#ffd0e0'), life: 0.6, s: 0.1, s1: 0.08, drag: 1.5, g: 2, sh: 0, a: 1 });
+      after(0.35, () => { blossom(a.g); healFx(a.g, a.h); });
+      return true;
+    }
+    case 'staticmouse': { // 靜電: a crackling blue-white ball shell bursts round it; dizzy sparks on the ones it hits
+      shellDome(x.ug, 2.2 * s, '#bfe6ff', false, 0.3); sparks(x.um, '#dff4ff', 30, 8);
+      for (let i = 0; i < 6; i++) { const an = rnd(0, 6.28); zap(x.um, x.ug.clone().add(V(Math.cos(an) * 2.4 * s, 0.4, Math.sin(an) * 2.4 * s)), '#bfe6ff', 0.05, 0.2); }
+      for (const h of x.hits) stars(h.g, h.h, '#ffe25a');
+      return true;
+    }
+    case 'stonehound': { // 守門咆哮: three fan-shaped sound waves push forward; stars over the stunned
+      const dir = x.tg.clone().sub(x.ug).setY(0).normalize(), yaw = Math.atan2(dir.x, dir.z);
+      for (let i = 0; i < 3; i++) after(i * 0.1, () => {
+        const m = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32, 1, -0.7, 1.4).rotateX(-Math.PI / 2), fxMat(`void main(){gl_FragColor=vec4(col*(1.-k)*1.6,0.);}`));
+        (m.material as THREE.ShaderMaterial).uniforms.col.value = C('#e8dcc8'); m.position.copy(x.ug).setY(x.um.y); m.rotation.y = yaw - Math.PI / 2;
+        addFx(m, 0.45, (k, o) => { o.scale.setScalar((0.6 + k * 2.4) * s); (o.material as THREE.ShaderMaterial).uniforms.k.value = k; });
+      });
+      for (const h of x.hits) stars(h.g, h.h, '#ffe7a0');
+      return true;
+    }
+    case 'bubblefrog': { // 泡泡彈: one big bubble wraps the target, pops after 0.6 s; a puddle under it
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.75 * s, 24, 16), fxMat(`void main(){vec3 n=normalize(vP);float f=pow(1.-abs(n.z),2.5);float a=(.12+f*.9)*(1.-k*k*k);gl_FragColor=vec4(mix(col,vec3(1.),f*.5)*a*1.2,0.);}`));
+      (m.material as THREE.ShaderMaterial).uniforms.col.value = C('#8fd0ff'); m.position.copy(x.tm);
+      addFx(m, 0.6, (k, o) => { bill(o); o.scale.setScalar(Math.min(1, k * 6) * (1 + Math.sin(k * 30) * 0.03)); });
+      after(0.6, () => splash(x.tm, 'water', x.tg.y, s));
+      shock(x.tg, '#5ab0f0', 1.2 * s, 1.2);
+      return true;
+    }
+    case 'rippleduck': { // 漣漪彈: water rings run along the ground to the target, a water column there
+      ripples(x.ug, x.tg, '#8fd0ff');
+      after(0.3, () => { for (let i = 0; i < 24; i++) padd.emit({ p: x.tg.clone().setY(x.tg.y + 0.1), v: V(rnd(-0.6, 0.6), rnd(4, 6), rnd(-0.6, 0.6)), c: hot('#5ab0f0', 1.2), life: rnd(0.4, 0.7), s: 0.09, s1: 0.05, drag: 0.5, g: 12, st: 1.5 }); });
+      return true;
+    }
+    case 'fluffbun': { // 絨球旋風: a soft round fluff whirl (puffs, not lines), fluff drifting away
+      const g = x.tg;
+      addFx(null, 1.1, (k, _o, f) => {
+        for (let i = 0; i < 5; i++) { const h = rnd(0, 1), an = f.t * 9 + rnd(0, 6.28), r = (0.35 + h * 0.75) * s;
+          pnrm.emit({ p: V(g.x + Math.cos(an) * r, g.y + h * 2 * s * Math.min(1, k * 5), g.z + Math.sin(an) * r), v: V(-Math.sin(an) * 3.5, 0.8, Math.cos(an) * 3.5), c: C(i % 2 ? '#fffaf0' : '#d8f4ec'), life: 0.35, s: 0.16 + h * 0.12, s1: 0.28 + h * 0.2, drag: 1, sh: 3, a: 0.9 * (1 - k) }); }
+      });
+      for (let i = 0; i < 24; i++) pnrm.emit({ p: g.clone().setY(g.y + rnd(0.2, 1.6)), v: rv(2.5).setY(rnd(0.2, 1)), c: C('#fffdf6'), life: rnd(1.2, 1.8), s: 0.06, s1: 0.05, drag: 2.5, g: 0.4, sh: 0, a: 1 });
+      shock(g, '#e8fff8', 2.2 * s); return true;
+    }
+    case 'shardcrab': case 'tideshell': { // 硬殼 (amber hex rock plates) / 縮殼 (flowing water film); taunted foes get a red !
+      const crab = x.sp === 'shardcrab'; shellDome(x.ug, 1.1 * s, crab ? '#ffb040' : '#7cc8f8', crab, 1.6);
+      if (crab) for (let i = 0; i < 10; i++) pnrm.emit({ p: x.um.clone().add(rv(0.8)), v: x.um.clone().sub(x.um.clone().add(rv(0.8))).multiplyScalar(3), c: C('#9a8264'), life: 0.3, s: 0.12, s1: 0.06, drag: 0, sh: 4, a: 1 });
+      for (const h of x.hits) taunt(h.g, h.h);
+      return true;
+    }
+    case 'mushkin': { // 孢暗吸: a purple spore cloud over the target, motes flow back to the caster (the only skill that pulls back)
+      splash(x.tm, 'spore', x.tg.y, s * 1.4);
+      addFx(null, 0.8, () => { for (let i = 0; i < 3; i++) { const q = x.tm.clone().add(rv(0.3)); padd.emit({ p: q, v: x.um.clone().sub(q).multiplyScalar(2.4), c: hot('#c8a0ff', 2.6), life: 0.42, s: 0.07, s1: 0.03, drag: 0, st: 2, sh: 1 }); } });
+      return true;
+    }
+    case 'glowmoth': { // 螢光粉: a twinkling dust cloud settles slowly; the foes carry glints (weak)
+      const g = x.tg; addFx(null, 1.2, () => { for (let i = 0; i < 4; i++) padd.emit({ p: V(g.x + rnd(-1.6, 1.6) * s, g.y + rnd(1.4, 2.4), g.z + rnd(-1.6, 1.6) * s), v: V(0, -rnd(0.8, 1.4), 0), c: hot(i % 2 ? '#fff6b0' : '#ffe7a0', 2.6), life: rnd(0.8, 1.3), s: rnd(0.05, 0.1), s1: 0, drag: 0.5, sh: i % 3 ? 0 : 2 }); });
+      for (const h of x.hits) after(0.5, () => splash(up(h.g, h.h), 'glitter', h.g.y, 0.6));
+      return true;
+    }
+  }
+  return false;
+}

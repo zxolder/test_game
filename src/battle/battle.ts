@@ -60,7 +60,7 @@ const BEATS: Partial<Record<Element, Element[]>> = {
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 import { lordTitle } from '../world/lordTitle';
-import { critPost, fxUpdate, hitFx, hurtPost, koFx, koPost, shapeOf } from './hitFx';
+import { critPost, fxUpdate, hitFx, hurtPost, koFx, koPost, shapeOf, windup, shatter, skillFx } from './hitFx';
 /** 壓扁回彈: a hit squashes the beast flat, then it springs back a little past its size */
 const squash = (g: THREE.Object3D, b: number, h: number) => { const k = Math.min(1, h), q = h <= 0 ? 0 : Math.min(1.5, h) * Math.cos((1 - k) * 9) * Math.exp(-(1 - k) * 2) * 0.22; g.scale.set(b * (1 + q), b * (1 - q), b * (1 + q)); };
 import { MissileFx, type Missile } from './missile';
@@ -610,7 +610,7 @@ export class Battle {
       if (crit) critPost(hp);
     }
     this.float(t, `${dmg}`, crit ? '#ffd23a' : color, crit);
-    if (t.charge > 0) { t.charge = 0; t.mana = 50; this.float(t, '打斷！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.2); }
+    if (t.charge > 0) { t.charge = 0; t.mana = 50; this.float(t, '打斷！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.2); shatter(t.c.root.position.clone().setY(t.c.root.position.y + t.c.height * 0.6)); }
     if (t.hp <= 0) {
       this.ko(t);
       if (perk('x_kopower')) for (const u of this.units) if (u.side === 0 && u.alive) u.mana = Math.min(100, u.mana + 15);
@@ -1006,7 +1006,7 @@ export class Battle {
       // wind-up: foes 0.6 s with a "!" (a stone cancels it), allies 0.3 s with the skill name
       u.charge = u.side ? 0.6 : 0.3; u.target = t; if (u.side) this.onFoeCharge?.();
       this.float(u, u.side ? `！${u.skill}` : u.skill, u.side ? '#ff6a5a' : ELEMENT_INFO[u.el].color, true);
-      this.ring(u.c.root.position, ELEMENT_INFO[u.el].color, 1.1); sfx('charge');
+      windup(u.c.root.position.clone(), u.c.height, ELEMENT_INFO[u.el].color, u.charge + 0.5, () => u.alive && (u.charge > 0 || u.mana === 0) && this.active, !!u.side); sfx('charge');
       return;
     }
     u.mana += 25 * (u.cm?.energy ?? 1);
@@ -1033,6 +1033,20 @@ export class Battle {
     const foes = this.units.filter(o => o.side !== u.side && o.alive), at = (o: Unit) => o.c.root.position;
     sfx('skill');
     const kind = u.boss ? 'boss' : KIND[u.c.species.id] ?? 'burst';
+    if (!u.boss) {
+      const ug = at(u), tg = at(t), near = (c: THREE.Vector3, r: number) => foes.filter(o => at(o).distanceTo(c) < r);
+      const hitU = kind === 'chain' || kind === 'cloudchain' ? [...foes].sort((x, y) => at(x).distanceTo(tg) - at(y).distanceTo(tg)).slice(0, 3)
+        : kind === 'roar' ? near(ug, 2.6) : kind === 'shell' ? near(ug, 3) : kind === 'dust' ? near(tg, 2.4) : [t];
+      const al = kind === 'heal' || kind === 'vine' ? [...allies].sort((x, y) => x.hp / x.max - y.hp / y.max)[0] : undefined;
+      const hm = (o: Unit) => ({ g: at(o).clone(), h: o.c.height });
+      this.quiet = skillFx({ sp: u.c.species.id, col, foe: !!u.side, ug: ug.clone(), um: ug.clone().setY(ug.y + u.c.height * 0.5), tg: tg.clone(), tm: tg.clone().setY(tg.y + t.c.height * 0.55), th: t.c.height,
+        hits: hitU.map(hm), ally: al && hm(al), heat: u.heat });
+    }
+    try { this.castKind(u, t, kind, col, allies, foes, at); } finally { this.quiet = false; }
+  }
+  private quiet = false;
+  private later(sec: number, fn: () => void) { if (!this.quiet) return fn(); setTimeout(() => { if (this.active && !this.outcome) fn(); }, sec * 1000); }
+  private castKind(u: Unit, t: Unit, kind: string, col: string, allies: Unit[], foes: Unit[], at: (o: Unit) => THREE.Vector3) {
     if (kind === 'burst' || kind === 'boss') {
       this.ring(at(t), col, 2.2);
       for (const o of foes) if (at(o).distanceTo(at(t)) < 2) this.damage(u, o, u.atk * 1.8, true);
@@ -1078,14 +1092,14 @@ export class Battle {
       this.float(u, '全隊鼓舞', col);
     } else if (kind === 'kiln') {
       // 爆炎: 2 m round the target ×2.0 (the heat bonus counts)
-      this.ring(at(t), col, 2.2); const heat = 1 + Math.min(0.3, (u.heat ?? 0) * 0.05);
-      for (const o of foes) if (at(o).distanceTo(at(t)) < 2) this.damage(u, o, u.atk * 2 * heat, true);
+      this.ring(at(t), col, 2.2); const heat = 1 + Math.min(0.3, (u.heat ?? 0) * 0.05), c = at(t).clone();
+      this.later(0.3, () => { for (const o of foes) if (o.alive && at(o).distanceTo(c) < 2) this.damage(u, o, u.atk * 2 * heat, true); });
     } else if (kind === 'vine') {
       // 藤縛: heal the most hurt ally (×3.0), hit the target ×1.0 and root it for 2 s
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
       this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3);
-      this.ring(at(t), col, 1.2); this.damage(u, t, u.atk, true);
-      if (t.alive) { t.stun = Math.max(t.stun, 2); this.float(t, '定身', col); }
+      this.ring(at(t), col, 1.2);
+      this.later(0.3, () => { if (!t.alive) return; this.damage(u, t, u.atk, true); if (t.alive) { t.stun = Math.max(t.stun, 2); this.float(t, '定身', col); } });
     } else if (kind === 'cloudchain') {
       // 連鎖雷: up to 3 foes ×1.3 each
       let prev = u, hitN = 0;
@@ -1309,10 +1323,12 @@ export class Battle {
     }
   }
   private ring(at: THREE.Vector3, col: string, r: number) {
+    if (this.quiet) return;
     const m = new THREE.Mesh(ringGeo, glowMat(col, 2)); m.position.set(at.x, 0.45, at.z); this.scene.add(m);
     this.fx.push({ obj: m, life: 0.6, max: 0.6, tick: (k, o) => { o.scale.setScalar(r * (1.15 - k)); ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = k; } });
   }
   private bolt(a: THREE.Vector3, b: THREE.Vector3, col: string) {
+    if (this.quiet) return;
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= 8; i++) { const k = i / 8; pts.push(new THREE.Vector3(a.x + (b.x - a.x) * k + (i % 8 ? (Math.random() - 0.5) * 0.4 : 0), 0.6 + Math.sin(k * Math.PI) * 0.5 + (Math.random() - 0.5) * 0.3, a.z + (b.z - a.z) * k)); }
     const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: new THREE.Color(col).multiplyScalar(3), transparent: true }));
