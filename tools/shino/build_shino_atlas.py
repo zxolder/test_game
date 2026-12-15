@@ -122,7 +122,7 @@ glow = np.zeros_like(atlas); glow[..., 3] = 255
 Image.fromarray(atlas.astype(np.uint8), 'RGBA').save(os.path.join(A, 'shinoAtlas.png'), optimize=True)
 Image.fromarray(glow.astype(np.uint8), 'RGBA').save(os.path.join(A, 'shinoGlow.png'), optimize=True)
 sg = np.zeros_like(strip); sg[..., 3] = 255
-sgs = sg[CELL:CELL * 2]; sgs[..., :3][hotSkill] = strip[CELL:CELL * 2][..., :3][hotSkill]
+sgs = sg[CELL:CELL * 2]; sgs[..., :3][hotSkill] = strip[CELL:CELL * 2][..., :3][hotSkill] * [0.35, 0.55, 0.35]  # a soft green glow, not a white-out
 Image.fromarray(strip.astype(np.uint8), 'RGBA').save(os.path.join(A, 'shinoAction.png'), optimize=True)
 Image.fromarray(sg.astype(np.uint8), 'RGBA').save(os.path.join(A, 'shinoActionGlow.png'), optimize=True)
 print('scale', round(scale, 3), 'tallest', tall)
