@@ -59,9 +59,11 @@ const TRADES: { id: string; give: string; take: string; get: string; getName: st
   { id: 'fstone', give: 'stone:10,crystal:1', take: '石材 10＋晶石 1', get: 'fine_stone', getName: '紋石 1', max: 1 },
   { id: 'fwood', give: 'wood:10,crystal:1', take: '木材 10＋晶石 1', get: 'fine_wood', getName: '香木 1', max: 1 },
   { id: 'pure', give: 'crystal:10', take: '晶石 10', get: 'purecrystal', getName: '純晶 1', max: 1 },
+  // numbers AN: 雷晶碎片 / 碎空晶屑 5 → 1 晶石 (no direct exchange anywhere else)
+  { id: 'shard', give: 'loot:5', take: '雷晶碎片或碎空晶屑 5', get: 'crystal:1', getName: '晶石 1', max: 1 },
   { id: 'rglow', give: 'berry:10,crystal:3', take: '漿果 10＋晶石 3', get: 'recipe:glowcandy', getName: '食譜：螢光蜜糖', max: 1, note: '學會後在營火做' },
 ];
-const tradeCost = (t: { give: string }) => t.give.split(',').map(x => { const [r, k] = x.split(':'); return [r as 'wood', +k] as const; });
+const tradeCost = (t: { give: string }) => t.give.startsWith('loot:') ? [] : t.give.split(',').map(x => { const [r, k] = x.split(':'); return [r as 'wood', +k] as const; });
 const NPC_Q: Partial<Record<QId, NpcId>> = { kuri2: 'kuri', kuri3: 'kuri', ola1: 'ola' };
 const BOARD_POS = { x: CAMP.x + 4, z: CAMP.z };
 const EGG_POS = { x: CAMP.x + 108, z: CAMP.z + 10 };
@@ -257,13 +259,16 @@ export class Chapter {
     const inv = this.explore.inv;
     this.menu.innerHTML = `<h3>鈴姐的行商攤</h3><p>「這座島上沒有錢喔，拿東西來換～」每樣每天限換 1 次（歸巢羽 2 次）。</p>` + TRADES.map((t, i) => {
       if (t.get.startsWith('recipe:') && knowsRecipe(t.get.slice(7))) return '';
-      const used = this.s.trade!.n[t.id] ?? 0, have = tradeCost(t).every(([r, k]) => inv[r] >= k);
+      const used = this.s.trade!.n[t.id] ?? 0, have = t.give.startsWith('loot:') ? !!this.shardPick() : tradeCost(t).every(([r, k]) => inv[r] >= k);
       return `<div class="opt ${used >= t.max || !have ? 'off' : ''}" data-i="${i}"><kbd>${i + 1}</kbd>${t.take} → ${t.getName}<small>今天還能換 ${t.max - used} 次${t.note ? ` · ${t.note}` : ''}</small></div>`;
     }).join('') + `<p class="have">持有：木材 ${inv.wood}　石材 ${inv.stone}　漿果 ${inv.berry}　晶石 ${inv.crystal}</p><p><kbd>F</kbd> 關閉</p>`;
   }
+  /** the shard kind to trade: whichever has 5 (雷晶碎片 first) */
+  private shardPick() { const l = this.camp.bag.loot; return (l.voltshard ?? 0) >= 5 ? 'voltshard' : (l.rimdust ?? 0) >= 5 ? 'rimdust' : undefined; }
   private tradePick(i: number) {
     const t = TRADES[i]; if (!t) return;
     const used = this.s.trade!.n[t.id] ?? 0; if (used >= t.max) return this.camp.toast('今天這個換完了，明天再來', '#ffd27a');
+    if (t.give.startsWith('loot:')) { const p = this.shardPick(); if (!p) return this.camp.toast('雷晶碎片或碎空晶屑要有 5 個（同一種）', '#ff8a7a'); this.camp.bag.spendLoot(p, 5); }
     const lack = tradeCost(t).filter(([r, k]) => this.explore.inv[r] < k);
     if (lack.length) return this.camp.toast(`${lack.map(([r]) => ({ wood: '木材', stone: '石材', berry: '漿果', crystal: '晶石' } as Record<string, string>)[r]).join('、')}不夠`, '#ff8a7a');
     for (const [r, k] of tradeCost(t)) this.explore.spend(r, k);

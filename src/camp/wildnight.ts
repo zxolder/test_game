@@ -1,4 +1,5 @@
 import { FOG_HUE } from '../creatures/pixelBeast';
+import { glowLights } from '../world/landmarks';
 import { heightAt } from '../world/height';
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
@@ -75,7 +76,7 @@ export class WildNight {
 
   private safe(x: number, z: number) {
     if (Math.hypot(x - CAMP.x, z - CAMP.z) < CAMP_R) return true;
-    return this.torches.some(t => Math.hypot(x - t.x, z - t.z) < TORCH_R);
+    return this.torches.some(t => Math.hypot(x - t.x, z - t.z) < TORCH_R) || glowLights.some(g => Math.hypot(x - g.x, z - g.z) < g.r); // 發光菇叢 (AN)
   }
 
   /** Dawn: torches burn out and the shadows fade away. */

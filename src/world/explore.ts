@@ -13,6 +13,7 @@ import { CHUNK, Terrain, dirtness, forestness } from './terrain';
 import type { Wildlife } from './wildlife';
 import { BIOMES, CAMP, RINGS, biomeAt, waterAt, zoneAt } from './zones';
 import { inside } from './island';
+import { shrineBonus } from './landmarks';
 import { lordTitle } from './lordTitle';
 import { perk } from './heroPerks';
 import { gradeOf } from '../battle/aptitude';
@@ -80,6 +81,8 @@ const RICH_BASE: { type: Res; r: number; a: number }[] = ([
   { type: 'wood', r: 64, b: 248 }, { type: 'stone', r: 64, b: 108 }, { type: 'berry', r: 64, b: 186 },
   { type: 'wood', r: 100, b: 305 }, { type: 'stone', r: 126, b: 12 }, { type: 'crystal', r: 128, b: 80 }, { type: 'crystal', r: 128, b: 228 },
 ] as { type: Res; r: number; b: number }[]).map(o => ({ type: o.type, r: o.r, a: (o.b - 90) * Math.PI / 180 }));
+/** the fixed rich spots (landmark placement keeps clear of them) */
+export const richBase = () => RICH_BASE.map(b => ({ x: CAMP.x + Math.cos(b.a) * b.r, z: CAMP.z + Math.sin(b.a) * b.r }));
 interface RichSpec { id: string; type: Res; x: number; z: number; amount: number }
 
 function buildNode(type: Res, rng: Rng): THREE.Group {
@@ -213,7 +216,8 @@ export class Explore {
     const out: RichSpec[] = RICH_BASE.map((b, i) => {
       let r = b.r; const ax = Math.cos(b.a), az = Math.sin(b.a);
       while (r > 20 && inside(CAMP.x + ax * r, CAMP.z + az * r) < 10) r -= 4;
-      return { id: `rich${i}`, type: b.type, x: CAMP.x + ax * r, z: CAMP.z + az * r, amount: b.type === 'crystal' ? 1 : 3 };
+      const x = CAMP.x + ax * r, z = CAMP.z + az * r;
+      return { id: `rich${i}`, type: b.type, x, z, amount: (b.type === 'crystal' ? 1 : 3) + (shrineBonus(this.day()) && biomeAt(x, z) === 'moss' ? 1 : 0) }; // 古樹祠 (AN)
     });
     this.ruinSpots().forEach((s, i) => { if (s.lit) out.push({ id: `richR${i}`, type: i % 2 ? 'stone' : 'crystal', x: s.x + 4, z: s.z + 1, amount: i % 2 ? 2 : 1 }); });
     return out;

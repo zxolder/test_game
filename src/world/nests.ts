@@ -1,4 +1,5 @@
 import { sunk } from './sink';
+import { lmOn } from './landmarks';
 import * as THREE from 'three';
 import { SPECIES } from '../creatures/species';
 import { lordAptitude } from '../battle/aptitude';
@@ -317,7 +318,7 @@ export class Nests {
   markers(): MapMark[] {
     if (this.day() < 2) return [];
     return NESTS.map(n => this.has(n.biome)
-      ? { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_on' as const, always: perk('eye'), /* 慧眼: lords show through the fog */ name: `${lordTitle(n.biome)}（${BIOMES[n.biome].name}巢穴）` }
-      : { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_calm' as const, name: `${BIOMES[n.biome].name}巢穴（平靜中）` });
+      ? { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_on' as const, always: perk('eye') || lmOn('lookout'), /* 慧眼 / 觀景台: lords show through the fog */ name: `${lordTitle(n.biome)}（${BIOMES[n.biome].name}巢穴）` }
+      : { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_calm' as const, always: lmOn('lookout'), name: `${BIOMES[n.biome].name}巢穴（平靜中）` });
   }
 }

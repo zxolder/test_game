@@ -41,7 +41,7 @@ waterMat.onBeforeCompile = sh => {
     'vec3 transformed = vec3(position); transformed.y += sin(uTime * 1.3 + position.x * .7 + position.z * .5) * .025;');
 };
 /** A small landmark per zone: 風車殘骸 in the wind hills (bearing 35°, 66 m out). */
-const MILL = { x: CAMP.x + Math.sin(0.61) * 66, z: CAMP.z - Math.cos(0.61) * 66 };
+export const MILL = { x: CAMP.x + Math.sin(0.61) * 66, z: CAMP.z - Math.cos(0.61) * 66 };
 
 function leafBlob(vb: VoxelBuilder, rng: Rng, cx: number, cy: number, cz: number, r: number, s: number, color: (ny: number, nx: number, nz: number) => number, hole = 0.1) {
   for (let x = -r; x <= r; x += s) for (let y = -r; y <= r; y += s) for (let z = -r; z <= r; z += s) {
