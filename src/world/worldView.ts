@@ -1,4 +1,5 @@
 import { mountDock } from '../core/dock';
+import { mountBook } from '../core/book';
 import { weather, type Weather } from './weather';
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
@@ -65,6 +66,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   battle.onHint = k => { if (tipHeld() || hinted.has('b_' + k) || document.body.classList.contains('talking')) return; hinted.add('b_' + k); tipOnce('b_' + k, 'side'); }; // first fight: a short card that stops time until read
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => toast(t, c, 2200) });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
+  ruins.hook = { battle, wild, day: () => camp.day }; ruins.player = () => player.p; battle.onEnd = o => ruins.ended(o);
   wild.hour = () => camp.hour; wild.day = () => camp.day;
   explore.ruinSpots = () => ruins.sites;
   explore.day = () => camp.day;
@@ -130,7 +132,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     cam.yawT -= (e.clientX - drag.x) * mouseSens(); cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
     drag = { x: e.clientX, y: e.clientY };
   });
-  mountQuickbar(); logClock(() => ({ day: camp.day, at: `${String(Math.floor(camp.hour)).padStart(2, '0')}:${String(Math.floor((camp.hour % 1) * 60)).padStart(2, '0')}` }));
+  mountQuickbar(); mountBook(); logClock(() => ({ day: camp.day, at: `${String(Math.floor(camp.hour)).padStart(2, '0')}:${String(Math.floor((camp.hour % 1) * 60)).padStart(2, '0')}` }));
   addEventListener('keydown', e => {
     if (e.code !== 'KeyO' || e.repeat || dexOpen() || menu.paused || story.dialog.open) return;
     toggleLog();

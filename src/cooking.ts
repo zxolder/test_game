@@ -71,5 +71,7 @@ export function likeText(sp: string) { if (!likeKnown(sp)) return '???'; const f
 
 /** an offering in the contract list */
 export interface Offer { id: string; icon: string; name: string; tier: 0 | 1 | 2; n: number; berry: boolean; spend: () => void }
+/** each dish's own contract base (numbers AJ, 12/15; berries stay at TIER_BASE[0] 35%) */
+export const DISH_RATE: Record<string, number> = { honeyroast: 0.5, mosssalad: 0.5, saltshroom: 0.55, chilistew: 0.6, algasoup: 0.6, voltpudding: 0.65, glowcandy: 0.65, mosstart: 0.7, nightrice: 0.75, bonebroth: 0.75, skyporridge: 0.8 };
 export const TIER_BASE = [0.35, 0.45, 0.55], TIER_CAP = [4, 8, 14], TIER_NAME = ['漿果', '營火料理', '食譜料理'];
 export const offerTier = (d: DishDef): 1 | 2 => (d.recipe ? 2 : 1);

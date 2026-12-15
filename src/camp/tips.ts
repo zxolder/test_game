@@ -11,8 +11,9 @@ export const TIPS: Record<string, { t: string; d: string[] }> = {
   b_ko: { t: '契獸倒下了', d: ['倒下的契獸會退場，回營火旁休息就會恢復', '全隊都倒下會被送回營地'] },
   b_cmd: { t: '指令', d: ['紋章盤點亮的指令，戰鬥中按 <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 使用（右下角看冷卻）'] },
   b_slash: { t: '焰劍斬', d: ['離敵人 2 m 內按 <kbd>Z</kbd>，改成揮劍'] },
-  feed: { t: '契獸每天要吃漿果', d: ['<span class="ic">🫐</span><span>從第 2 天起，每天早上 06:00 <em>每隻契獸吃 1 顆漿果</em>（先扣資源，再扣蜜漿果）</span>', '<span class="ic">🥣</span><span>沒吃到的契獸當天<em>攻擊、最大生命 −15%</em>，連續兩天 −30%；隔天吃到就恢復</span>', '<span class="ic">★</span><span>漿果不夠時：出營隊伍先吃，再來是防守點、其他契獸。按 <kbd>Tab</kbd> 可以設「優先餵食」或改吃料理</span>'] },
+  feed: { t: '契獸每天要吃漿果', d: ['<span class="ic">🫐</span><span>從第 2 天起，每天早上 06:00 契獸要吃漿果：<em>每隻 1 份，Lv5、Lv10 各 +1，少見以上 +1</em></span>', '<span class="ic">🍯</span><span><em>稀有以上</em>要吃蜜漿果或料理，只吃普通漿果算半飽（−15%，夥伴前 3 天例外）</span>', '<span class="ic">🥣</span><span>沒吃到的契獸當天<em>攻擊、最大生命 −15%</em>，連續兩天 −30%；隔天吃到就恢復</span>', '<span class="ic">★</span><span>漿果不夠時：出營隊伍先吃，再來是防守點、其他契獸。按 <kbd>Tab</kbd> 可以設「優先餵食」或改吃料理</span>'] },
   hunger: { t: '有契獸餓肚子了', d: ['<span class="ic">🥣</span><span>頭上或名字旁有<em>空碗</em>的契獸今天沒吃到：攻擊、最大生命 −15%（連續兩天 −30%）</span>', '<span class="ic">🫐</span><span>多採漿果、蓋漿果田，或少帶幾隻契獸；黃昏時鐘下方會寫明早需要幾顆</span>', '<span class="ic">★</span><span><kbd>Tab</kbd> 總覽可以設「優先餵食」，或讓牠改吃料理（全能力 +5%，喜歡的 +10%）</span>'] },
+  subs: { t: '替補要事先指定', d: ['<span class="ic">⚔</span><span>每個防守點有<em>站點＋替補 1、替補 2</em>；站點的契獸倒下時先上替補 1，不行再上替補 2</span>', '<span class="ic">★</span><span>走到防守點按 <kbd>F</kbd>，或在 <kbd>Tab</kbd> 總覽的「防守配置」一次排完。出營隊伍也有自己的替補 1、2</span>', '<span class="ic">☾</span><span>每隻替補每晚只上一次，<em>沒被指派的留守契獸不會上場</em>；名單用完那個位置就空著</span>'] },
   move: { t: '移動建築', d: ['點地面放下，移動免費', '入夜後建築鎖住，天亮再移'] },
 };
 const KEY = 'bf.tips';

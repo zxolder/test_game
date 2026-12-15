@@ -50,7 +50,7 @@ export class Beacons {
         else if (/^Digit[1-9]$/.test(e.code)) { e.stopImmediatePropagation(); this.place(+e.code.slice(5) - 1); }
         return;
       }
-      if (e.code === 'KeyV' && !this.battle.active) { if ((this.openDay?.() ?? 9) < 3) return this.ui.toast('派駐信標第 3 天開放', '#ffd27a'); this.openPicker(); }
+      if (e.code === 'KeyV' && !this.battle.active) { if ((this.openDay?.() ?? 9) < 2) return this.ui.toast('派駐信標第 2 天開放', '#ffd27a'); this.openPicker(); }
       if (e.code === 'KeyF' && this.near && !this.battle.active) this.takeEarly(this.near);
     }, true);
   }

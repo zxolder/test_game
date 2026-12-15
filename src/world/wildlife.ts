@@ -1,3 +1,4 @@
+import { FOG_HUE } from '../creatures/pixelBeast';
 import { sunk } from './sink';
 import * as THREE from 'three';
 import { Rng, seedOf } from '../core/rng';
@@ -14,7 +15,7 @@ import { dexSee } from '../dex';
 
 const RADIUS = 2;
 export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number;
-  /** placed by the tutorial (kept until beaten) */ tut?: boolean; /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number }; /** the tower's guardian / the legendary at the cloud falls (fixed encounters) */ guard?: 'tower' | 'seraph' }
+  /** placed by the tutorial (kept until beaten) */ tut?: boolean; /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number }; /** the tower's guardian / the legendary at the cloud falls (fixed encounters) */ guard?: 'tower' | 'seraph'; /** 野怪成群 (numbers AC-2): a pack follower keeps within 3 m of its leader */ lead?: Wild; /** 遺跡試煉: no drops, no contract, never stays behind; guardian health × */ trial?: boolean; hpMul?: number }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
@@ -71,14 +72,22 @@ export class Wildlife {
       for (let i = 0; i < n; i++) {
         const x = cx * CHUNK + rng.range(1, CHUNK - 1), z = cz * CHUNK + rng.range(1, CHUNK - 1);
         if (!this.terrain.isOpen(x, z) || Math.hypot(x - 6, z - 6) < 6 || sunk(x, z)) continue;
-        const sp = speciesFor(x, z, rng, this.hour());
-        // day 1 near camp: no +1 (a gentler first day)
-        const zn = zoneAt(x, z), [lo, hi] = zn.lv, up = rng.next() < 0.35 && (zn.tier >= 1 || this.day() >= 2);
-        const level = Math.min(hi, lo + (up ? 1 : 0));
-        const c = new Creature(sp, { level, seed: seedOf(cx, cz, i), shiny: rng.next() < 0.03 });
-        c.root.position.set(x, 0, z); c.root.rotation.y = rng.range(0, 6.28);
-        this.scene.add(c.root);
-        this.list.push({ c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: x, tz: z, speed: 0, home: biomeAt(x, z), apt: aptitude(c.seed, this.boost(biomeAt(x, z))) });
+        // 野怪成群 (numbers AC): the middle ring sometimes brings a second beast, the outer ring and 碎空之緣 always come in 2–3
+        const zn = zoneAt(x, z), extra = zn.tier === 1 ? (rng.next() < 0.4 ? 1 : 0) : zn.tier >= 2 ? (rng.next() < 0.6 ? 1 : 2) : 0;
+        let leader: Wild | undefined;
+        for (let j = 0; j <= extra; j++) {
+          let bx = x, bz = z;
+          if (j) { const a = rng.range(0, 6.28), r = rng.range(1.4, 2.8); bx = x + Math.cos(a) * r; bz = z + Math.sin(a) * r; if (!this.terrain.isOpen(bx, bz) || sunk(bx, bz)) continue; }
+          const sp = speciesFor(bx, bz, rng, this.hour());
+          // day 1 near camp: no +1 (a gentler first day)
+          const [lo, hi] = zn.lv, up = rng.next() < 0.35 && (zn.tier >= 1 || this.day() >= 2);
+          const level = Math.min(hi, lo + (up ? 1 : 0));
+          const c = new Creature(sp, { level, seed: seedOf(cx, cz, j ? 100 + i * 4 + j : i), shiny: rng.next() < 0.03 });
+          c.root.position.set(bx, 0, bz); c.root.rotation.y = rng.range(0, 6.28);
+          this.scene.add(c.root);
+          const w: Wild = { c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: bx, tz: bz, speed: 0, home: biomeAt(bx, bz), apt: aptitude(c.seed, this.boost(biomeAt(bx, bz))), lead: leader };
+          this.list.push(w); if (!j) leader = w;
+        }
       }
     }
     // despawn far chunks
@@ -114,8 +123,8 @@ export class Wildlife {
   }
 
   /** A beast placed by the world (nest lords and their kin, frogs by rain puddles). */
-  spawnAt(sp: Species, level: number, x: number, z: number, o: Partial<Wild> = {}): Wild {
-    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), evolved: !!o.lord });
+  spawnAt(sp: Species, level: number, x: number, z: number, o: Partial<Wild> = {}, fog = false): Wild {
+    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), evolved: !!o.lord, ...(fog ? { fog: FOG_HUE[1] } : {}) });
     c.root.position.set(x, 0, z); c.root.rotation.y = Math.random() * 6.28; this.scene.add(c.root);
     const home = biomeAt(x, z);
     const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'idle', t: 1 + Math.random() * 2, tx: x, tz: z, speed: 0, home, apt: aptitude(c.seed, this.boost(home)), ...o };
@@ -153,13 +162,17 @@ export class Wildlife {
       }
     }
     let speed = 0;
+    // a pack follower whose leader is gone (beaten, contracted) is on its own; one that strayed past 3 m heads back
+    if (w.lead && !this.list.includes(w.lead)) w.lead = undefined;
+    const lp = w.lead?.c.root.position;
+    if (lp && w.state === 'idle' && Math.hypot(lp.x - p.x, lp.z - p.z) > 3) w.t = -1;
     if (w.state === 'idle' || w.state === 'watch') {
       w.t -= dt;
       if (w.state === 'watch') turnTo(g, Math.atan2(-dx, -dz), dt * 4);
       if (w.t < 0) {
         w.state = 'idle';
         for (let k = 0; k < 6; k++) {
-          const tx = p.x + (Math.random() - 0.5) * 8, tz = p.z + (Math.random() - 0.5) * 8;
+          const tx = lp ? lp.x + (Math.random() - 0.5) * 3.2 : p.x + (Math.random() - 0.5) * 8, tz = lp ? lp.z + (Math.random() - 0.5) * 3.2 : p.z + (Math.random() - 0.5) * 8;
           if (this.terrain.isOpen(tx, tz) && homeOk(tx, tz)) { w.tx = tx; w.tz = tz; w.state = 'move'; break; }
         }
         w.t = 1 + Math.random() * 4;
