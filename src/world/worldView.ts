@@ -24,7 +24,7 @@ import { Wildlife } from './wildlife';
 import { Chapter } from '../story/chapter';
 import { Story } from '../story/story';
 import { Emblem } from './emblem';
-import { sunkEast, sunkWest } from './sink';
+import { sunk, sunkEast, sunkWest } from './sink';
 import { SinkChunks } from './sinkChunks';
 import { GameMenu } from '../core/menu';
 import { music } from '../core/music';
@@ -76,7 +76,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     wood: () => explore.inv.wood, spendWood: n => explore.spend('wood', n),
     hasDish: () => Object.keys(camp.bag.loot).find(k => k.startsWith('dish_') && camp.bag.loot[k] > 0),
     lightOut: () => battle.party.some(m => !m.stay && !m.away && m.hp > 0 && m.c.species.element === 'light'),
-    learn: r => learnRecipe(r), revealAt: (x, z, r) => explore.revealAt(x, z, r), wild, busy: () => battle.active || document.body.classList.contains('talking'), tip: id => tipOnce(id),
+    hintOk: id => id !== 'light' || (story.seen('c1_ola_meet') && !tutorial.on), learn: r => learnRecipe(r), revealAt: (x, z, r) => explore.revealAt(x, z, r), wild, busy: () => battle.active || document.body.classList.contains('talking'), tip: id => tipOnce(id),
   };
   battle.spikeNear = spikeNear; (window as unknown as { __lm: Landmarks }).__lm = landmarks;
   ruins.hook = { battle, wild, day: () => camp.day }; ruins.player = () => player.p; battle.onEnd = o => ruins.ended(o);
@@ -94,7 +94,13 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
   let slowT = 0;
-  const tutorial = new Tutorial({ camp, battle, explore, wild, player, story, ruins, slow: sec => { slowT = sec; } });
+  const tutorial = new Tutorial({ camp, battle, explore, wild, player, story, ruins, slow: sec => { slowT = sec; }, open: (x, z) => terrain.isOpen(x, z) && !sunk(x, z) });
+  // 開場順序 (12/15): no ruin trial before meeting 歐拉, nor while the tutorial is still on its earlier steps;
+  // the maps ring 歐拉's lighthouse until then, and no other fight starts between a trial's waves
+  const metOla = () => story.seen('c1_ola_meet') || ruins.count > 0;
+  ruins.gate = () => !metOla() ? '先去燈塔找歐拉（金色光柱）問問這座島的事' : tutorial.ruinGate();
+  explore.goal = () => !metOla() ? { x: story.olaAt.x, z: story.olaAt.z, cat: 'npc', icon: 'lighthouse', name: '燈塔小屋・歐拉' } : tutorial.mapGoal();
+  battle.hold = () => ruins.trialOn;
   camp.attachHouse(house);
   camp.onNote = t => story.dialog.play([['旁白', t]], [], () => {}, () => {});
   // old house desk: unread diary pages first, otherwise all of them again
@@ -210,7 +216,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);
     const fc = battle.focus; // during a fight, frame the whole ring instead of just the player
-    cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, rdt * (fc ? 2.5 : 5)));
+    cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, p.y + 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, rdt * (fc ? 2.5 : 5)));
     // inside the old house: pull in close (the roof and upper floor fade out in house.ts)
     houseK += ((inHouse(p.x, p.z, -0.3) ? 1 : 0) - houseK) * Math.min(1, rdt * 4);
     // placing fences: rise over the camp so the whole 10–18 m ring is in view
@@ -219,8 +225,10 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     const tg = wideK > 0.001 ? campC.set(CAMP.x, heightAt(CAMP.x, CAMP.z) + 1, CAMP.z).lerp(cam.target, 1 - wideK) : cam.target;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     camera.position.set(tg.x + Math.sin(cam.yaw) * cp * dist, tg.y + sp * dist, tg.z + Math.cos(cam.yaw) * cp * dist);
+    { const gy = heightAt(camera.position.x, camera.position.z) + 0.8; if (camera.position.y < gy) camera.position.y = gy; } // never dip under the ground
     camera.lookAt(tg);
-    if (battle.shake > 0) { const s = battle.shake * 0.35; camera.position.add(tmp.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
+    if (battle.shake > 0) { const s = battle.shake * battle.shake * 0.6, t = performance.now() / 1000; camera.position.add(tmp.set(Math.sin(t * 53) * s, Math.sin(t * 47 + 1) * s, Math.sin(t * 41 + 2) * s)); }
+    if (battle.kick.lengthSq() > 1e-6) camera.position.add(battle.kick); // pushed along the last hit
     stage.sunFollow(p.x, p.z);
     // particles
     for (let i = 0; i < POLLEN; i++) {
@@ -250,6 +258,6 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     stage.render();
     requestAnimationFrame(frame);
   }
-  (window as any).__game = { music, menu, player, house, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter, emblem }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
+  (window as any).__game = { stage, music, menu, player, house, cam, keys, terrain, explore, wild, battle, camp, ruins, islandR, story, chapter, emblem }; (window as any).__h = heightAt; (window as any).__setWx = (w: Weather) => { weather.now = w; };
   frame();
 }

@@ -1,5 +1,8 @@
+import { fxScene, fxSetup, fxLite, post, fxBusy } from '../battle/hitFx';
+import { onSettings, renderRatio, settings } from './settings';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import * as THREE from 'three';
-import { initSafeGfx } from './safeGfx';
+import { initSafeGfx, safeGfx } from './safeGfx';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -55,16 +58,21 @@ const SKY_FRAG = /* glsl */ `
   }`;
 
 const TILT_FRAG = /* glsl */ `
-  uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uFocus; uniform float uStrength; varying vec2 vUv;
+  uniform sampler2D tDiffuse, tHalf; uniform vec2 uRes; uniform float uFocus; uniform float uStrength; varying vec2 vUv;
   void main(){
     float d = vUv.y - uFocus;
     float b = (d > 0. ? smoothstep(.2, .58, d) * 6. : smoothstep(.22, .5, -d) * 9.) * uStrength;
-    vec4 acc = texture2D(tDiffuse, vUv); float w = 1.;
-    if (b > .3) for (int i = 1; i < 24; i++) {
-      float a = float(i) * 2.39996; float r = sqrt(float(i) / 24.);
-      acc += texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * r * b / uRes); w += 1.;
+    vec4 acc = texture2D(tDiffuse, vUv); 
+    // the blur reads a half-size copy (bilinear = a free 2x2 blur), so 8 taps cover what 24 did
+    if (b > .3) {
+      vec4 bl = vec4(0.);
+      for (int i = 0; i < 8; i++) {
+        float a = float(i) * 2.39996 + .7; float r = sqrt((float(i) + .5) / 8.);
+        bl += texture2D(tHalf, vUv + vec2(cos(a), sin(a)) * r * b * 1.15 / uRes);
+      }
+      acc = mix(acc, bl / 8., smoothstep(.3, 1.2, b));
     }
-    gl_FragColor = acc / w;
+    gl_FragColor = acc;
   }`;
 
 const GRADE_FRAG = /* glsl */ `
@@ -80,7 +88,7 @@ const GRADE_FRAG = /* glsl */ `
     vec3 hlT = mix(mix(vec3(1.05, 1.01, .93), vec3(1.12, .98, .82), uDusk), vec3(1.05, .98, .9), uNight);
     c *= mix(vec3(1.), shT, sh) * mix(vec3(1.), hlT, hl);
     c += vec3(.008, .014, .03) * uNight * (1. - l);
-    c *= mix(.6 - uNight * .08, 1., smoothstep(.95, .3, length((vUv - .5) * vec2(1.2, 1.))));
+    c *= mix(.6 - uNight * .08, 1., (1.-smoothstep(.3,.95, length((vUv - .5) * vec2(1.2, 1.)))));
     gl_FragColor = vec4(c, 1.);
   }`;
 
@@ -107,7 +115,7 @@ export interface Stage {
 
 export function createStage(container: HTMLElement): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(renderRatio());
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -140,26 +148,54 @@ export function createStage(container: HTMLElement): Stage {
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 0.92));
+  // battle effects (hitFx.ts): their own scene in a HalfFloat target, laid over the world before bloom
+  fxSetup(camera, scene);
+  const fxRT = new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType });
+  const combine = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tFx: { value: fxRT.texture } }, vertexShader: QUAD_VERT,
+    fragmentShader: `uniform sampler2D tDiffuse,tFx;varying vec2 vUv;void main(){vec4 b=texture2D(tDiffuse,vUv);vec4 f=texture2D(tFx,vUv);gl_FragColor=vec4(b.rgb*(1.-f.a)+f.rgb,b.a);}` });
+  composer.addPass(combine);
+  // bloom works at half size (it is a soft glow anyway)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.45, 0.5, 0.92), bloomSize = bloom.setSize.bind(bloom);
+  bloom.setSize = (w: number, h: number) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+  composer.addPass(bloom);
+  const hitPass = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uChroma: { value: 0 }, uZoom: { value: 0 }, uC: { value: new THREE.Vector2(0.5, 0.5) }, uFlash: { value: 0 }, uDesat: { value: 0 }, uRed: { value: 0 } }, vertexShader: QUAD_VERT,
+    fragmentShader: `uniform sampler2D tDiffuse;uniform float uChroma,uZoom,uFlash,uDesat,uRed;uniform vec2 uC;varying vec2 vUv;
+    void main(){vec2 d=vUv-uC;vec3 c=vec3(0.);for(int i=0;i<8;i++){float t=float(i)/7.;vec2 uv=vUv-d*uZoom*t;
+    c+=vec3(texture2D(tDiffuse,uv+d*uChroma).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv-d*uChroma).b);}c/=8.;
+    c=mix(c,vec3(dot(c,vec3(.3,.59,.11))),uDesat);c+=uFlash;float v=smoothstep(.35,.85,length(vUv-.5)*1.3);float vr=smoothstep(.55,1.05,length(vUv-.5)*1.4);c=mix(c,vec3(.7,.02,0.),uRed*vr*.8);gl_FragColor=vec4(c,1.);}` });
+  composer.addPass(hitPass); hitPass.enabled = false;
+  const halfRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const copyQ = new FullScreenQuad(new THREE.MeshBasicMaterial());
   const tilt = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uFocus: { value: 0.4 }, uStrength: { value: 1 } },
+    uniforms: { tDiffuse: { value: null }, tHalf: { value: halfRT.texture }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uFocus: { value: 0.4 }, uStrength: { value: 1 } },
     vertexShader: QUAD_VERT, fragmentShader: TILT_FRAG,
   });
+  // tilt-shift: first a half-size copy of the frame for the blur taps (skipped when the blur is off)
+  const tiltRender = tilt.render.bind(tilt);
+  tilt.render = (r, wb, rb, dt, mask) => {
+    if (tilt.uniforms.uStrength.value > 0.01) { (copyQ.material as THREE.MeshBasicMaterial).map = rb.texture; r.setRenderTarget(halfRT); copyQ.render(r); }
+    tilt.uniforms.tHalf.value = halfRT.texture; tiltRender(r, wb, rb, dt, mask);
+  };
   composer.addPass(tilt);
   const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uDusk: { value: 0 } }, vertexShader: QUAD_VERT, fragmentShader: GRADE_FRAG });
   composer.addPass(grade);
-  composer.addPass(new OutputPass());
+  const outPass = new OutputPass(); composer.addPass(outPass);
   // edge smoothing: takes the stair-steps off terrain edges and thin props without blurring the voxels
   const fxaa = new ShaderPass(FXAAShader);
   const setFxaa = () => fxaa.material.uniforms.resolution.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
   setFxaa(); composer.addPass(fxaa);
+  const grabOut = () => { fxaa.enabled = settings.aa !== false; (fxaa.enabled ? fxaa : outPass).renderToScreen = true; };
 
-  addEventListener('resize', () => {
+  const fit = () => {
+    const pr = renderRatio();
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-    tilt.uniforms.uRes.value.set(innerWidth, innerHeight); setFxaa();
-  });
+    renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
+    fxRT.setSize(innerWidth * pr, innerHeight * pr); halfRT.setSize(Math.ceil(innerWidth * pr / 2), Math.ceil(innerHeight * pr / 2));
+    tilt.uniforms.uRes.value.set(innerWidth, innerHeight); setFxaa(); grabOut();
+  };
+  addEventListener('resize', fit); onSettings(fit); fit();
 
+  const cc = new THREE.Color();
   const tmp = new THREE.Vector3(), skyU = (sky.material as THREE.ShaderMaterial).uniforms;
   const moon = new THREE.DirectionalLight(0x6f86c8, 0); scene.add(moon, moon.target);
   const C = (h: number) => new THREE.Color(h);
@@ -206,7 +242,16 @@ export function createStage(container: HTMLElement): Stage {
       sun.target.position.set(x, 0, z); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR.y > 0.02 ? SUN_DIR : tmp.set(SUN_DIR.x, 0.02, SUN_DIR.z).normalize(), 40);
       moon.target.position.set(x, 0, z); moon.position.set(x + 20, 24, z - 24);
     },
-    render() { sky.position.copy(camera.position); composer.render(); },
+    render() {
+      sky.position.copy(camera.position);
+      fxLite(safeGfx.on);
+      // no live effects: skip the effect layer and its combine pass
+      combine.enabled = fxBusy();
+      if (combine.enabled) { renderer.getClearColor(cc); const ca = renderer.getClearAlpha(); renderer.setRenderTarget(fxRT); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(fxScene, camera); renderer.setRenderTarget(null); renderer.setClearColor(cc, ca); }
+      combine.uniforms.tFx.value = fxRT.texture; const P = hitPass.uniforms; P.uChroma.value = post.chroma; P.uZoom.value = post.zoom; P.uFlash.value = post.flash; P.uDesat.value = post.desat; P.uRed.value = post.red; P.uC.value.set(post.cx, post.cy);
+      hitPass.enabled = !safeGfx.on && post.chroma + post.zoom + post.flash + post.desat + post.red > 0.001;
+      composer.render();
+    },
     setTiltStrength(s) { tilt.uniforms.uStrength.value = s; },
   };
 }

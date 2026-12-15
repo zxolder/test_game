@@ -122,13 +122,14 @@ export class Defense {
   private prompt = document.createElement('div');
   private sling = 0;
   private near: Slot | null = null;
+  foeEls() { return [...new Set(this.plan.flatMap(w => w.els))]; }
   get nearPost() { return this.near; }
   private plates = new Map<string, HTMLDivElement>();
   /** 防守點卡 (指定替補) */
   card = new PostCard({
     posts: () => this.slots.map(s => ({ id: s.id, name: s.name, kind: s.kind, member: s.member, hero: s.hero })),
     setStation: (id, m) => { const s = this.slots.find(o => o.id === id); if (!s) return; s.hero = false; this.assign(s, m); },
-    night: () => this.active, foeEls: () => [...new Set(this.plan.flatMap(w => w.els))],
+    night: () => this.active, foeEls: () => this.foeEls(),
     party: () => this.battle.party, toast: (t, c) => this.ui.toast(t, c),
   });
   /** posts that have no sub listed (dusk line) */
@@ -726,11 +727,12 @@ export class Defense {
     this.foes = this.foes.filter(f => f.alive);
     // night: each post's name with dots for the subs left (● ready, ○ used)
     if (this.active) for (const sl of this.slots) {
-      let el = this.plates.get(sl.id); if (!el) { el = document.createElement('div'); el.className = 'npost'; this.layer.appendChild(el); this.plates.set(sl.id, el); }
+      let el = this.plates.get(sl.id); if (!el) { el = document.createElement('div'); el.className = 'npost subplate'; this.layer.appendChild(el); this.plates.set(sl.id, el); }
       const l = subs.get(sl.id), left = l.filter(x => !subs.used.has(x)).length;
       const v = new THREE.Vector3(sl.x, sl.y + 2.4, sl.z).project(cam), vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
       el.style.display = vis ? '' : 'none';
-      const html = `${sl.name}<i>${'●'.repeat(left)}${'○'.repeat(l.length - left)}${l.length ? '' : '無替補'}</i>`; if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+      const who = sl.member ? (sl.member.nick ?? sl.member.c.name) : '';
+      const html = `<div class="pn">${sl.name}${who ? `<small>${who}</small>` : ''}</div>${l.length ? `<div class="dots">${l.map(x => `<i class="${subs.used.has(x) ? '' : 'on'}"></i>`).join('')}</div>` : '<div class="dots none">沒有替補</div>'}`; if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
       el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
     } else if (this.plates.size) { for (const el of this.plates.values()) el.remove(); this.plates.clear(); }
     for (const o of [...this.fleeing]) {

@@ -93,6 +93,13 @@ export class Dialog {
   }
 }
 
+/** vertical fade for a light beam (bright at the foot, gone at the top) */
+function beamFade() {
+  const c = document.createElement('canvas'); c.width = 1; c.height = 64; const x = c.getContext('2d')!;
+  const g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.8, 'rgba(255,255,255,.6)'); g.addColorStop(1, 'rgba(255,255,255,1)');
+  x.fillStyle = g; x.fillRect(0, 0, 1, 64); return new THREE.CanvasTexture(c);
+}
+
 // ---------------------------------------------------------------- NPC stand-ins
 interface Npc { id: NpcId; name: string; g: THREE.Group; home?: THREE.Group; x: number; z: number; shown: boolean; mark: HTMLDivElement }
 
@@ -149,6 +156,8 @@ export class Story {
   private near: Npc | null = null;
   private checkT = 0; private goalT = 0; private queue: string[] = []; private event = '';
   private bellSpots: { x: number; z: number }[] = [];
+  /** 歐拉's lighthouse, and the gold beam over it until you have met 歐拉 */
+  olaAt = { x: 0, z: 0 }; private olaBeam!: THREE.Mesh;
   /** the same spots pulled in to 70 m, used once the outer ring there has sunk */
   private bellIn: { x: number; z: number }[] = [];
 
@@ -156,7 +165,8 @@ export class Story {
     let saved: Partial<Save> = {};
     try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* ignore */ }
     this.s = { seen: [], aff: {}, flags: [], quests: {}, goal: '', ...saved };
-    if (this.s.goal.startsWith('點亮第 1 座遺跡')) this.s.goal = '點亮遺跡 {lit} / 5（找紫色光柱）';
+    if (this.s.goal.startsWith('點亮第 1 座遺跡')) this.s.goal = '點亮遺跡 {lit} / 5（找白色光柱）';
+    this.s.goal = this.s.goal.replace('找紫色光柱', '找白色光柱'); // ready ruins shine white; violet only once today's one is lit
     this.prompt.className = 'prompt'; this.goalEl.className = 'goal';
     document.body.append(this.prompt, this.goalEl); this.paintGoal();
 
@@ -164,6 +174,11 @@ export class Story {
     const r0 = ruins.sites[0], d = Math.hypot(r0.x - CAMP.x, r0.z - CAMP.z), ux = (r0.x - CAMP.x) / d, uz = (r0.z - CAMP.z) / d;
     const lx = r0.x + ux * 11, lz = r0.z + uz * 11;
     this.add('ola', '歐拉', lx - ux * 3.8, lz - uz * 3.8, lighthouse(), lx, lz, Math.atan2(-ux, -uz));
+    // the 「金色光柱」 the first goal points at: a gold beam over the lighthouse until you have met 歐拉
+    // (the ruins' own beams are white / violet, so it can't be mixed up with them)
+    this.olaAt = { x: lx, z: lz };
+    this.olaBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 80, 16, 1, true).translate(0, 40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc23a).multiplyScalar(1.4), map: beamFade(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+    this.olaBeam.position.set(lx, 5.8, lz); this.olaBeam.renderOrder = 3; this.olaBeam.visible = !this.seen('c1_ola_meet'); scene.add(this.olaBeam);
     addCollider('npc-lighthouse', lx - 1.6, lx + 1.6, lz - 1.6, lz + 1.6);
     const tx = CAMP.x - 15, tz = CAMP.z + 3;
     this.add('kuri', '小栗', tx + 1.6, tz + 2.2, tent(), tx, tz, Math.PI / 2);
@@ -272,7 +287,7 @@ export class Story {
       for (const m of party) if (m !== keep) this.battle.release(m as Member);
       this.battle.save();
       this.camp.toast(`和${keep.c.name}締結了契約！另外兩隻目送你們離開，也許以後還會再見`, '#ffe7a0');
-      this.effects(['goal:去找島上的人問問（往金色光柱的方向走）']);
+      this.effects(['goal:去找燈塔的歐拉（往金色光柱走，小地圖上有金圈）']);
     }, () => {});
   }
 
@@ -310,6 +325,7 @@ export class Story {
   }
   update(dt: number, cam: THREE.Camera) {
     this.t += dt;
+    if (this.olaBeam.visible) { this.olaBeam.visible = !this.seen('c1_ola_meet'); (this.olaBeam.material as THREE.MeshBasicMaterial).opacity = 0.8 + Math.sin(this.t * 2) * 0.2; }
     // who is where today
     for (const n of this.npcs) {
       const show = n.id === 'kuri' ? this.flag('kuri') : n.id === 'bell' ? this.camp.day >= 4 : true;

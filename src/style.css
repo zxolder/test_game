@@ -1445,5 +1445,73 @@ body.bookopen .party, body.bookopen .dock, body.bookopen .logdock, body.bookopen
 .book .pg2 .cside .detail .cicon { transform: scale(1.5); margin: 8px; }
 .book .pg2 .cstat .stat { display: flex; gap: 12px; margin: 0; font-size: 13px; }
 .nlord .strip { transition: opacity .5s, transform .5s; } .nlord .strip.out { opacity: 0; transform: scaleY(.2); }
-.nlord .ln em.rage { color: #ff6a4a; font-weight: 700; } .nlord .lbar { zoom: var(--ui, 1.25); top: 4px; box-shadow: 0 4px 14px #000a; }
+.nlord .ln em.rage { color: #ff6a4a; font-weight: 700; } .nlord .lbar { zoom: var(--ui, 1.25); top: calc(12px / var(--ui, 1.25)); box-shadow: 0 4px 14px #000a; }
 .nwipe { cursor: pointer; transition: opacity .4s; } .nwipe.out { opacity: 0; } @keyframes nwin { from { opacity: 0; } }
+/* 手冊第二批 畫面分區: clock + goals top-left, no dev nav in the world, resources sit on the dock's top edge */
+#nav:has(a[href="#world"].on) { display: none; }
+.clock { left: 12px; transform: none; text-align: left; max-width: min(460px, calc(100vw / var(--ui, 1.25) - 300px)); }
+.clock .goals { align-items: flex-start; }
+.explore .inv { left: 50%; transform: translateX(-50%); bottom: calc((9px + 60px * min(var(--ui, 1.25), 1.15)) / var(--ui, 1.25)); border-radius: 6px 6px 0 0; border-bottom: none; padding: 2px 14px; }
+/* 替補卡 (手冊第二批 mid window) */
+.book.pcard { width: 760px; height: 470px; z-index: 44; }
+.book.pcard .hd { align-items: center; justify-content: flex-start; gap: 8px; } .book.pcard .hd .hic { width: 28px; height: 28px; image-rendering: pixelated; }
+.book.pcard .hd .ttl small { font: 400 12px "Noto Sans TC", sans-serif; color: #a89878; margin-left: 6px; } .book.pcard .hd .x { margin-left: auto; cursor: pointer; }
+.book.pcard .bd.ppg { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; overflow: hidden; }
+.book.pcard .ppg h4 { margin: 0 0 6px; font: 700 15px "Noto Serif TC", serif; color: #ffe7a0; } .book.pcard .ppg h4 small { font: 400 12px "Noto Sans TC", sans-serif; color: #a89878; margin-left: 6px; }
+.book.pcard .sslot { cursor: pointer; } .book.pcard .sslot.on { border-color: #ffe7a0; box-shadow: 0 0 0 2px #e8b04866; } .book.pcard .sslot img { width: 44px; height: 44px; image-rendering: pixelated; }
+.book.pcard .sslot .ord i { font-style: normal; cursor: pointer; } .book.pcard .sslot .clr { cursor: pointer; }
+.book.pcard .bar { height: 5px; background: #3a2c1e; border-radius: 3px; overflow: hidden; margin-top: 3px; } .book.pcard .bar i { display: block; height: 100%; background: #6ad06a; }
+.book.pcard .pick2 { overflow: auto; min-height: 0; } .book.pcard .pr { cursor: pointer; } .book.pcard .pr.sel { border-color: #ffe7a0; }
+.book.pcard .ptag.gold { background: #e8b048; color: #1b140e; } .book.pcard .pnote { margin-top: 8px; font-size: 12px; color: #c9b796; }
+.book.pcard .pconf { font-size: 13px; } .book.pcard .pconf .acts { display: flex; gap: 8px; margin-top: 8px; } .book.pcard .pro { color: #c9b796; font-size: 13px; }
+.npost.subplate { position: absolute; z-index: auto; transform: none; } .subplate .pn small { margin-left: 4px; }
+.subplate .dots i.on { background: #ffd23a; border-color: #ffe7a0; box-shadow: 0 0 4px #ffd23a; }
+.roster .dcell { display: flex; align-items: center; gap: 6px; } .roster .dcell b { font-weight: 500; color: #f4ead8; } .roster .dcell i { font-style: normal; font-size: 11px; color: #ff8a7a; margin-left: auto; }
+.roster .dcell.low { border-color: #8a3a2a; } .roster .dcell.empty { color: #e8b048; justify-content: center; }
+.book .pg2 .ltot .stat { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 0; line-height: 1.6; margin: 2px 0 0; } .book .pg2 .ltot .stat span { text-align: left; } .book .pg2 .ltot .stat b { text-align: right; }
+.book .pg2 .sub .ltot .stat span { padding: 0; display: block; } .book .pg2 .sub .ltot .stat b { opacity: 1; font-weight: 700; color: #ffe7a0; }
+.book .bd > .logp { display: flex; flex-direction: column; height: 100%; min-height: 0; } .book .bd > .logp .lpg { flex: 1; height: auto; min-height: 0; } .book .pg2.lpg .sub { display: flex; flex-direction: column; overflow: hidden; }
+.book .bd > .logp { box-sizing: border-box; padding-bottom: 10px; }
+/* 防守配置表 (v188) */
+.book .bd > .roster { border: 0 !important; box-shadow: none !important; outline: 0; }
+.roster .dtab td { height: 44px; vertical-align: middle; } .roster .dtab td.pk { vertical-align: middle; }
+.roster .dtab .dcell { height: 38px; box-sizing: border-box; margin: 0; width: 100%; }
+.roster .dtab tr.team td { padding-top: 0; border-top: 0; border-bottom: 1px solid #5a4632; }
+.roster .dhead { display: flex; gap: 12px; align-items: center; font-size: 13px; color: #c9b796; margin: 0 0 6px; } .roster .dhead .warn { margin-left: auto; color: #ff8a7a; }
+.roster .dfree { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: #c9b796; border-top: 1px dashed #5a4632; padding-top: 6px; margin-top: 4px; }
+.roster .dfree > b { color: #ffe7a0; font-family: "Noto Serif TC", serif; } .roster .dfree .dcell { width: auto; height: 32px; padding: 0 10px; cursor: default; } .roster .dfree > small:last-child { margin-left: auto; color: #8a7a60; }
+/* 教學目標 hangs under the clock (top-left) */
+.goal { left: 12px; transform: none; top: calc(var(--clockb, 56px) / var(--ui, 1.25) - 3px); width: calc(var(--clockw, 300px) / var(--ui, 1.25)); max-width: none; box-sizing: border-box; border-radius: 0 0 6px 6px; text-align: left; }
+.roster .dfree .dcell { height: 28px; font-size: 12px; padding: 0 8px; }
+/* 打擊感 numbers: pop in large, drift sideways and up; crits bigger and gold; resisted ones small and grey */
+.dmg { animation: dmgpop .95s cubic-bezier(.2,.8,.3,1) forwards; }
+.dmg.big { font-size: 26px; text-shadow: 0 2px 0 #6a3a00, 0 0 12px #ff9a3a; }
+.dmg.resist { font-size: 12px; opacity: .85; } .dmg.adv { font-size: 18px; }
+@keyframes dmgpop { 0% { transform: translate(-50%, -100%) scale(1.8); } 14% { transform: translate(-50%, -120%) scale(.92); } 24% { transform: translate(-50%, -125%) scale(1.05); } 100% { transform: translate(calc(-50% + var(--dx, 0px)), -260%) scale(1); opacity: 0; } }
+
+/* skill-name banner (combat FX spec B): element band, white text with a dark outline, slides in from the left */
+.skban{position:absolute;transform:translate(-50%,-50%);font-weight:900;font-size:24px;color:#fff;padding:2px 22px;white-space:nowrap;pointer-events:none;z-index:3;
+  background:linear-gradient(90deg,transparent,var(--c) 18%,var(--c) 82%,transparent);-webkit-text-stroke:4px #0008;paint-order:stroke fill;animation:skban 1.1s ease-out forwards}
+.skban.foe{font-size:17px;padding:1px 16px;-webkit-text-stroke:3px #0008}
+@keyframes skban{0%{opacity:0;transform:translate(-80%,-50%) skewX(-20deg)}15%{opacity:1;transform:translate(-50%,-50%) skewX(-8deg)}80%{opacity:1;transform:translate(-46%,-50%) skewX(-8deg)}100%{opacity:0;transform:translate(-40%,-50%) skewX(-8deg)}}
+
+/* tutorial: a new step shows big in the middle first, then the goal box glows a while */
+.tutpop{position:fixed;left:50%;top:34%;transform:translate(-50%,-50%);z-index:40;pointer-events:none;text-align:center;min-width:360px;max-width:70vw;
+  padding:14px 28px 12px;border-radius:12px;background:linear-gradient(#3a2a1acc,#241a10e6);border:2px solid #e8b84a;box-shadow:0 0 0 2px #0006,0 0 28px #ffb84a66;
+  color:#fff4dc;animation:tutpop 5.2s ease-out forwards}
+.tutpop small{display:block;color:#ffd27a;font-weight:800;font-size:14px;letter-spacing:.12em;margin-bottom:4px}
+.tutpop div{font-size:22px;font-weight:800;line-height:1.45;text-shadow:0 2px 0 #0008}
+.tutpop i{display:block;font-style:normal;font-size:12px;color:#d8c8a8;margin-top:6px;opacity:.8}
+@keyframes tutpop{0%{opacity:0;transform:translate(-50%,-30%) scale(.9)}8%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-120%,-160%) scale(.5)}}
+body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius:6px}
+@keyframes tutglow{50%{box-shadow:0 0 0 2px #ffd27a,0 0 18px #ffb84a}}
+/* can be contracted: a tag over the beast and a big cue the first time */
+.ctag{position:absolute;transform:translate(-50%,-100%);font-weight:900;font-size:16px;color:#fff;padding:2px 10px;border-radius:12px;background:#2a5a3acc;border:2px solid #7cff8a;
+  white-space:nowrap;pointer-events:none;animation:ctag .9s ease-in-out infinite;text-shadow:0 1px 0 #000}
+.ctag kbd{font-size:13px}
+@keyframes ctag{50%{transform:translate(-50%,-115%) scale(1.08);box-shadow:0 0 14px #7cff8a}}
+.tamepop{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:40;pointer-events:none;text-align:center;padding:10px 26px;border-radius:12px;
+  background:#1c3a26e6;border:2px solid #7cff8a;box-shadow:0 0 24px #7cff8a66;color:#eaffea;animation:tamepop 2.6s ease-out forwards}
+.tamepop b{display:block;font-size:30px;font-weight:900;color:#b8ffc0}
+.tamepop span{font-size:15px}
+@keyframes tamepop{0%{opacity:0;transform:translate(-50%,-50%) scale(1.4)}10%{opacity:1;transform:translate(-50%,-50%) scale(1)}85%{opacity:1}100%{opacity:0}}

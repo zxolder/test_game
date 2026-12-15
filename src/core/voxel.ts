@@ -57,6 +57,8 @@ export function setFade(g: THREE.Object3D, target: number, dt: number) {
     if (m.userData.t !== t) m.needsUpdate = true;
     m.transparent = t; m.opacity = o; m.depthWrite = !t; m.colorWrite = o > 0.02; m.userData.t = t;
   }
+  // faded right out: hide it, so it stops casting a shadow edge across the floor below
+  g.visible = o > 0.02;
 }
 
 export function disposeGroup(g: THREE.Object3D) {

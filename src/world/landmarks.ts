@@ -69,6 +69,7 @@ export interface LmHost {
   day(): number; hour(): number; toast(t: string, c: string): void; banner(t: string, s: string): void;
   loot(id: string): number; addLoot(id: string, n: number): boolean; spendLoot(id: string, n: number): void;
   wood(): number; spendWood(n: number): void; hasDish(): string | undefined;
+  /** false holds a landmark's first hint back (the lighthouse waits until 歐拉 has been met and the tutorial is over) */ hintOk?(id: string): boolean;
   /** a light beast out with you */ lightOut(): boolean; learn(r: string): void; revealAt(x: number, z: number, r: number): void;
   wild: Wildlife; busy(): boolean; tip(id: string): void;
 }
@@ -182,7 +183,7 @@ export class Landmarks {
     }
     for (const m of this.marks) {
       const d = Math.hypot(m.x - p.x, m.z - p.z);
-      if (d < 14 && !m.seen && !lmOn(m.id)) { m.seen = true; h.toast(LM[m.id].hint, '#e8d8b0'); }
+      if (d < 14 && !m.seen && !lmOn(m.id) && (h.hintOk?.(m.id) ?? true)) { m.seen = true; h.toast(LM[m.id].hint, '#e8d8b0'); }
       if (d < (m.id === 'light' ? 4.5 : 3.6) && d < bd) { bd = d; this.near = m; }
     }
     // 觀景台: just walk up; 舊碼頭: three bubble frogs sit on it until beaten

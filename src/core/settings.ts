@@ -1,5 +1,5 @@
 // Player settings (music & menu spec v1): kept in bf.settings, outside the save, so a new game keeps them.
-export interface Settings { /** interface size, % (100 / 125 / 150) */ ui: number; master: number; music: number; amb: number; sfx: number; sens: number; seenHelp?: boolean; /** N by the campfire goes straight to night (「不再詢問」) */ skipNightAsk?: boolean }
+export interface Settings { /** interface size, % (100 / 125 / 150) */ ui: number; master: number; music: number; amb: number; sfx: number; sens: number; seenHelp?: boolean; /** N by the campfire goes straight to night (「不再詢問」) */ skipNightAsk?: boolean; /** render scale (pixel ratio): 0.75 / 1 / 1.25 (1.25 only on high-dpi screens) */ res?: number; /** edge smoothing (FXAA) */ aa?: boolean }
 const DEF: Settings = { master: 80, music: 60, amb: 60, sfx: 80, sens: 50, ui: 125 };
 export const settings: Settings = (() => { try { return { ...DEF, ...JSON.parse(localStorage.getItem('bf.settings') ?? '{}') }; } catch { return { ...DEF }; } })();
 const subs: (() => void)[] = [];
@@ -11,3 +11,6 @@ export const mouseSens = () => 0.005 * Math.pow(2, (settings.sens - 50) / 25);
 /** interface size: every HUD panel and window scales together (CSS zoom via --ui; world-anchored labels are left alone) */
 export function applyUiScale() { document.documentElement.style.setProperty('--ui', String((settings.ui ?? 125) / 100)); }
 applyUiScale(); onSettings(applyUiScale);
+
+/** pixel ratio the 3D view renders at: the chosen scale, capped by the screen (and never above 1.25) */
+export const renderRatio = () => Math.min(settings.res ?? 1, Math.max(1, Math.min(devicePixelRatio, 1.25)));
