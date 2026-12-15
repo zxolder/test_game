@@ -60,7 +60,7 @@ const BEATS: Partial<Record<Element, Element[]>> = {
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 import { lordTitle } from '../world/lordTitle';
-import { critPost, fxUpdate, hitFx, hurtPost, koFx, koPost, shapeOf, windup, shatter, skillFx } from './hitFx';
+import { critPost, fxUpdate, heroWhirl, hitFx, hurtPost, koFx, koPost, shapeOf, windup, shatter, skillFx } from './hitFx';
 /** 壓扁回彈: a hit squashes the beast flat, then it springs back a little past its size */
 const squash = (g: THREE.Object3D, b: number, h: number) => { const k = Math.min(1, h), q = h <= 0 ? 0 : Math.min(1.5, h) * Math.cos((1 - k) * 9) * Math.exp(-(1 - k) * 2) * 0.22; g.scale.set(b * (1 + q), b * (1 - q), b * (1 + q)); };
 import { MissileFx, type Missile } from './missile';
@@ -590,8 +590,8 @@ export class Battle {
   /** the swing's hit frame */
   private swingHit(t: Unit, whirl: boolean, hit: Unit[]) {
     const p = this.player.p; void t;
-    if (whirl) this.ring(p, '#ffb040', 2.5);
-    if (whirl) this.floatAt(p, 1.9, '旋斬！', '#ffb040', true);
+    if (whirl) heroWhirl(p);
+    if (whirl) this.banAt(p, 1.9, '焰劍旋斬', '#ff8a3a');
     const gust = HERO.gust; HERO.gust = false; // 疾風身法: the swing after a dodge crits x2
     if (gust) this.floatAt(p, 2.1, '疾風！', '#ffd23a', true);
     for (const u of hit) this.heroDamage(u, stoneAtk(u.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (gust ? 2 : 1), gust ? '#ffd23a' : '#ffb070', 'slash', gust);
@@ -1005,8 +1005,8 @@ export class Battle {
     if (u.mana >= 100) {
       // wind-up: foes 0.6 s with a "!" (a stone cancels it), allies 0.3 s with the skill name
       u.charge = u.side ? 0.6 : 0.3; u.target = t; if (u.side) this.onFoeCharge?.();
-      this.float(u, u.side ? `！${u.skill}` : u.skill, u.side ? '#ff6a5a' : ELEMENT_INFO[u.el].color, true);
-      windup(u.c.root.position.clone(), u.c.height, ELEMENT_INFO[u.el].color, u.charge + 0.5, () => u.alive && (u.charge > 0 || u.mana === 0) && this.active, !!u.side); sfx('charge');
+      this.skillBan(u, u.side ? `！${u.skill}` : u.skill, ELEMENT_INFO[u.el].color);
+      windup(u.c.root.position.clone(), u.c.height, u.c.fogged ? '#8a7aff' : ELEMENT_INFO[u.el].color, u.charge + 0.5, () => u.alive && (u.charge > 0 || u.mana === 0) && this.active, !!u.side); sfx('charge');
       return;
     }
     u.mana += 25 * (u.cm?.energy ?? 1);
@@ -1033,14 +1033,15 @@ export class Battle {
     const foes = this.units.filter(o => o.side !== u.side && o.alive), at = (o: Unit) => o.c.root.position;
     sfx('skill');
     const kind = u.boss ? 'boss' : KIND[u.c.species.id] ?? 'burst';
-    if (!u.boss) {
-      const ug = at(u), tg = at(t), near = (c: THREE.Vector3, r: number) => foes.filter(o => at(o).distanceTo(c) < r);
+    {
+      const weak = kind === 'blink' ? [...foes].sort((x, y) => x.hp / x.max - y.hp / y.max)[0] ?? t : t;
+      const ug = at(u), tg = at(weak), near = (c: THREE.Vector3, r: number) => foes.filter(o => at(o).distanceTo(c) < r);
       const hitU = kind === 'chain' || kind === 'cloudchain' ? [...foes].sort((x, y) => at(x).distanceTo(tg) - at(y).distanceTo(tg)).slice(0, 3)
-        : kind === 'roar' ? near(ug, 2.6) : kind === 'shell' ? near(ug, 3) : kind === 'dust' ? near(tg, 2.4) : [t];
+        : kind === 'roar' ? near(ug, 2.6) : kind === 'shell' ? near(ug, 3) : kind === 'dust' ? near(tg, 2.4) : kind === 'boss' ? foes : [weak];
       const al = kind === 'heal' || kind === 'vine' ? [...allies].sort((x, y) => x.hp / x.max - y.hp / y.max)[0] : undefined;
       const hm = (o: Unit) => ({ g: at(o).clone(), h: o.c.height });
-      this.quiet = skillFx({ sp: u.c.species.id, col, foe: !!u.side, ug: ug.clone(), um: ug.clone().setY(ug.y + u.c.height * 0.5), tg: tg.clone(), tm: tg.clone().setY(tg.y + t.c.height * 0.55), th: t.c.height,
-        hits: hitU.map(hm), ally: al && hm(al), heat: u.heat });
+      this.quiet = skillFx({ sp: u.boss ? 'boss' : u.c.species.id, col, foe: !!u.side, ug: ug.clone(), um: ug.clone().setY(ug.y + u.c.height * 0.5), tg: tg.clone(), tm: tg.clone().setY(tg.y + weak.c.height * 0.55), th: weak.c.height,
+        hits: hitU.map(hm), ally: al && hm(al), heat: u.heat, allies: allies.map(hm) });
     }
     try { this.castKind(u, t, kind, col, allies, foes, at); } finally { this.quiet = false; }
   }
@@ -1304,6 +1305,15 @@ export class Battle {
     showToast(text, color, 2000);
   }
   private float(u: Unit, text: string, color: string, big = false, cls = '') { this.floatAt(u.c.root.position, u.c.height, text, color, big, cls); }
+  /** skill-name banner: an element-coloured slanted band sliding in over the caster (foes: smaller) */
+  private skillBan(u: Unit, text: string, color: string) { this.banAt(u.c.root.position, u.c.height, text, color, !!u.side); }
+  private banAt(at: THREE.Vector3, h: number, text: string, color: string, foe = false) {
+    if (!this.cam) return;
+    const v = at.clone(); v.y += h + 0.7; v.project(this.cam);
+    const t = Object.assign(document.createElement('div'), { className: `skban${foe ? ' foe' : ''}`, textContent: text });
+    t.style.setProperty('--c', color); t.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; t.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+    this.layer.appendChild(t); setTimeout(() => t.remove(), 1150);
+  }
   floatAt(at: THREE.Vector3, h: number, text: string, color: string, big = false, cls = '') {
     if (!this.cam) return;
     const v = at.clone(); v.y += h + 0.2; v.project(this.cam);

@@ -365,12 +365,31 @@ function stars(g: THREE.Vector3, h: number, col: string) { // dizzy stars circli
 }
 function ripples(a: THREE.Vector3, b: THREE.Vector3, col: string) { for (let i = 0; i < 4; i++) after(i * 0.07, () => shock(a.clone().lerp(b, (i + 1) / 4), col, 0.8, 0.4)); }
 
+/** a flat flame ring around p, tilted by (rx, rz); grows to R */
+function fireRing(p: THREE.Vector3, R: number, rx: number, rz: number, dur = 0.5, col = '#ff8a3a') {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 64), fxMat(`void main(){float an=atan(vP.y,vP.x);float n=.6+.4*sin(an*14.+t*30.);float w=(length(vP.xy)-.82)/.18;
+    float a=smoothstep(0.,.4,w)*(1.-smoothstep(.6,1.,w))*n*(1.-k*k);gl_FragColor=vec4(mix(col,vec3(1.,.9,.6),smoothstep(.4,.6,w))*a*1.8,0.);}`));
+  (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.position.copy(p); m.rotation.set(-Math.PI / 2 + rx, 0, rz);
+  addFx(m, dur, (k, o, f) => { o.scale.setScalar(R * (0.25 + 0.75 * Math.pow(k, 0.4))); const U = (o.material as THREE.ShaderMaterial).uniforms; U.k.value = k; U.t.value = f.t; o.rotateZ(0.08); });
+  for (let i = 0; i < 28; i++) { const an = i / 28 * 6.28; padd.emit({ p: p.clone(), v: V(Math.cos(an) * R * 2.2, rnd(0.2, 1), Math.sin(an) * R * 2.2), c: hot(i % 3 ? '#ff7a2a' : '#ffd070', 2.2), life: rnd(0.3, 0.45), s: 0.2, s1: 0.05, drag: 4, st: 1, sh: 1 }); }
+}
+/** 主角 焰劍旋斬: a 360° fire ring around the hero */
+export function heroWhirl(p: THREE.Vector3) { fireRing(p.clone().setY(p.y + 0.6), 2.5, 0, 0, 0.45); shock(p, '#ffb040', 3, 0.4); }
+function notes(g: THREE.Vector3, col: string, n: number) { // little glowing notes drifting up
+  for (let i = 0; i < n; i++) { const an = rnd(0, 6.28), r = rnd(0.4, 1.2); padd.emit({ p: V(g.x + Math.cos(an) * r, g.y + rnd(0.3, 1), g.z + Math.sin(an) * r), v: V(Math.cos(an) * 0.4, rnd(0.8, 1.4), Math.sin(an) * 0.4), c: hot(col, 2), life: rnd(1, 1.5), s: 0.16, s1: 0.1, drag: 0.6, sh: 2 }); }
+}
+function mud(g: THREE.Vector3) { // a blue-grey mud puddle that slows
+  const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), fxMat(`void main(){vec2 q=vUv*2.-1.;float r=length(q)+sin(atan(q.y,q.x)*5.)*.08;float a=(1.-smoothstep(.7,1.,r))*.7*(1.-smoothstep(.75,1.,k));gl_FragColor=vec4(vec3(.16,.22,.34)*a,a);}`, {}, NRM));
+  m.position.set(g.x, g.y + 0.03, g.z); m.scale.setScalar(0.8);
+  addFx(m, 2, (k, o) => { o.scale.setScalar(0.8 * Math.min(1, k * 12)); });
+  for (let i = 0; i < 8; i++) pnrm.emit({ p: g.clone().setY(g.y + 0.1), v: rv(1.4).setY(rnd(1, 2.4)), c: C('#3a4a66'), life: 0.6, s: 0.09, s1: 0.06, drag: 1, g: 9, sh: 4, a: 1 });
+}
 export interface SkillCtx {
   sp: string; col: string; foe: boolean;
   /** caster feet / mid, target feet / mid */
   ug: THREE.Vector3; um: THREE.Vector3; tg: THREE.Vector3; tm: THREE.Vector3; th: number;
   /** everyone the skill hit (feet, height) and the ally it heals */
-  hits: { g: THREE.Vector3; h: number }[]; ally?: { g: THREE.Vector3; h: number }; heat?: number;
+  hits: { g: THREE.Vector3; h: number }[]; ally?: { g: THREE.Vector3; h: number }; heat?: number; allies?: { g: THREE.Vector3; h: number }[];
 }
 /** the skill's own look (B, batch 1). Returns false when the beast has no shape yet (the caller falls back to rings) */
 export function skillFx(x: SkillCtx): boolean {
@@ -465,6 +484,35 @@ export function skillFx(x: SkillCtx): boolean {
     case 'glowmoth': { // 螢光粉: a twinkling dust cloud settles slowly; the foes carry glints (weak)
       const g = x.tg; addFx(null, 1.2, () => { for (let i = 0; i < 4; i++) padd.emit({ p: V(g.x + rnd(-1.6, 1.6) * s, g.y + rnd(1.4, 2.4), g.z + rnd(-1.6, 1.6) * s), v: V(0, -rnd(0.8, 1.4), 0), c: hot(i % 2 ? '#fff6b0' : '#ffe7a0', 2.6), life: rnd(0.8, 1.3), s: rnd(0.05, 0.1), s1: 0, drag: 0.5, sh: i % 3 ? 0 : 2 }); });
       for (const h of x.hits) after(0.5, () => splash(up(h.g, h.h), 'glitter', h.g.y, 0.6));
+      return true;
+    }
+    case 'windweasel': { // 疾風連斬: three pale green wind blades land one after another
+      for (let i = 0; i < 3; i++) after(i * 0.14, () => { slash(x.tm, '#b8ffd8', (i === 2 ? 1.25 : 0.95) * s, i * 1.1 - 1.1); for (let j = 0; j < 6; j++) padd.emit({ p: x.tm.clone().add(rv(0.4)), v: rv(4), c: hot('#c8ffe0', 1.8), life: 0.25, s: 0.06, s1: 0, drag: 2, st: 3, sh: 1 }); });
+      return true;
+    }
+    case 'shadecat': { // 影襲: violet smoke where it stood (an after-image), crossed claws on the weakest
+      smoke(x.um, '#3a2a55', 12, 1.2, 0.7); for (let i = 0; i < 10; i++) padd.emit({ p: x.um.clone().add(rv(0.3)), v: x.tm.clone().sub(x.um).multiplyScalar(3), c: hot('#a874ff', 2), life: 0.2, s: 0.12, s1: 0.03, drag: 0, st: 3, sh: 1 });
+      after(0.05, () => { hitFx('claw', x.tm, '#a874ff', V(1, 0, 0), { sp: 'shadecat', crit: true }); });
+      return true;
+    }
+    case 'dawnwing': { // 晨光: a golden beam to the target, warm feathers drift down over every ally
+      zap(x.um, x.tm, '#ffe7a0', 0.12 * s, 0.3);
+      for (const a of x.allies ?? []) { for (let i = 0; i < 5; i++) pnrm.emit({ p: V(a.g.x + rnd(-0.6, 0.6), a.g.y + rnd(1.6, 2.4), a.g.z + rnd(-0.6, 0.6)), v: V(rnd(-0.3, 0.3), -0.6, rnd(-0.3, 0.3)), c: C('#fff4d8'), life: 1.4, s: 0.14, s1: 0.1, drag: 1, g: 0.2, sh: 0, a: 1 }); healFx(a.g, a.h); }
+      return true;
+    }
+    case 'mossdeer': { // 森之歌: notes rise round the deer, everyone glows green
+      notes(x.ug, '#9be0a0', 14); shock(x.ug, '#7cff8a', 3 * s, 0.7);
+      for (const a of x.allies ?? []) after(0.2, () => healFx(a.g, a.h));
+      return true;
+    }
+    case 'seraph': { // 焰翼: two crossed flame rings sweep round her
+      const c = x.ug.clone().setY(x.um.y); fireRing(c, 2.8, 0.35, 0, 0.55); after(0.08, () => fireRing(c, 2.8, -0.35, 0, 0.55, '#ffb040'));
+      shock(x.ug, '#ff8a3a', 3.2, 0.5); if (!x.foe) post.flash = Math.max(post.flash, 0.04);
+      return true;
+    }
+    case 'boss': { // 巢主/巨龜: the ground cracks, a heavy shockwave, a shell, and blue mud under everyone it slows
+      scorch(x.ug, 2.2); shock(x.ug, '#c8a070', 4.5, 0.6); after(0.12, () => shock(x.ug, '#c8a070', 3, 0.5)); shellDome(x.ug, 1.5, '#9ad0ff', true, 1.2);
+      dustRing(x.ug, x.ug.y, 22); for (const h of x.hits) mud(h.g);
       return true;
     }
   }
