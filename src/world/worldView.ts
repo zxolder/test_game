@@ -210,7 +210,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);
     const fc = battle.focus; // during a fight, frame the whole ring instead of just the player
-    cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, rdt * (fc ? 2.5 : 5)));
+    cam.target.lerp(fc ? tmp.set(fc.x * 0.7 + p.x * 0.3, p.y + 1.1, fc.z * 0.7 + p.z * 0.3) : tmp.set(p.x, p.y + 1.1, p.z), Math.min(1, rdt * (fc ? 2.5 : 5)));
     // inside the old house: pull in close (the roof and upper floor fade out in house.ts)
     houseK += ((inHouse(p.x, p.z, -0.3) ? 1 : 0) - houseK) * Math.min(1, rdt * 4);
     // placing fences: rise over the camp so the whole 10–18 m ring is in view
@@ -219,6 +219,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     const tg = wideK > 0.001 ? campC.set(CAMP.x, heightAt(CAMP.x, CAMP.z) + 1, CAMP.z).lerp(cam.target, 1 - wideK) : cam.target;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     camera.position.set(tg.x + Math.sin(cam.yaw) * cp * dist, tg.y + sp * dist, tg.z + Math.cos(cam.yaw) * cp * dist);
+    { const gy = heightAt(camera.position.x, camera.position.z) + 0.8; if (camera.position.y < gy) camera.position.y = gy; } // never dip under the ground
     camera.lookAt(tg);
     if (battle.shake > 0) { const s = battle.shake * battle.shake * 0.6, t = performance.now() / 1000; camera.position.add(tmp.set(Math.sin(t * 53) * s, Math.sin(t * 47 + 1) * s, Math.sin(t * 41 + 2) * s)); }
     if (battle.kick.lengthSq() > 1e-6) camera.position.add(battle.kick); // pushed along the last hit
