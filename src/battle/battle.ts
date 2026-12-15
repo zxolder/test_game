@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { hungerMul, feastMul, bowlHTML } from '../camp/feeding';
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, Element, FORM_MULT, RARITY, SPECIES, Species } from '../creatures/species';
@@ -81,6 +82,10 @@ export const MAX_LV = 30;
 /** XP to go from Lv L to L+1. */
 /** XP for the next level, scaled by rarity (普通 1 … 神話 1.7; partners count as the rarity of their current form) */
 const XP_RARE = [1, 1.1, 1.25, 1.45, 1.7];
+/** shoots from range (遠程) — these are the beasts for the 遠程高台 */
+export const isRanged = (sp: string) => (BASE[sp]?.range ?? 1) > 2;
+/** a small ⚔近戰 / ➶遠程 tag (CSS .roletag) */
+export const roleTag = (sp: string) => isRanged(sp) ? '<span class="roletag r" title="遠程：適合站遠程高台">➶遠程</span>' : '<span class="roletag m" title="近戰：適合守近戰點">⚔近戰</span>';
 export const rarOf = (m: { sp: string; form?: number }) => { const sp = spById(m.sp); return sp.partner ? PARTNER_RAR[Math.min(3, m.form ?? 0)] : sp.rarity ?? 0; };
 /** partner forms count as 稀有 → 傳說 → 傳說 → 神話 */
 export const PARTNER_RAR = [2, 3, 3, 4];
@@ -107,10 +112,12 @@ export function hitEnergy(o: { hitWin?: number; hitE?: number }, n = 8) {
   const a = Math.max(0, Math.min(n, 16 - (o.hitE ?? 0))); o.hitE = (o.hitE ?? 0) + a; return a;
 }
 /** A member's stats including its charms (charms.ts) and bond. */
-export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; charms?: CharmKind[]; bond?: number; apt?: number; rare?: RareCharm; form?: number }) => {
+export const memberStats = (m: { sp: string; lv: number; seed: number; charm?: number; charms?: CharmKind[]; bond?: number; apt?: number; rare?: RareCharm; form?: number; hungry?: number; feast?: number }) => {
   const sp = spById(m.sp), s = statsOf(sp, m.lv, m.apt ?? aptitude(m.seed), m.form ?? 0), c = charmMods(m), h = 1 + hearts(m) * 0.02;
   // 紋章盤: whole-party health / attack / attack speed
-  return { ...s, max: Math.round(s.max * c.hp * h * (1 + HERO.teamHp)), atk: s.atk * c.atk * h * (1 + HERO.teamAtk), def: s.def * h, rate: s.rate * c.rate * (1 + HERO.teamRate), move: s.move * c.move };
+  // 每日吃漿果: 飢餓 on attack and max health, a dish breakfast on everything (feeding.ts)
+  const hg = hungerMul(m), fe = feastMul(m);
+  return { ...s, max: Math.round(s.max * c.hp * h * (1 + HERO.teamHp) * hg * fe), atk: s.atk * c.atk * h * (1 + HERO.teamAtk) * hg * fe, def: s.def * h * fe, rate: s.rate * c.rate * (1 + HERO.teamRate) * fe, move: s.move * c.move };
 };
 /** @deprecated name lookup kept for old callers */
 export const RARE_NAME = new Proxy({} as Record<string, string>, { get: (_, k: string) => rareName(k) });
@@ -126,7 +133,7 @@ const store = {
 
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number; /** 「當替補」 off in the overview */ nosub?: boolean }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number; /** 「當替補」 off in the overview */ nosub?: boolean; /** 每日吃漿果: days unfed in a row (0/1/2), today's dish-breakfast bonus, 「優先餵食」, the dish chosen for breakfast */ hungry?: number; feast?: number; feedFirst?: boolean; meal?: string }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** 守護 shield at night */ shield?: number; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean; /** knocked out in a camp fight: resting by the fire, out for the night */ rest?: boolean; /** a bench beast that came in for a downed one of the hero's party tonight */ joined?: boolean }
 // a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
@@ -292,7 +299,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub, hungry, feast, feedFirst, meal }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub, hungry, feast, feedFirst, meal }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -630,7 +637,7 @@ export class Battle {
     this.relEl.className = 'menu release';
     // enough to choose by: element, rarity, aptitude grade, shiny, bond, charms, job — the newcomer the same way on top
     const chip = (t: string, c: string, fill = false) => `<span class="rc${fill ? ' f' : ''}" style="--c:${c}">${t}</span>`;
-    const tags = (sp: Species, rar: number, apt: number, shiny: boolean) => chip(ELEMENT_INFO[sp.element].name, ELEMENT_INFO[sp.element].color) + chip(RARITY[rar].name, RARITY[rar].color, true) + `<span class="grade g${gradeOf(apt)}">${gradeOf(apt)}</span>` + (shiny ? '<span class="rshiny">✦閃光</span>' : '');
+    const tags = (sp: Species, rar: number, apt: number, shiny: boolean) => chip(ELEMENT_INFO[sp.element].name, ELEMENT_INFO[sp.element].color) + chip(RARITY[rar].name, RARITY[rar].color, true) + `<span class="grade g${gradeOf(apt)}">${gradeOf(apt)}</span>` + roleTag(sp.id) + (shiny ? '<span class="rshiny">✦閃光</span>' : '');
     const usp = u.c.species, uapt = u.wild?.apt ?? aptitude(u.c.seed);
     this.relEl.innerHTML = `<h3>契約成功，但小屋住滿了</h3><div class="rnew">新夥伴：<b>${u.c.name}</b> Lv${u.c.level} ${tags(usp, usp.rarity ?? 0, uapt, !!u.c.shiny)}</div><p>出營＋留守最多 ${this.outMax() + this.stayMax()} 隻。選一隻放生（留下 2 個牠的素材），或放棄 ${u.c.name}。</p>` +
       list.map((m, i) => {
@@ -644,8 +651,20 @@ export class Battle {
       if (i < 0 || !list[i]) { pu.mana = 100; this.toast(`放棄了和 ${pu.c.name} 的契約`, '#c9bfae'); return; }
       this.toast(`${list[i].c.name} 回到了野外`, '#c9bfae'); this.release(list[i]); this.bind(pu);
     };
-    const key = (e: KeyboardEvent) => { if (/^Digit[0-9]$/.test(e.code)) { e.stopImmediatePropagation(); done(+e.code.slice(5) - 1); } };
-    this.relEl.onclick = e => { const o = (e.target as HTMLElement).closest('[data-rel]') as HTMLElement | null; if (o) done(+o.dataset.rel!); };
+    // two steps so a quick click can't let a beast go: pick a row (highlighted), then confirm it; nothing counts for 0.8 s after it opens
+    const t0 = performance.now(); let sel: number | null = null;
+    const hint = document.createElement('p'); hint.className = 'relhint'; this.relEl.append(hint);
+    const choose = (i: number) => {
+      if (performance.now() - t0 < 800) return;
+      if (i >= 0 && !list[i]) return;
+      if (sel === i) return done(i);
+      sel = i;
+      this.relEl.querySelectorAll('[data-rel]').forEach(o => o.classList.toggle('sel', +(o as HTMLElement).dataset.rel! === i));
+      hint.innerHTML = i < 0 ? `再按一次 <kbd>0</kbd>（或再點一次）確認放棄締約` : `確定要放生 <b>${list[i].nick ?? list[i].c.name}</b> 嗎？再按一次 <kbd>${i + 1}</kbd>（或再點一次）確認，按別的號碼改選`;
+    };
+    hint.textContent = '先選一隻，再按一次確認';
+    const key = (e: KeyboardEvent) => { if (/^Digit[0-9]$/.test(e.code)) { e.stopImmediatePropagation(); const n = +e.code.slice(5); choose(n === 0 ? -1 : n - 1); } };
+    this.relEl.onclick = e => { const o = (e.target as HTMLElement).closest('[data-rel]') as HTMLElement | null; if (o) choose(+o.dataset.rel!); };
     addEventListener('keydown', key, true); document.body.appendChild(this.relEl);
   }
   paused = false;
@@ -1048,7 +1067,11 @@ export class Battle {
     if (t.hp <= 0) this.ko(t);
     return dmg;
   }
+  /** set by the tutorial: true while its 締約 step runs (the tutorial beast can't be knocked out then) */
+  tutKeep?: () => boolean;
   private ko(t: Unit) {
+    // 12/14: in the tutorial's contract step the beast stops at 10% instead of falling, so it can always be contracted
+    if (t.wild?.tut && this.tutKeep?.()) { t.hp = Math.max(1, t.max * 0.1); if (!t.alive) { t.alive = true; t.c.stand(); } return; }
     // 不屈: the first of your beasts to fall each fight stays up at 20%
     if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.c.stand(); t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
     t.hp = 0; t.alive = false; t.charge = 0; t.c.act('down'); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
@@ -1113,7 +1136,7 @@ export class Battle {
       this.dayXp += xpShown;
       if (perk('n_rest')) for (const m of this.party) { const mx = memberStats(m).max; if (m.hp > 0) m.hp = Math.min(mx, m.hp + mx * 0.1); } // 休憩
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
-      const berries = Math.random() < 0.3 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.3 : 0.15)).length;
+      const berries = Math.random() < 0.3 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.15 : 0.08)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
       logAdd({ title: `勝利：${foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || '（對手全被締約）'}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp });
       this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
@@ -1165,7 +1188,7 @@ export class Battle {
     const h = this.hero;
     this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + `<div class="pm hero ${h.hp <= 0 || h.down > 0 ? 'down' : ''}"><div>主角${this.heroTag?.() ?? ''} <small>${Math.ceil(h.hp)} / ${h.max}</small></div><div class="hp"><i style="width:${(h.hp / h.max) * 100}%"></i></div></div>` + this.party.filter(m => (!m.stay || m.joined || this.units.some(u => u.member === m && u.side === 0)) && !m.away).map(m => {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
-      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small></div>
+      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small>${bowlHTML(m)}</div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
         <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv, m)) * 100}%"></i></div></div>`;
     }).join('');

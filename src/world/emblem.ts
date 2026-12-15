@@ -7,6 +7,7 @@ import type { Player } from './player';
 import { CAMP } from './zones';
 import { HERO, perk } from './heroPerks';
 import { sfx } from '../core/sfx';
+import { dockBadge } from '../core/dock';
 import skillUrl from './art/crest/skill-icons.png';
 import smallUrl from './art/crest/crest-small.png';
 import emblemUrl from './art/crest/emblem.png';
@@ -425,7 +426,7 @@ export class Emblem {
     this.tickBar();
     this.bar.style.display = this.battle.active || this.cd.roll > 0 || perk('rally') || perk('guard') || perk('light') ? '' : 'none';
     this.checkT -= dt;
-    if (this.checkT <= 0) { this.checkT = 1; this.check(); try { localStorage.setItem('bf.herohp', JSON.stringify(Math.round(this.battle.hero.hp))); } catch { /* ignore */ } if (this.win.isConnected) this.head(); }
+    if (this.checkT <= 0) { this.checkT = 1; this.check(); dockBadge('KeyK', Math.max(0, this.free())); try { localStorage.setItem('bf.herohp', JSON.stringify(Math.round(this.battle.hero.hp))); } catch { /* ignore */ } if (this.win.isConnected) this.head(); }
     // 慧眼: a star over A/S wild beasts within 30 m
     const show = perk('eye') ? this.wild.list.filter(w => !w.battle && !w.lord && w.apt && (gradeOf(w.apt) === 'A' || gradeOf(w.apt) === 'S') && w.c.root.position.distanceTo(this.player.p) < 30) : [];
     while (this.stars.length < show.length) { const s = Object.assign(document.createElement('img'), { src: starUrl, className: 'aseye' }); document.body.appendChild(s); this.stars.push(s); }

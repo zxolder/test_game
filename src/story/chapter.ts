@@ -52,16 +52,16 @@ const BOARD: Record<BoardId, { name: string; desc: string; reward: string }> = {
   b_shard: { name: '調查：壁畫碎片', desc: '到已點亮的遺跡附近找發光的碎片（F 撿起）', reward: '歐拉的壁畫故事、紋石 1、紋章碎片 ×1' },
   b_safe: { name: '防衛：無人受傷', desc: '接下當晚，沒有任何契獸倒下', reward: '營火之星 1、紋章碎片 ×1' },
 };
-/** 鈴姐交易 (barter, F at her stall; each line twice a day, 純晶 once). */
+/** 鈴姐交易 (barter, F at her stall; numbers AA: each line once a day, 歸巢羽 twice). `give` is res:n[,res:n]. */
 const TRADES: { id: string; give: string; take: string; get: string; getName: string; max: number; note?: string }[] = [
-  { id: 'feather', give: 'crystal:1', take: '晶石 1', get: 'homefeather', getName: '歸巢羽 1', max: 2 },
-  { id: 'honey', give: 'berry:4', take: '漿果 4', get: 'honeyberry', getName: '蜜漿果 1', max: 2 },
-  { id: 'fstone', give: 'stone:6', take: '石材 6', get: 'fine_stone', getName: '紋石 1', max: 2 },
-  { id: 'fwood', give: 'wood:6', take: '木材 6', get: 'fine_wood', getName: '香木 1', max: 2 },
-  { id: 'pure', give: 'crystal:5', take: '晶石 5', get: 'purecrystal', getName: '純晶 1', max: 1 },
-  { id: 'rglow', give: 'berry:3', take: '漿果 3', get: 'recipe:glowcandy', getName: '食譜：螢光蜜糖', max: 1, note: '學會後在營火做' },
-  { id: 'core', give: 'core', take: '任一物種之核 1', get: 'crystal:4', getName: '晶石 4', max: 2, note: '物種之核第 2 章進化會用到' },
+  { id: 'feather', give: 'crystal:2', take: '晶石 2', get: 'homefeather', getName: '歸巢羽 1', max: 2 },
+  { id: 'honey', give: 'berry:6', take: '漿果 6', get: 'honeyberry', getName: '蜜漿果 1', max: 1 },
+  { id: 'fstone', give: 'stone:10,crystal:1', take: '石材 10＋晶石 1', get: 'fine_stone', getName: '紋石 1', max: 1 },
+  { id: 'fwood', give: 'wood:10,crystal:1', take: '木材 10＋晶石 1', get: 'fine_wood', getName: '香木 1', max: 1 },
+  { id: 'pure', give: 'crystal:10', take: '晶石 10', get: 'purecrystal', getName: '純晶 1', max: 1 },
+  { id: 'rglow', give: 'berry:10,crystal:3', take: '漿果 10＋晶石 3', get: 'recipe:glowcandy', getName: '食譜：螢光蜜糖', max: 1, note: '學會後在營火做' },
 ];
+const tradeCost = (t: { give: string }) => t.give.split(',').map(x => { const [r, k] = x.split(':'); return [r as 'wood', +k] as const; });
 const NPC_Q: Partial<Record<QId, NpcId>> = { kuri2: 'kuri', kuri3: 'kuri', ola1: 'ola' };
 const BOARD_POS = { x: CAMP.x + 4, z: CAMP.z };
 const EGG_POS = { x: CAMP.x + 108, z: CAMP.z + 10 };
@@ -150,6 +150,13 @@ export class Chapter {
     }, { capture: true });
     this.panel.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) this.toggleTrack(+r.dataset.i!); });
     this.menu.addEventListener('click', e => { const r = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (r) { if (this.trading) this.tradePick(+r.dataset.i!); else this.boardPick(+r.dataset.i!); } });
+    // 12/14 fix, once: lords contracted before v175 left no core. Every beaten lord whose charm is not made yet and
+    // whose core is not in the bag gets its core now.
+    setTimeout(() => {
+      try { if (localStorage.getItem('bf.corefix')) return; localStorage.setItem('bf.corefix', '1'); } catch { return; }
+      const bag = this.camp.bag;
+      for (const [b, sp] of Object.entries(this.s.beat ?? {})) if (!(this.s.made ?? []).includes(`lord_${b}`) && !(bag.loot[`core_${sp}`] ?? 0)) bag.addLoot(`core_${sp}`, 1);
+    }, 0);
     addEventListener('bf:lord', e => {
       this.s.lords++;
       const d = (e as CustomEvent<LordEvent>).detail, q = this.s.q.b_lord;
@@ -247,25 +254,19 @@ export class Chapter {
   private openTrade() { this.trading = true; this.renderTrade(); document.body.appendChild(this.menu); }
   private renderTrade() {
     const d = this.camp.day; if (this.s.trade?.day !== d) this.s.trade = { day: d, n: {} };
-    const inv = this.explore.inv, core = Object.keys(this.camp.bag.loot).find(k => k.startsWith('core_') && (this.camp.bag.loot[k] ?? 0) > 0);
-    this.menu.innerHTML = `<h3>鈴姐的行商攤</h3><p>「這座島上沒有錢喔，拿東西來換～」每樣每天限換 ${2} 次（純晶 1 次）。</p>` + TRADES.map((t, i) => {
+    const inv = this.explore.inv;
+    this.menu.innerHTML = `<h3>鈴姐的行商攤</h3><p>「這座島上沒有錢喔，拿東西來換～」每樣每天限換 1 次（歸巢羽 2 次）。</p>` + TRADES.map((t, i) => {
       if (t.get.startsWith('recipe:') && knowsRecipe(t.get.slice(7))) return '';
-      const used = this.s.trade!.n[t.id] ?? 0, [r, k] = t.give.split(':'), have = t.give === 'core' ? !!core : inv[r as 'wood'] >= +k;
+      const used = this.s.trade!.n[t.id] ?? 0, have = tradeCost(t).every(([r, k]) => inv[r] >= k);
       return `<div class="opt ${used >= t.max || !have ? 'off' : ''}" data-i="${i}"><kbd>${i + 1}</kbd>${t.take} → ${t.getName}<small>今天還能換 ${t.max - used} 次${t.note ? ` · ${t.note}` : ''}</small></div>`;
     }).join('') + `<p class="have">持有：木材 ${inv.wood}　石材 ${inv.stone}　漿果 ${inv.berry}　晶石 ${inv.crystal}</p><p><kbd>F</kbd> 關閉</p>`;
   }
   private tradePick(i: number) {
     const t = TRADES[i]; if (!t) return;
     const used = this.s.trade!.n[t.id] ?? 0; if (used >= t.max) return this.camp.toast('今天這個換完了，明天再來', '#ffd27a');
-    if (t.give === 'core') {
-      const core = Object.keys(this.camp.bag.loot).find(k => k.startsWith('core_') && (this.camp.bag.loot[k] ?? 0) > 0);
-      if (!core) return this.camp.toast('沒有物種之核', '#ff8a7a');
-      this.camp.bag.takeLoot(core);
-    } else {
-      const [r, k] = t.give.split(':') as ['wood', string];
-      if (this.explore.inv[r] < +k) return this.camp.toast(`${t.take.split(' ')[0]}不夠`, '#ff8a7a');
-      this.explore.spend(r, +k);
-    }
+    const lack = tradeCost(t).filter(([r, k]) => this.explore.inv[r] < k);
+    if (lack.length) return this.camp.toast(`${lack.map(([r]) => ({ wood: '木材', stone: '石材', berry: '漿果', crystal: '晶石' } as Record<string, string>)[r]).join('、')}不夠`, '#ff8a7a');
+    for (const [r, k] of tradeCost(t)) this.explore.spend(r, k);
     if (t.get.startsWith('recipe:')) learnRecipe(t.get.slice(7));
     else if (t.get.includes(':')) { const [r, k] = t.get.split(':') as ['crystal', string]; this.explore.give(r, +k); } else this.camp.bag.addLoot(t.get, 1);
     this.s.trade!.n[t.id] = used + 1; this.save();
@@ -345,7 +346,7 @@ export class Chapter {
       out.push({ sect: sectNow ? '巢主之印' : undefined, label: `${rareImg(id, 24)} 打造「${L.name}」：${L.desc}，再隨機 2 條<small>${spById(sp).name}之核 1${have ? '' : `<span class="lack">（缺：打倒或締約${L.lord}會掉）</span>`}</small>`, cost: { crystal: 3 }, ok: have, cls: 'lack',
         run: () => {
           bag.takeLoot(core); (this.s.made ??= []).push(id); this.s.charms[id] = (this.s.charms[id] ?? 0) + 1; CHARM_ROLLS[id] = rollTwo(); saveRolls(); this.save();
-          return `打好了「${L.name}」：${L.desc}・${CHARM_ROLLS[id].map(n => ROLLS[n]).join('・')}（點契獸換上）`;
+          return `打好了「${L.name}」：${L.desc}・${CHARM_ROLLS[id].map(n => ROLLS[n]).join('・')}。點上方任一隻契獸，最上面的「稀有護符」就能戴上`;
         } });
     }
     return out;

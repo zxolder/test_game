@@ -586,7 +586,7 @@ export const BUILDINGS: BuildingDef[] = [
   { id: 'storage', name: '倉庫', desc: '存放木材、石材和漿果，擴充背包上限。', levels: ['堆貨篷', '開放貨棚', '穀倉'], make: storage },
   { id: 'forge', name: '鍛造爐', desc: '用晶石打造契約道具與裝備。三級會冒出晶石紫火。', levels: ['簡易爐', '鍛造棚', '晶石熔爐'], make: forge },
   { id: 'tower', name: '瞭望塔', desc: '擴大小地圖的視野，夜晚提早發現來襲的契獸。', levels: ['木架台', '瞭望塔', '烽火塔'], make: tower },
-  { id: 'farm', name: '漿果田', desc: '每天早上收成漿果，締約和料理都用得到。', levels: ['小菜圃', '圍籬果田', '大農園'], make: farm },
+  { id: 'farm', name: '漿果田', desc: '每天早上收成漿果，締約和料理都用得到；契獸每天都要吃漿果。', levels: ['小菜圃', '圍籬果田', '大農園'], make: farm },
   { id: 'wall', name: '圍牆工坊', desc: '做營地柵欄的工坊：管能擺幾段、每段多耐打。', levels: ['木樁工棚', '柵欄工坊', '石牆工坊'], make: wall },
 ];
 

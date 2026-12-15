@@ -1,3 +1,5 @@
+import { logAdd } from '../core/battleLog';
+import { feedAll, berriesNeeded } from './feeding';
 import { sink } from '../world/sink';
 import { Beacons } from './beacons';
 import { Roster } from './roster';
@@ -24,7 +26,7 @@ import { sfx } from '../core/sfx';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
 import { WildNight } from './wildnight';
 import { JOBS } from './jobs';
-import { addBond, grantXp, memberStats, rarOf, spById, type Member } from '../battle/battle';
+import { addBond, grantXp, memberStats, rarOf, roleTag, spById, type Member } from '../battle/battle';
 import { CHARM, CHARM_KINDS, charmList, rareName } from '../battle/charms';
 import { charmImg, rareImg } from './charmIcons';
 import { Defense } from './defense';
@@ -86,7 +88,7 @@ const TOWER_R = [0, 30, 40, 50];
 const WHAT: Record<string, string> = {
   house: '上一代契約師住過的舊屋，每章修好一層。修好 1 樓就能進屋睡覺、在書桌讀遺跡找到的日記',
   campfire: '睡覺回復、料理，夜裡要守住它', den: '決定能帶幾隻出營、幾隻留守', storage: '背包每樣能裝多少、每次採集多拿多少',
-  forge: '提高締約成功率，用素材打護符', tower: '塔周圍永遠看得到，夜裡圈內的敵人會出現在小地圖（濃霧天減半）；放越遠看越遠，在柵欄外會被路過的敵人打壞', farm: '每天早上自動收成漿果', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
+  forge: '提高締約成功率，用素材打護符', tower: '塔周圍永遠看得到，夜裡圈內的敵人會出現在小地圖（濃霧天減半）；放越遠看越遠，在柵欄外會被路過的敵人打壞', farm: '每天早上自動收成漿果（契獸每天都要吃漿果）', wall: '管營地全部柵欄：能擺幾段、每段多耐打',
 };
 /** how high each building's head mark floats */
 const HEAD: Record<string, number> = { house: 3.2, campfire: 1.8, den: 3.2, storage: 2.5, forge: 2.6, tower: 5.2, farm: 1.5, wall: 3.3 };
@@ -339,7 +341,13 @@ export class Camp {
     wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
     battle.onLord = (w, how) => {
       this.nests.down(w, how);
-      if (how !== 'ko') { this.toast(`${lordTitle(w.lord!)}（${w.c.species.name}）成為你的夥伴了！巢穴會平靜 3 天`, '#ffe7a0'); return []; }
+      if (how !== 'ko') {
+        // the forge says 「打倒或締約…會掉」: a contracted lord leaves its core too (it used to give nothing)
+        const core = `core_${w.c.species.id}`, k = this.bag.addLoot(core, 1);
+        this.toast(`${lordTitle(w.lord!)}（${w.c.species.name}）成為你的夥伴了！${k ? `留下了${itemDef(core).name}。` : ''}巢穴會平靜 3 天`, '#ffe7a0');
+        if (k) logAdd({ title: `締約巢主：${lordTitle(w.lord!)}`, got: [`${itemDef(core).name} +1`], xp: [] });
+        return [];
+      }
       const sp = w.c.species, got: string[] = [];
       for (const [id, n] of [[`core_${sp.id}`, 1], [`cr_${sp.element}`, 2], [baseMat(sp), 3]] as [string, number][]) { const k = this.bag.addLoot(id, n); if (k) got.push(`${itemDef(id).name} +${k}`); }
       return [`${lordTitle(w.lord!)} 倒下了！掉落：${got.join('、') || '背包滿了'}`];
@@ -618,12 +626,13 @@ export class Camp {
   }
   /** at night, wild creatures inside the tower's circle show on the minimap (raiders already do) */
   private towerDots() {
-    const p = this.towerPlot, lv = this.damaged.includes('tower') ? 0 : this.lv.tower ?? 0;
+    const p = this.towerPlot, lv = this.damaged.includes('tower') ? 0 : this.lv.tower ?? 0, out: { x: number; z: number }[] = [];
+    this.explore.wildDots = out; // rebuilt every frame (it used to pile onto the raid dots and never clear)
     if (!p || !lv || !(this.isNight || this.hour >= NIGHT_H)) return;
     const R = TOWER_R[lv] / (weather.now === 'fog' ? 2 : 1);
     for (const w of this.wild.list) {
       if (w.raid) continue;
-      const q = w.c.root.position; if (Math.hypot(q.x - p.x, q.z - p.z) < R) this.explore.foeDots.push({ x: q.x, z: q.z });
+      const q = w.c.root.position; if (Math.hypot(q.x - p.x, q.z - p.z) < R) out.push({ x: q.x, z: q.z });
     }
   }
   private postsInfo() {
@@ -789,6 +798,19 @@ export class Camp {
     if (wk('wall')) { const r = this.defense.repairOne(); if (r) made.push(`${wk('wall')!.c.name} 把${r}重新立起來了`); } else this.defense.forgetLost();
     if (wk('campfire')) made.push(`${wk('campfire')!.c.name} 讓大家睡得更好（回復 +25%）`);
     const heal = Math.max(0, Math.min(1, [0.5, 0.75, 1][(this.lv.campfire ?? 1) - 1] + (wk('campfire') ? 0.25 : 0) + ((this.lv.house ?? 0) >= 1 ? 0.15 : 0)) - (messy && (this.lv.house ?? 0) < 1 ? 0.25 : 0));
+    // 每日吃漿果 (12/14): everyone eats before the night's rest is counted (max health depends on it)
+    const fed = feedAll(this.battle.party, m => this.defense.slots.some(o => o.member === m), {
+      berry: () => this.explore.inv.berry, spendBerry: () => this.explore.spend('berry', 1),
+      honey: () => this.bag.loot.honeyberry ?? 0, spendHoney: () => { this.bag.takeLoot('honeyberry'); },
+      dish: id => this.bag.loot[id] ?? 0, spendDish: id => { this.bag.takeLoot(id); },
+    });
+    const eat = fed.berries + fed.honey, need = this.battle.party.length || 1;
+    const fedLine = fed.hungry.length
+      ? `漿果不夠，${fed.hungry.length} 隻契獸今天餓肚子（${fed.hungry.map(m => m.nick ?? m.c.name).join('、')}）`
+      : `契獸吃掉 ${eat} 顆漿果${fed.honey ? `（含蜜漿果 ${fed.honey}）` : ''}，剩 ${fed.left} 顆，約夠 ${Math.floor(fed.left / need)} 天`;
+    setTimeout(() => this.toast(fedLine + (fed.dishes.length ? `；${fed.dishes.join('、')}` : ''), fed.hungry.length ? '#ff8a7a' : '#ffe7a0'), 3400);
+    if (fed.hungry.length) setTimeout(() => tipOnce('hunger'), 4200);
+    extra.push(fedLine);
     this.battle.healAll(heal, 0.5);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
@@ -837,10 +859,16 @@ export class Camp {
       cost: d === 'soup' ? { berry: 3 } : d === 'skewer' ? { berry: 2, wood: 1 } : { berry: 2, crystal: 1 },
       run: () => { this.bag.add(d); return `做好了${DISH[d].name}，放進背包（按 I 查看、使用）`; },
     }));
-    else if (id === 'forge') this.opts = this.forgeFor ? this.forgeKinds(this.forgeFor) : party.filter(m => !m.away).map(m => {
+    else if (id === 'forge') this.opts = this.forgeFor ? (() => {
+      // 12/14: rare charms (巢主之印, 營火之心) first; under the three normal kinds they sat off-screen and looked lost
+      const m = this.forgeFor!, rare: typeof this.opts = this.forgeRare?.(m) ?? [], kinds: typeof this.opts = this.forgeKinds(m);
+      if (rare[0]) rare[0] = { ...rare[0], sect: '稀有護符（每隻 1 枚）' };
+      if (kinds[0]) kinds[0] = { ...kinds[0], sect: '一般護符（每隻 3 枚）' };
+      return [...rare, ...kinds];
+    })() : party.filter(m => !m.away).map(m => {
       const w = charmList(m);
       const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[rarOf(m)], st = memberStats(m);
-      return { label: `<b>${m.nick ?? m.c.name}</b> <small class="lv">Lv${m.lv}</small><span class="fchip" style="--c:${el.color}">${el.name}</span><span class="fchip f" style="--c:${r.color}">${r.name}</span>${m.shiny ? '<span class="fshiny">✦閃光</span>' : ''}<span class="fst">生命 ${Math.round(st.max)} · 攻擊 ${Math.round(st.atk)} · 防禦 ${Math.round(st.def)}</span> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span>` +
+      return { label: `<b>${m.nick ?? m.c.name}</b> <small class="lv">Lv${m.lv}</small><span class="fchip" style="--c:${el.color}">${el.name}</span><span class="fchip f" style="--c:${r.color}">${r.name}</span>${roleTag(m.sp)}${m.shiny ? '<span class="fshiny">✦閃光</span>' : ''}<span class="fst">生命 ${Math.round(st.max)} · 攻擊 ${Math.round(st.atk)} · 防禦 ${Math.round(st.def)}</span> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span>` +
         `<small>一般護符 ${w.length}/3${w.length ? `：${w.map(k => `${CHARM[k].name}（${CHARM[k].desc}）`).join('、')}` : '（還沒戴）'} · 稀有護符：${m.rare ? rareName(m.rare) : '空'}${m.stay ? ' · 留守' : ' · 出營'}</small>`,
         run: () => { this.forgeFor = m; this.forgeSel = -1; this.menuMsg = ''; } };
     });
@@ -852,7 +880,7 @@ export class Camp {
       }));
     }
     if (id === 'forge' && !this.forgeFor) this.opts.push(...(this.forgeExtra?.() ?? []));
-    if (id === 'forge' && this.forgeFor) { const m = this.forgeFor; this.opts.push(...(this.forgeRare?.(m) ?? []), { label: '← 返回契獸清單（Esc）', run: () => { this.forgeFor = undefined; this.menuMsg = ''; } }); }
+    if (id === 'forge' && this.forgeFor) { this.opts.push({ label: '← 返回契獸清單（Esc）', run: () => { this.forgeFor = undefined; this.menuMsg = ''; } }); }
     // dishes from beast ingredients (cooking spec v1): campfire ones show greyed until the level, recipe ones stay hidden until found
     if (id === 'campfire') {
       const fire = this.lv.campfire ?? 1, inv = this.explore.inv as Record<string, number>;
@@ -1025,13 +1053,26 @@ export class Camp {
         ['締約 1 隻新契獸（戰鬥中按 C）', this.battle.party.some(m => !spById(m.sp).partner && !(this.battle.party.some(o => spById(o.sp).partner) ? false : FIRST.has(m.sp)))], ['帶木材石材回營地蓋倉庫：按 <kbd>B</kbd> → 倉庫 → 建造', (this.lv.storage ?? 0) > 0]];
       goals = `<div class="goals"><b>第一天目標</b>${g.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '□'} ${t}</span>`).join('')}</div>`;
     }
-    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
+    // 每日吃漿果: from 16:00, tomorrow morning's bill under the clock (red when the stock won't cover it)
+    let feedLn = '';
+    if (h >= 16 && !this.isNight && !this.over) {
+      const need = berriesNeeded(this.battle.party, id => this.bag.loot[id] ?? 0), have = this.explore.inv.berry + (this.bag.loot.honeyberry ?? 0);
+      feedLn = `<span class="feedln${have < need ? ' bad' : ''}" title="每隻契獸每天早上吃 1 顆漿果（先扣資源，再扣蜜漿果）；沒吃到的當天攻擊、最大生命 −15%">明早需要 ${need} 顆漿果（存量 ${have}）</span>`;
+      if (this.day === 1 && !document.querySelector('.dlg, .tipcard.once')) tipOnce('feed');
+    }
+    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${feedLn}${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
     if (clk !== this.clockHtml) { this.clockHtml = clk; this.clock.innerHTML = clk; }
   }
 
+  /** 12/14: banners queue up instead of stacking (the night title and 「第 1 / 5 波」 used to land on top of each other) */
+  private bannerAt = 0;
   private banner(title: string, sub: string, long = false) {
-    const b = document.createElement('div'); b.className = 'banner big show' + (long ? ' long' : ''); b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
-    document.body.appendChild(b); setTimeout(() => b.remove(), long ? 8200 : 3200);
+    const now = performance.now(), dur = long ? 8200 : 3200, wait = Math.max(0, this.bannerAt - now);
+    this.bannerAt = now + wait + dur;
+    setTimeout(() => {
+      const b = document.createElement('div'); b.className = 'banner big show' + (long ? ' long' : ''); b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
+      document.body.appendChild(b); setTimeout(() => b.remove(), dur);
+    }, wait);
   }
   toast(text: string, color: string) {
     toast(text, color);

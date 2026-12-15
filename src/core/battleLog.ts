@@ -50,7 +50,7 @@ addEventListener('keydown', e => {
 const dock = document.createElement('div'); dock.className = 'logdock';
 let folded = (() => { try { return localStorage.getItem('bf.logdock') === '1'; } catch { return false; } })();
 function renderDock(fresh = false) {
-  const a = read().slice(0, 4), row = (e: LogEntry) => {
+  const a = read().slice(0, 8), row = (e: LogEntry) => {
     const ups = e.xp.filter(x => x.up).map(x => `${esc(x.name)} 升到 Lv${x.up}`);
     const more = [...e.got.map(esc), ...ups].join('、');
     return `<b>${esc(e.title)}</b>${more ? `<span>${more}</span>` : ''}`;

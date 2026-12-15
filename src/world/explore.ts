@@ -215,7 +215,7 @@ export class Explore {
       while (r > 20 && inside(CAMP.x + ax * r, CAMP.z + az * r) < 10) r -= 4;
       return { id: `rich${i}`, type: b.type, x: CAMP.x + ax * r, z: CAMP.z + az * r, amount: b.type === 'crystal' ? 1 : 3 };
     });
-    this.ruinSpots().forEach((s, i) => { if (s.lit) out.push({ id: `richR${i}`, type: i % 2 ? 'stone' : 'crystal', x: s.x + 4, z: s.z + 1, amount: i % 2 ? 3 : 1 }); });
+    this.ruinSpots().forEach((s, i) => { if (s.lit) out.push({ id: `richR${i}`, type: i % 2 ? 'stone' : 'crystal', x: s.x + 4, z: s.z + 1, amount: i % 2 ? 2 : 1 }); });
     return out;
   }
   private richReady(id: string) { return (this.richDay[id] ?? -1) < this.day() && !this.busy(id); }
@@ -439,6 +439,8 @@ export class Explore {
   warns: [number, number][] = [];
   /** night raid: every raider on the field (world x/z), red dots */
   foeDots: { x: number; z: number; big?: boolean }[] = [];
+  /** ordinary wild beasts inside the watchtower's circle at night (small grey dots, only inside the map; replaced every frame) */
+  wildDots: { x: number; z: number }[] = [];
   private drawMini(p: THREE.Vector3, yaw: number) {
     const c = this.mini.getContext('2d')!, W = 180, S = 2; // 2 screen px per map px → 90 m across
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
@@ -495,6 +497,10 @@ export class Explore {
     for (const [wx, wz] of this.warns) {
       let [x, z] = at(wx, wz); const d = Math.hypot(x, z); if (d > R - 8) { x *= (R - 8) / d; z *= (R - 8) / d; }
       drawRaidWarn(c, x, z, performance.now(), yaw);
+    }
+    for (const f of this.wildDots) {
+      const [x, z] = at(f.x, f.z); if (Math.hypot(x, z) > R - 3) continue;
+      c.fillStyle = '#14100c'; c.beginPath(); c.arc(x, z, 2.6, 0, 7); c.fill(); c.fillStyle = '#c8bca8'; c.beginPath(); c.arc(x, z, 1.7, 0, 7); c.fill();
     }
     for (const f of this.foeDots) {
       let [x, z] = at(f.x, f.z); const d = Math.hypot(x, z), out = d > R - 3; if (out) { x *= (R - 3) / d; z *= (R - 3) / d; }

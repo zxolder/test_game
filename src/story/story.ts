@@ -8,7 +8,7 @@ import { addFlat } from '../world/height';
 import { addCollider } from '../world/collision';
 import { NESTS } from '../world/nests';
 import { CAMP } from '../world/zones';
-import { sunk } from '../world/sink';
+import { sunk, SINK_R } from '../world/sink';
 import type { Terrain } from '../world/terrain';
 import type { Battle, Member } from '../battle/battle';
 import type { Camp } from '../camp/camp';
@@ -207,8 +207,13 @@ export class Story {
   private test(sc: Scene) {
     const dist = (id: NpcId) => { const n = this.npcs.find(o => o.id === id)!; return n.shown && Math.hypot(n.x - this.player.p.x, n.z - this.player.p.z) < 7; };
     const ctx = { day: this.camp.day, hour: this.camp.hour, ruins: this.ruins.count, inCamp: this.camp.inCamp, event: this.event,
-      near_ola: dist('ola'), near_kuri: dist('kuri'), near_bell: dist('bell'), seen: this.seen, flag: this.flag, aff: this.aff };
+      edge: this.nearSunk(), near_ola: dist('ola'), near_kuri: dist('kuri'), near_bell: dist('bell'), seen: this.seen, flag: this.flag, aff: this.aff };
     try { return !!new Function(...Object.keys(ctx), `return (${sc.trigger});`)(...Object.values(ctx)); } catch { return false; }
+  }
+  /** 島心衰退: the hero walked up to the broken edge of a sunk half (within 14 m of the 80 m line) */
+  private nearSunk() {
+    const p = this.player.p, dx = p.x - CAMP.x, dz = p.z - CAMP.z, r = Math.hypot(dx, dz);
+    return r > SINK_R - 14 && sunk(CAMP.x + dx / r * (SINK_R + 6), CAMP.z + dz / r * (SINK_R + 6));
   }
   /** A game event (newgame, chief, boss_down): play the first unseen scene that waits for it. */
   fire(ev: string) {

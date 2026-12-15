@@ -26,3 +26,13 @@ export function dockPop(code: string) {
   const b = el.querySelector(`[data-code="${code}"]`) as HTMLElement | null; if (!b) return;
   b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
 }
+/** 12/14: a red count on a dock button (紋章: unspent points); 0 hides it */
+export function dockBadge(code: string, n: number) {
+  const b = el.querySelector(`[data-code="${code}"]`) as HTMLElement | null; if (!b) return;
+  let d = b.querySelector('.dbadge') as HTMLElement | null;
+  b.title = b.title.replace(/（可用 \d+\+? 點）$/, '');
+  if (!n) { d?.remove(); return; }
+  if (!d) { d = document.createElement('i'); d.className = 'dbadge'; b.appendChild(d); }
+  const t = n > 9 ? '9+' : `${n}`; if (d.textContent !== t) d.textContent = t;
+  b.title += `（可用 ${t} 點）`;
+}

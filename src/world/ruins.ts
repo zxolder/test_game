@@ -76,8 +76,8 @@ export class Ruins {
   private light(s: Site) {
     s.lit = true; this.paint(s);
     try { localStorage.setItem('bf.ruins', JSON.stringify(this.sites.filter(o => o.lit).map(o => o.name))); } catch { /* ignore */ }
-    this.explore.give('crystal', 6); this.explore.give('stone', 6);
-    this.ui.toast(`點亮了${s.name}（${this.count} / ${this.sites.length}）：晶石 +6、石材 +6`, '#ffe7a0');
+    this.explore.give('crystal', 3); this.explore.give('stone', 3);
+    this.ui.toast(`點亮了${s.name}（${this.count} / ${this.sites.length}）：晶石 +3、石材 +3`, '#ffe7a0');
     const n = this.count; if (n <= 5) setTimeout(() => this.ui.toast(`拿到前代契約師的日記第 ${n} 頁，回舊屋書桌讀`, '#e8d8b0'), 1800);
   }
 

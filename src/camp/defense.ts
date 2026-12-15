@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { bowlHTML } from './feeding';
 import { FOG_HUE } from '../creatures/pixelBeast';
 import { heightAt } from '../world/height';
 import * as THREE from 'three';
@@ -193,7 +194,13 @@ export class Defense {
     const ok = (m: Member) => m.stay && !m.away && !this.slots.some(o => o !== s && o.member === m);
     // 主戰 all five big cells: after the beasts, the hero can take a melee post (then empty again)
     if (s.hero) { s.hero = false; this.ui.toast(`${s.name}空出來了`, '#c8c8c8'); return; }
-    const next = party.slice(i + 1).find(ok);
+    // a 遠程高台 only takes ranged beasts (a melee one up there can't reach anything)
+    const fits = (m: Member) => ok(m) && (s.kind !== 'high' || BASE[m.sp].range > 2);
+    if (s.kind === 'high' && !party.some(fits) && !s.member) {
+      const any = [...new Set(party.filter(m => BASE[m.sp].range > 2).map(m => m.c.name))];
+      return this.ui.toast(`沒有可以上高台的留守遠程契獸${any.length ? `（隊裡的遠程：${any.join('、')}，要設成留守）` : `（遠程的物種：${SPECIES.filter(x => BASE[x.id]?.range > 2 && !x.partner).map(x => x.name).join('、')}）`}`, '#ffd27a');
+    }
+    const next = party.slice(i + 1).find(fits);
     if (!next && s.kind === 'melee' && WAR.every(perk)) {
       this.assign(s, undefined); for (const o of this.slots) o.hero = false; s.hero = true;
       return this.ui.toast(`主角守${s.name}：站在點上，2 公尺內有敵人就自動揮劍`, '#ffb070');
@@ -651,7 +658,7 @@ export class Defense {
     }
     const n = this.near;
     if (n) {
-      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}（換下一隻）` : '空'}`]
+      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}（換下一隻）` : '空'}`]
       const v = new THREE.Vector3(n.x, n.y + 2.2, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;

@@ -8,7 +8,7 @@ import { BIOMES, type BiomeId } from '../world/zones';
 import { INGREDIENT, likeHTML } from '../cooking';
 import { dexGotCount, dexKoN, dexState, dexTamedN } from '../dex';
 import { drawSprite, SKILL_TEXT } from './beastCard';
-import { gradeOf } from '../battle/aptitude';
+import { LORE } from './dexLore';
 import { iconURL } from './icons';
 
 const ELS: Element[] = ['fire', 'plant', 'thunder', 'water', 'wind', 'rock', 'light', 'dark'];
@@ -104,26 +104,34 @@ class DexView {
     }
   }
   private detail(s: Species) {
-    const st = dexState(s.id), r = s.rarity ?? 0, b = BASE[s.id], ing = INGREDIENT[s.id];
+    const st = dexState(s.id), r = s.rarity ?? 0, b = BASE[s.id], ing = INGREDIENT[s.id], lore = LORE[s.id];
+    const ko = dexKoN(s.id), tamed = dexTamedN(s.id);
+    // research: each task done adds one level; the page fills in as the levels go up
+    const tasks: [string, boolean][] = [['目擊', st >= 1], ['擊倒 1 隻', ko >= 1], ['擊倒 10 隻', ko >= 10], ['締約 1 隻', st === 2], ['締約 3 隻', tamed >= 3]];
+    const lv = tasks.filter(t => t[1]).length, done = lv >= tasks.length;
     const beats = ELS.filter(d => mult(s.element, d) > 1).map(nm).join('、') || '—', weak = ELS.filter(a => mult(a, s.element) > 1).map(nm).join('、') || '—';
     const zones = zonesOf(s.id).map(z => BIOMES[z].name).join('、');
-    const rows: [string, string][] = [];
-    if (!st) rows.push(['線索', HINT[s.id] ?? s.habitat ?? '']);
+    const lock = (need: string) => `<span class="dlock">🔒 ${need}後解鎖</span>`;
+    const sec = (title: string, body: string) => `<section><h4>${title}</h4>${body}</section>`;
+    const role = !b ? '' : b.range > 2 ? '<span class="roletag r">➶遠程</span> 站在遠處攻擊，適合遠程高台' : b.def >= 7 ? '<span class="roletag m">⚔近戰</span> 皮厚耐打，適合擋在前面' : '<span class="roletag m">⚔近戰</span> 衝上前近身攻擊';
+    // tendencies as 1–5 marks against the other species (no raw numbers: this is a field guide)
+    const rank = (k: 'hp' | 'atk' | 'def' | 'rate') => { const all = Object.values(BASE).map(x => x[k]).sort((p, q) => p - q); const i = all.filter(v => v < b[k]).length; return 1 + Math.min(4, Math.floor(i / all.length * 5)); };
+    const bar = (name: string, n: number) => `<span class="tbar"><em>${name}</em>${[1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+    let body = '';
+    if (!st) body = sec('線索', `<p>${HINT[s.id] ?? s.habitat ?? ''}</p>`) + (r >= 3 ? '' : sec('還沒見過', '<p class="dim">在野外遇見牠，這一頁就會開始記錄。</p>'));
     else {
-      rows.push(['屬性', `${nm(s.element)} · <span style="color:${RARITY[r].color}">${RARITY[r].name}</span>`]);
-      rows.push(['出沒', `${zones || s.habitat || ''}${st === 2 && COND[s.id] ? `（${COND[s.id]}）` : ''}`]);
-      rows.push(['相剋', `剋：${beats}／被剋：${weak}`]);
-      rows.push(['技能', `${b?.skill ?? ''}${st === 2 && KIND[s.id] ? `：${SKILL_TEXT[KIND[s.id]] ?? ''}` : ''}`]);
-      if (st === 2 && b) {
-        const best = (() => { try { return Math.max(0, ...JSON.parse(localStorage.getItem('bf.party') ?? '[]').filter((m: { sp: string }) => m.sp === s.id).map((m: { apt?: number }) => m.apt ?? 1)); } catch { return 0; } })();
-        rows.push(['能力', `生命 ${b.hp} · 攻擊 ${b.atk} · 防禦 ${b.def} · 攻速 ${b.rate} · 射程 ${b.range > 2 ? b.range : '近戰'}${best ? ` · 擁有最佳資質 ${gradeOf(best)}` : ''}`]);
-      }
-      if (ing) rows.push(['特色食材', `${ing.name}${st === 2 ? ` · 喜好 ${likeHTML(s.id)}` : ''}`]);
-      rows.push([st === 2 ? '擊倒／締約' : '擊倒', st === 2 ? `${dexKoN(s.id)}／${dexTamedN(s.id)}` : `${dexKoN(s.id)}`]);
+      body += sec('圖鑑記載', `<p class="entry">${lore?.entry ?? ''}</p><p class="dim">${nm(s.element)}屬性 · <span style="color:${RARITY[r].color}">${RARITY[r].name}</span>${lore ? ` · 體長 ${lore.size}` : ''}</p>`);
+      body += sec('出沒地點', `<p>${zones || s.habitat || ''}</p>${st === 2 && COND[s.id] ? `<p class="dim">${COND[s.id]}</p>` : st === 2 ? '' : COND[s.id] ? lock('締約') : ''}`);
+      body += sec('戰鬥', ko >= 1 || st === 2 ? `<p>${role}</p><p>剋 ${beats}　被剋 ${weak}</p>` : lock('擊倒 1 隻'));
+      body += sec('技能與傾向', lv >= 3 ? `<p><b>${b?.skill ?? ''}</b>：${SKILL_TEXT[KIND[s.id]] ?? ''}</p><div class="tbars">${bar('體力', rank('hp'))}${bar('攻擊', rank('atk'))}${bar('防禦', rank('def'))}${bar('速度', rank('rate'))}</div>` : lock('研究等級 3（擊倒 10 隻或締約）'));
+      body += sec('食材與喜好', ing ? (ko >= 1 || st === 2 ? `<p>掉落「${ing.name}」${st === 2 ? ` · 喜好 ${likeHTML(s.id)}` : ''}</p>${st === 2 ? '' : lock('締約')}` : lock('擊倒 1 隻')) : '<p class="dim">—</p>');
+      body += sec('進化', st === 2 ? `<p>${s.name} → <b>${s.evoName}</b></p>` : lock('締約'));
+      body += sec('研究筆記', done ? `<p class="entry">${lore?.note ?? ''}</p>` : lock('研究完成'));
     }
+    const prog = `<div class="rsch"><b>研究等級 ${lv} / ${tasks.length}</b>${done ? '<span class="stamp">研究完成</span>' : ''}<div class="rtasks">${tasks.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '○'} ${t}</span>`).join('')}</div><small>擊倒 ${ko} · 締約 ${tamed}</small></div>`;
     const stars = r >= 3 && st < 2 ? `<div class="sky${skyStars().every(Boolean) ? ' all' : ''}">${skyStars().map(on => `<span class="${on ? 'on' : ''}"><img src="${iconURL(on ? 'star_on' : 'star_off', 2)}" alt="★"></span>`).join('')}<small>每達成一個條件亮一顆，4 顆都亮了就可以去了</small></div>` : '';
-    this.el.innerHTML = `<header><button data-back>← 圖鑑</button><h3>${st ? s.name : '？？？'}${st === 2 ? ` <small>→ ${s.evoName}</small>` : ''}</h3><button class="x" data-close>✕</button></header>
-      <div class="dpage" style="--rc:${RARITY[r].color}"><div class="pic"></div><div><table class="drows">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>${stars}</div></div>`;
+    this.el.innerHTML = `<header><button data-back>← 圖鑑</button><h3>${st ? s.name : '？？？'}</h3><button class="x" data-close>✕</button></header>
+      <div class="dpage" style="--rc:${RARITY[r].color}"><div class="dside"><div class="pic"></div>${prog}</div><div class="dbody">${body}${stars}</div></div>`;
     this.el.querySelector('.pic')!.append(this.sprite(s, st));
   }
 }
