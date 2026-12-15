@@ -223,3 +223,41 @@ export function buildShroomCap(look: TreeLook, seed = 1): THREE.Group {
   for (let i = 0; i < 6; i++) { const a = cr.range(0, 6.28), r = cr.range(1, 2.8), L = cr.range(0.4, 1.2) + drop * 1.4; for (let d = 0; d < L; d += U) cb.add(Math.sin(a) * r, 4.3 - d - drop, Math.cos(a) * r, U, T.strand); }
   const g = new THREE.Group(); cb.build(g, { tex: true }); return g;
 }
+
+// ---------------------------------------------------------------- 薇拉的菌盆 (old house study, 憶歸 ritual)
+/**
+ * A cutting of the big mushroom in a clay pot, ~0.75 m tall, for a desk or the floor of the study.
+ * awake = the cutting has woken (after the quest / during the 憶歸 ritual): spots and gill lamps glow warm, motes drift up.
+ * Otherwise it looks like the sleeping tree: grey cap, no glow. A faded blue strip (the same cloth as 蕈音's) is tied round the pot.
+ */
+export function buildVeraPot(awake = false): THREE.Group {
+  const g = new THREE.Group(), rng = new Rng(91), vb = new VoxelBuilder(rng), b = (x: number, y: number, z: number, s: number, c: number, o = {}) => vb.add(x, y, z, s, c, o);
+  const CLAY = [0xa0603a, 0x8e5232, 0xb06c42], U = 0.06;
+  for (let y = U / 2; y < 0.3; y += U) for (let a = 0; a < 14; a++) {             // the pot, flaring out to a rim
+    const t = a / 14 * Math.PI * 2, r = 0.16 + y * 0.25;
+    b(Math.cos(t) * r, y, Math.sin(t) * r, 0.08, y > 0.26 ? 0xc07a4e : rng.pick(CLAY), { jitter: 0.08 });
+  }
+  b(0, 0.27, 0, 0.36, 0x3a2a1c, { sy: 0.04 });                                     // soil
+  for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; b(Math.cos(t) * 0.25, 0.15 + Math.sin(t) * 0.02, Math.sin(t) * 0.25, 0.06, 0x7f97b0); } // the cloth strip
+  b(0.25, 0.1, 0.08, 0.05, 0x7f97b0, { sy: 0.12 }); b(0.26, 0.08, 0.02, 0.04, 0x7f97b0, { sy: 0.1 }); // its tails
+  b(0, 0.44, 0, 0.07, 0xe8dcc8, { sy: 0.34 });                                     // stem
+  const cap = awake ? 0xa8683e : 0x6c6870, spot = awake ? 0xffe2a8 : 0x8e8a86;
+  for (let a = 0; a < Math.PI * 2; a += 0.35) for (let r = 0; r < 0.28; r += 0.06) {
+    const s = Math.round(a * 3 + r * 30) % 5 === 0;
+    b(Math.sin(a) * r, 0.68 - (r / 0.28) ** 2 * (awake ? 0.1 : 0.15), Math.cos(a) * r, 0.07, s ? spot : cap, s && awake ? { glow: 1.6 } : {});
+  }
+  for (const [x, z] of [[0.12, 0.05], [-0.08, 0.1], [0.02, -0.13]]) { b(x, 0.31, z, 0.025, 0xe8dcc8, { sy: 0.06 }); b(x, 0.35, z, 0.06, awake ? 0x8ef08a : 0x7a7670, awake ? { sy: 0.025, glow: 1.4 } : { sy: 0.025 }); } // sprouts in the soil
+  let tick: Tick | undefined, light: THREE.PointLight | undefined;
+  if (awake) {
+    for (let i = 0; i < 5; i++) { const t = i * 1.26; b(Math.cos(t) * 0.17, 0.58, Math.sin(t) * 0.17, 0.04, 0xfff0b0, { glow: 2 }); } // lamps under the gills
+    const mv = new VoxelBuilder(new Rng(92)), mg = new THREE.Group();
+    for (let i = 0; i < 4; i++) mv.add(Math.cos(i * 1.6) * 0.18, i * 0.12, Math.sin(i * 1.6) * 0.18, 0.025, 0xd4ffc8, { glow: 2.4 });
+    mv.build(mg, { cast: false }); mg.position.y = 0.75; g.add(mg);
+    light = new THREE.PointLight(0xffd8a0, 1.2, 3, 1.6); light.position.y = 0.6;
+    tick = (_dt, t) => { mg.rotation.y = t * 0.8; mg.position.y = 0.72 + ((t * 0.15) % 0.12); };
+  }
+  vb.build(g, { cast: true });
+  if (tick) g.userData.tick = tick;
+  if (light) { g.add(light); g.userData.light = light; }
+  return g;
+}
