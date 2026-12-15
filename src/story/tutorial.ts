@@ -59,6 +59,7 @@ export class Tutorial {
     camp.tutLine = () => this.line();
     battle.tutLock = () => this.locked;
     battle.tutKeep = () => this.s.on && this.cur?.id === 'tame';
+    battle.tutCalm = () => this.calm;
   }
   get on() { return this.s.on; }
   private save() { try { localStorage.setItem('bf.tut', JSON.stringify(this.s)); } catch { /* ignore */ } }
@@ -100,6 +101,8 @@ export class Tutorial {
       default: return st.id !== 'move' && st.id !== 'fight' && st.id !== 'dusk' && st.done(this);
     }
   }
+  /** before the 挑戰 step (歐拉 not met yet): Z starts no fight and wild beasts don't attack */
+  get calm() { return this.s.on && !this.s.done.includes('fight') && this.cur?.id !== 'fight'; }
   /** fight/tame steps: Z only picks the tutorial beast (battle.tutLock) */
   get locked() { return !!this.cur && (this.cur.id === 'fight' || this.cur.id === 'tame') && !!this.foe && this.c.wild.list.includes(this.foe); }
   foeGone() { return !!this.foe && !this.c.wild.list.includes(this.foe); }
