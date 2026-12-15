@@ -506,7 +506,8 @@ export class Creature {
     }
     this.flashK = Math.max(0, this.flashK - dt * 7);
     const k = Math.min(1, this.flashK);
-    for (const m of this.flashMats) { m.emissive.copy(m.userData.e0).lerp(WHITE, k); m.emissiveIntensity = m.userData.i0 + k * 1.6; }
+    if (this.pix) this.pix.flashU.value = k * 0.85;
+    for (const m of this.flashMats) { m.emissive.copy(m.userData.e0).lerp(WHITE, k * 0.9); m.emissiveIntensity = m.userData.i0 + k * 0.9; } // 受擊白閃: towards white, not blown out
   }
   update(dt: number, time: number, speed: number) {
     if (this.pixelHeight && !this.pix) { this.pix = new PixelBeast(this.root, this.pixelHeight, this.shiny, this.species.id, this.shiny ? this.species.shiny : this.species.palette, this.fog, this.evolved); this.root.children.forEach(o => { if (o !== this.pix!.mesh) o.visible = false; }); }

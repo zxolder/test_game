@@ -827,6 +827,8 @@ export class PixelBeast {
   readonly mesh: THREE.Mesh;
   private map: THREE.Texture; private emi: THREE.Texture;
   private dir = 0; private frame = 0; private bob = 0;
+  /** 0..1 white flash (Creature.flash) */
+  flashU = { value: 0 };
   private mat: THREE.MeshLambertMaterial; private src: any; private atl: Atlas;
   /** playing action (ACTIONS): its sheet textures (cloned per beast), kind, seconds played */
   private act?: { k: ActKind; t: number; map: THREE.Texture; emi: THREE.Texture }; private actFog = false;
@@ -840,7 +842,9 @@ export class PixelBeast {
     mat.onBeforeCompile = sh => {
       // depth bias toward the camera so parts drawn below the ground line (nearer the camera) are not hidden by terrain
       sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n mvPosition.xyz *= max(0.2, 1.0 - 0.55 / length(mvPosition.xyz));\n gl_Position = projectionMatrix * mvPosition;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+      // 受擊白閃 (打擊感): the whole sprite mixes toward white x0.9, not blown out
+      sh.uniforms.uFlash = this.flashU; sh.fragmentShader = 'uniform float uFlash;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.9), uFlash);'); };
     this.mat = mat; this.mesh = new THREE.Mesh(geo, mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     const v = new THREE.Vector3();
     this.mesh.onBeforeRender = (_r, _s, cam) => {

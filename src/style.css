@@ -1483,3 +1483,8 @@ body.bookopen .party, body.bookopen .dock, body.bookopen .logdock, body.bookopen
 /* 教學目標 hangs under the clock (top-left) */
 .goal { left: 12px; transform: none; top: calc(var(--clockb, 56px) / var(--ui, 1.25) - 3px); width: calc(var(--clockw, 300px) / var(--ui, 1.25)); max-width: none; box-sizing: border-box; border-radius: 0 0 6px 6px; text-align: left; }
 .roster .dfree .dcell { height: 28px; font-size: 12px; padding: 0 8px; }
+/* 打擊感 numbers: pop in large, drift sideways and up; crits bigger and gold; resisted ones small and grey */
+.dmg { animation: dmgpop .95s cubic-bezier(.2,.8,.3,1) forwards; }
+.dmg.big { font-size: 26px; text-shadow: 0 2px 0 #6a3a00, 0 0 12px #ff9a3a; }
+.dmg.resist { font-size: 12px; opacity: .85; } .dmg.adv { font-size: 18px; }
+@keyframes dmgpop { 0% { transform: translate(-50%, -100%) scale(1.8); } 14% { transform: translate(-50%, -120%) scale(.92); } 24% { transform: translate(-50%, -125%) scale(1.05); } 100% { transform: translate(calc(-50% + var(--dx, 0px)), -260%) scale(1); opacity: 0; } }

@@ -220,7 +220,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     camera.position.set(tg.x + Math.sin(cam.yaw) * cp * dist, tg.y + sp * dist, tg.z + Math.cos(cam.yaw) * cp * dist);
     camera.lookAt(tg);
-    if (battle.shake > 0) { const s = battle.shake * 0.35; camera.position.add(tmp.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s)); }
+    if (battle.shake > 0) { const s = battle.shake * battle.shake * 0.6, t = performance.now() / 1000; camera.position.add(tmp.set(Math.sin(t * 53) * s, Math.sin(t * 47 + 1) * s, Math.sin(t * 41 + 2) * s)); }
+    if (battle.kick.lengthSq() > 1e-6) camera.position.add(battle.kick); // pushed along the last hit
     stage.sunFollow(p.x, p.z);
     // particles
     for (let i = 0; i < POLLEN; i++) {

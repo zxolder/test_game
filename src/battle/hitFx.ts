@@ -1,0 +1,261 @@
+// 戰鬥打擊感 A＋C (art line combat-fx spec, 12/15; method from /mnt/project-files/combat-fx/combat-fx-demo.html).
+// Effects draw into their own scene; stage.ts renders it to a HalfFloat target (premultiplied alpha, additive writes
+// alpha 0) and lays it over the world before bloom. Particles are one instanced batch per blend mode, stretched along
+// their velocity. Normal hits pick one of 7 shapes by how the beast attacks; only blades get a sword cut.
+// Post (radial blur + colour split, knock-out slow-mo + grey, hero-hurt red edge) only on hero crits, hero hurt, KOs.
+// 相容畫面 (F9): no post, half the particles.
+import * as THREE from 'three';
+
+export const fxScene = new THREE.Scene();
+let cam: THREE.Camera = new THREE.PerspectiveCamera();
+let lite = false;
+export function fxSetup(c: THREE.Camera) { cam = c; }
+export function fxLite(v: boolean) { lite = v; }
+/** post-process state read by stage.ts each frame */
+export const post = { chroma: 0, zoom: 0, flash: 0, desat: 0, red: 0, cx: 0.5, cy: 0.5 };
+
+const ADD = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor } as const;
+const NRM = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } as const;
+const VS = 'varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
+function fxMat(frag: string, uniforms: Record<string, THREE.IUniform> = {}, blend: object = ADD) {
+  return new THREE.ShaderMaterial({ uniforms: { k: { value: 0 }, t: { value: 0 }, col: { value: new THREE.Color() }, ...uniforms }, vertexShader: VS,
+    fragmentShader: 'uniform float k,t;uniform vec3 col;varying vec2 vUv;varying vec3 vP;' + frag, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, ...blend });
+}
+
+interface P { p: THREE.Vector3; v: THREE.Vector3; c: THREE.Color; life: number; max: number; s0: number; s1: number; drag: number; g: number; st: number; sh: number; a: number }
+interface Emit { p: THREE.Vector3; v?: THREE.Vector3; c: THREE.Color; life: number; s: number; s1?: number; drag?: number; g?: number; st?: number; sh?: number; a?: number }
+class PSys {
+  private s: P[] = []; private geo = new THREE.InstancedBufferGeometry();
+  private aP: THREE.InstancedBufferAttribute; private aV: THREE.InstancedBufferAttribute; private aC: THREE.InstancedBufferAttribute; private aM: THREE.InstancedBufferAttribute;
+  constructor(private max: number, add: boolean) {
+    const base = new THREE.PlaneGeometry(1, 1), geo = this.geo;
+    geo.index = base.index; geo.setAttribute('position', base.attributes.position); geo.setAttribute('uv', base.attributes.uv);
+    const A = (k: string, n: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n); a.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, a); return a; };
+    this.aP = A('iPos', 3); this.aV = A('iVel', 3); this.aC = A('iCol', 4); this.aM = A('iM', 4); geo.instanceCount = 0;
+    const mat = new THREE.ShaderMaterial({
+      defines: add ? { ADDM: 1 } : {}, transparent: true, depthTest: false, depthWrite: false, ...(add ? ADD : NRM),
+      vertexShader: `attribute vec3 iPos,iVel;attribute vec4 iCol,iM;varying vec2 vUv;varying vec4 vC;varying float vS;
+      void main(){vec4 c=modelViewMatrix*vec4(iPos,1.);vec2 vv=(modelViewMatrix*vec4(iVel,0.)).xy;float sp=length(vv);
+      vec2 d=sp>1e-4?vv/sp:vec2(0.,1.);vec2 n=vec2(-d.y,d.x);float s=iM.x;float L=s*(1.+iM.y*sp);
+      c.xy+=n*position.x*s+d*position.y*L;gl_Position=projectionMatrix*c;vUv=uv;vC=iCol;vS=iM.z;}`,
+      fragmentShader: `varying vec2 vUv;varying vec4 vC;varying float vS;
+      void main(){vec2 q=vUv*2.-1.;float r=length(q);float a;
+      if(vS<.5)a=pow(max(0.,1.-r),2.);else if(vS<1.5)a=exp(-r*r*5.);
+      else if(vS<2.5){float b=min(abs(q.x),abs(q.y));a=(b<.3&&max(abs(q.x),abs(q.y))<.9)?1.:0.;}
+      else if(vS<3.5)a=smoothstep(1.,.2,r)*.85;else{a=(abs(q.x)<.8&&abs(q.y)<.8)?1.:0.;}
+      a*=vC.a;a=min(a,1.);
+      #ifdef ADDM
+      gl_FragColor=vec4(vC.rgb*a,0.);
+      #else
+      gl_FragColor=vec4(vC.rgb*a,a);
+      #endif
+      }`,
+    });
+    const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; fxScene.add(mesh);
+  }
+  emit(o: Emit) {
+    if (this.s.length >= (lite ? this.max / 2 : this.max)) return;
+    this.s.push({ p: o.p.clone(), v: o.v ? o.v.clone() : new THREE.Vector3(), c: o.c, life: o.life, max: o.life, s0: o.s, s1: o.s1 ?? 0, drag: o.drag ?? 2, g: o.g ?? 0, st: o.st ?? 0, sh: o.sh ?? 0, a: o.a ?? 1 });
+  }
+  update(dt: number) {
+    let n = 0; const P = this.aP.array as Float32Array, V = this.aV.array as Float32Array, C = this.aC.array as Float32Array, M = this.aM.array as Float32Array;
+    this.s = this.s.filter(q => (q.life -= dt) > 0);
+    for (const q of this.s) {
+      q.v.multiplyScalar(Math.exp(-q.drag * dt)); q.v.y -= q.g * dt; q.p.addScaledVector(q.v, dt);
+      const k = q.life / q.max, i3 = n * 3, i4 = n * 4;
+      P[i3] = q.p.x; P[i3 + 1] = q.p.y; P[i3 + 2] = q.p.z; V[i3] = q.v.x * 0.06; V[i3 + 1] = q.v.y * 0.06; V[i3 + 2] = q.v.z * 0.06;
+      C[i4] = q.c.r; C[i4 + 1] = q.c.g; C[i4 + 2] = q.c.b; C[i4 + 3] = q.a * Math.min(1, k * 3);
+      M[i4] = q.s1 + (q.s0 - q.s1) * k; M[i4 + 1] = q.st; M[i4 + 2] = q.sh; n++;
+    }
+    this.geo.instanceCount = n; for (const a of [this.aP, this.aV, this.aC, this.aM]) a.needsUpdate = true;
+  }
+  get count() { return this.s.length; }
+}
+const padd = new PSys(5000, true), pnrm = new PSys(1500, false);
+
+type Upd = (k: number, o: THREE.Mesh & { setPts?: (p: THREE.Vector3[], w: number | ((x: number) => number)) => void }) => void;
+interface Fx { obj: THREE.Mesh; t: number; dur: number; upd: Upd }
+const fx: Fx[] = [];
+function addFx(obj: THREE.Mesh, dur: number, upd: Upd) { fxScene.add(obj); fx.push({ obj, t: 0, dur, upd }); }
+const C = (h: string) => new THREE.Color(h);
+const hot = (h: string, k: number) => C(h).multiplyScalar(k);
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const rv = (s: number) => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(s);
+const bill = (o: THREE.Object3D) => o.quaternion.copy(cam.quaternion);
+const camR = () => new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), camU = () => new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+
+const starFrag = `uniform float seed;void main(){vec2 q=vUv*2.-1.;float r=length(q);float an=atan(q.y,q.x);
+float rays=pow(abs(cos(an*3.+seed)),14.)*smoothstep(1.,.05,r)+pow(abs(cos(an*5.+seed*2.)),30.)*smoothstep(.8,.0,r)*.6;
+float core=exp(-r*r*14.);float ring=smoothstep(.07,0.,abs(r-k*.95))*(1.-k)*.8;
+float a=(rays*1.3+core*1.6+ring)*pow(1.-k,1.5);gl_FragColor=vec4(mix(col,vec3(1.),core*.7)*a*1.15,0.);}`;
+export function impactStar(p: THREE.Vector3, col: string, size: number) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fxMat(starFrag, { seed: { value: Math.random() * 6 } }));
+  (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.position.copy(p);
+  addFx(m, 0.24, (k, o) => { bill(o); o.scale.setScalar(size * (0.5 + 1.1 * Math.pow(k, 0.4))); (o.material as THREE.ShaderMaterial).uniforms.k.value = k; });
+}
+const slashFrag = `uniform float prog;void main(){float an=atan(vP.y,vP.x);if(an<0.)an+=6.2832;float f=an/4.4;float r=length(vP.xy);float w=(r-.55)/.45;
+float body=smoothstep(prog-.55,prog,f)*step(f,prog);float thick=smoothstep(0.,1.,f)*.9+.1;
+float prof=smoothstep(1.-thick,1.-thick*.5,w)*smoothstep(1.02,.9,w);float edge=smoothstep(.8,.97,w);
+float a=body*prof*(1.-smoothstep(.55,1.,k));gl_FragColor=vec4(mix(col,vec3(1.),edge)*a*2.6,0.);}`;
+export function slash(p: THREE.Vector3, col: string, size: number, rot: number) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 40, 1, 0, 4.4), fxMat(slashFrag, { prog: { value: 0 } }));
+  (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.position.copy(p);
+  addFx(m, 0.3, (k, o) => { bill(o); o.rotateZ(rot); o.scale.setScalar(size * (1 + k * 0.2)); const u = (o.material as THREE.ShaderMaterial).uniforms; u.k.value = k; u.prog.value = Math.min(1.05, k * 2.6); });
+}
+const shockFrag = `void main(){vec2 q=vUv*2.-1.;float r=length(q);float a=smoothstep(.12*(1.-k)+.02,0.,abs(r-k))*(1.-k);gl_FragColor=vec4(col*a*2.,0.);}`;
+export function shock(p: THREE.Vector3, col: string, R: number, dur = 0.45) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), fxMat(shockFrag));
+  (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.position.set(p.x, p.y + 0.05, p.z);
+  addFx(m, dur, (k, o) => { o.scale.setScalar(R * (0.3 + 0.7 * Math.pow(k, 0.5))); (o.material as THREE.ShaderMaterial).uniforms.k.value = Math.pow(k, 0.6); });
+}
+export function sparks(p: THREE.Vector3, col: string, n: number, sp: number, o: { dir?: THREE.Vector3; s?: number; k?: number } = {}) {
+  for (let i = 0; i < n; i++) {
+    const v = rv(sp * rnd(0.4, 1)); if (o.dir) v.addScaledVector(o.dir, sp * 0.6); v.y += sp * 0.25;
+    padd.emit({ p, v, c: hot(col, o.k ?? 3), life: rnd(0.25, 0.5), s: o.s ?? 0.07, s1: 0, drag: 3, g: 6, st: 2.4, sh: 1 });
+  }
+}
+export function smoke(p: THREE.Vector3, col: string, n: number, sp: number, s = 0.6) {
+  for (let i = 0; i < n; i++) pnrm.emit({ p: p.clone().add(rv(0.2)), v: rv(sp).setY(rnd(0.3, 1.2) * sp), c: C(col), life: rnd(0.6, 1.1), s: s * 0.5, s1: s * 1.6, drag: 3, g: -0.6, sh: 3, a: 0.55 });
+}
+const stripFrag = `uniform float A;void main(){float d=abs(vUv.y-.5)*2.;float core=exp(-d*d*28.);float glow=exp(-d*d*3.)*.7;gl_FragColor=vec4((vec3(1.)*core*1.5+col*glow*1.6)*A,0.);}`;
+function strip(n: number, col: string) {
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx: number[] = [];
+  for (let i = 0; i < n; i++) { uv.set([i / (n - 1), 0, i / (n - 1), 1], i * 4); if (i < n - 1) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, fxMat(stripFrag, { A: { value: 1 } })) as unknown as THREE.Mesh & { setPts: (p: THREE.Vector3[], w: number | ((x: number) => number)) => void };
+  (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.frustumCulled = false;
+  const t = new THREE.Vector3(), s = new THREE.Vector3(), v = new THREE.Vector3();
+  m.setPts = (pts, w) => {
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; t.subVectors(b, a); v.subVectors(cam.position, pts[i]);
+      s.crossVectors(t, v).normalize().multiplyScalar(typeof w === 'function' ? w(i / (n - 1)) : w);
+      pos.set([pts[i].x - s.x, pts[i].y - s.y, pts[i].z - s.z, pts[i].x + s.x, pts[i].y + s.y, pts[i].z + s.z], i * 6);
+    }
+    g.attributes.position.needsUpdate = true;
+  };
+  return m;
+}
+const A = (o: THREE.Mesh) => (o.material as THREE.ShaderMaterial).uniforms.A;
+
+// ---- the 7 hit shapes
+function claw(p: THREE.Vector3, col: string, n = 3, flip = 1, sz = 1) {
+  const R = camR(), U = camU(), a = R.clone().multiplyScalar(-0.42 * flip * sz).addScaledVector(U, 0.42 * sz), perp = R.clone().multiplyScalar(flip).add(U).normalize();
+  for (let i = 0; i < n; i++) {
+    const s = strip(8, col), off = perp.clone().multiplyScalar((i - (n - 1) / 2) * 0.17 * sz);
+    addFx(s, 0.3, (k, o) => {
+      const g = Math.min(1, k * 4), pts: THREE.Vector3[] = []; for (let j = 0; j < 8; j++) pts.push(p.clone().add(off).addScaledVector(a, 1 - 2 * g * j / 7));
+      o.setPts!(pts, x => 0.05 * sz * Math.sin(Math.PI * (0.15 + 0.85 * x))); A(o).value = 1 - Math.max(0, (k - 0.4) / 0.6);
+    });
+  }
+}
+const biteFrag = `void main(){float g=.5*(1.-min(1.,k*5.));vec2 q=vUv;float a=0.;
+float top=q.y-(.5+g*.6);float bot=(.5-g*.6)-q.y;float fx=abs(fract(q.x*4.)-.5)*2.;
+if(top>-.18&&top<0.)a=step(fx,1.+top/.18);if(top>=0.&&top<.12)a=1.;
+if(bot>-.18&&bot<0.)a=max(a,step(fx,1.+bot/.18));if(bot>=0.&&bot<.12)a=1.;
+a*=step(.08,q.x)*step(q.x,.92)*(1.-smoothstep(.45,1.,k));gl_FragColor=vec4(mix(col,vec3(1.),.4)*a*.85,0.);}`;
+function bite(p: THREE.Vector3, col: string, sz: number) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1 * sz, 1.1 * sz), fxMat(biteFrag)); (m.material as THREE.ShaderMaterial).uniforms.col.value = C(col); m.position.copy(p);
+  addFx(m, 0.32, (k, o) => { bill(o); (o.material as THREE.ShaderMaterial).uniforms.k.value = k; });
+}
+function pincer(p: THREE.Vector3, sz: number) {
+  const R = camR(), U = camU();
+  for (const sd of [-1, 1]) {
+    const s = strip(10, '#ffd8a0');
+    addFx(s, 0.3, (k, o) => {
+      const c = Math.min(1, k * 5), pts: THREE.Vector3[] = [], ctr = p.clone().addScaledVector(R, sd * (0.75 - 0.42 * c) * sz);
+      for (let j = 0; j < 10; j++) { const an = (j / 9 - 0.5) * 2.2; pts.push(ctr.clone().addScaledVector(R, -sd * Math.cos(an) * 0.38 * sz).addScaledVector(U, Math.sin(an) * 0.42 * sz)); }
+      o.setPts!(pts, x => 0.07 * sz * Math.sin(Math.PI * (0.1 + 0.8 * x))); A(o).value = 1 - Math.max(0, (k - 0.4) / 0.6);
+    });
+  }
+  for (let i = 0; i < 10; i++) pnrm.emit({ p, v: rv(3).setY(rnd(1, 3)), c: C('#8a7258'), life: 0.6, s: 0.07, s1: 0.05, drag: 0.5, g: 12, sh: 4, a: 1 });
+}
+function dustCone(p: THREE.Vector3, ground: number, dir: THREE.Vector3, n = 12) { for (let i = 0; i < n; i++) pnrm.emit({ p: p.clone().setY(ground + 0.15), v: dir.clone().multiplyScalar(rnd(2, 4)).add(rv(1)).setY(rnd(0.3, 1.2)), c: C('#cbb894'), life: rnd(0.5, 0.9), s: 0.2, s1: 0.5, drag: 3, g: -0.3, sh: 3, a: 0.6 }); }
+function dustRing(p: THREE.Vector3, ground: number, n = 16) { for (let i = 0; i < n; i++) { const an = i / n * 6.28; pnrm.emit({ p: new THREE.Vector3(p.x, ground + 0.12, p.z), v: new THREE.Vector3(Math.cos(an) * 3, 0.3, Math.sin(an) * 3), c: C('#cbb894'), life: 0.6, s: 0.2, s1: 0.45, drag: 4, sh: 3, a: 0.6 }); } }
+function splash(p: THREE.Vector3, kind: Shot, ground: number, sz: number) {
+  if (kind === 'water') {
+    for (let i = 0; i < 22 * sz; i++) padd.emit({ p, v: rv(2.5).setY(rnd(1.5, 3.5)), c: hot('#5ab0f0', 1.1), life: rnd(0.5, 0.8), s: 0.08, s1: 0.05, drag: 0.5, g: 9, st: 1.5, sh: 0 });
+    shock(new THREE.Vector3(p.x, ground, p.z), '#8fd0ff', 1.4 * sz, 0.4); pnrm.emit({ p, c: C('#dff2ff'), life: 0.35, s: 0.4 * sz, s1: 0.9 * sz, sh: 3, a: 0.5 });
+  } else if (kind === 'spore') {
+    for (let i = 0; i < 9; i++) pnrm.emit({ p: p.clone().add(rv(0.25)), v: rv(0.9), c: C('#b090e0'), life: rnd(0.8, 1.2), s: 0.35 * sz, s1: 0.8 * sz, drag: 2, g: -0.2, sh: 3, a: 0.8 });
+    for (let i = 0; i < 14; i++) padd.emit({ p: p.clone().add(rv(0.3)), v: rv(0.6), c: hot('#d8b8ff', 2.2), life: rnd(0.6, 1), s: 0.08, s1: 0.03, drag: 1, sh: 0 });
+  } else if (kind === 'feather') {
+    for (let i = 0; i < 12; i++) pnrm.emit({ p, v: rv(2.2).setY(rnd(1, 2.5)), c: C(i % 3 ? '#fff4d8' : '#ffd070'), life: rnd(0.9, 1.4), s: 0.07, s1: 0.07, drag: 4, g: 1.2, st: 3, sh: 0, a: 1 });
+    impactStar(p, '#ffe7a0', 1.1 * sz);
+  } else if (kind === 'glitter') {
+    for (let i = 0; i < 20; i++) padd.emit({ p: p.clone().add(rv(0.35)), v: rv(0.8).setY(rnd(-0.4, 0.4)), c: hot(i % 2 ? '#fff6b0' : '#ffe7a0', 2.6), life: rnd(0.5, 1), s: rnd(0.05, 0.11), s1: 0, drag: 2, g: 0.4, sh: i % 3 ? 0 : 2 });
+    impactStar(p, '#fff0a0', 0.9 * sz);
+  } else if (kind === 'leaf') {
+    for (let i = 0; i < 10; i++) pnrm.emit({ p, v: rv(2).setY(rnd(0.8, 2)), c: C(i % 2 ? '#7fdc5a' : '#4fae4a'), life: rnd(0.8, 1.2), s: 0.09, s1: 0.06, drag: 3, g: 1.5, st: 2, sh: 4, a: 1 });
+    impactStar(p, '#a8f08a', 0.9 * sz);
+  } else { // stone (the hero's sling) and anything else: a small star and dust
+    impactStar(p, '#e8d8b8', 0.8 * sz);
+    for (let i = 0; i < 6; i++) pnrm.emit({ p, v: rv(1.6).setY(rnd(0.5, 1.5)), c: C('#b8a888'), life: 0.6, s: 0.12, s1: 0.3, drag: 3, g: -0.2, sh: 3, a: 0.5 });
+  }
+}
+
+export type Shape = 'claw' | 'bite' | 'ram' | 'pinch' | 'stomp' | 'slash' | 'shot';
+export type Shot = 'water' | 'spore' | 'feather' | 'glitter' | 'leaf' | 'stone';
+/** how each beast's normal attack lands (spec table 「普攻」); ranged ones fall back to 'shot' by their bolt */
+const SHAPE: Record<string, Shape> = {
+  emberfox: 'claw', shadecat: 'claw', hearthbadger: 'claw', sproutwing: 'claw',
+  stonehound: 'bite', staticmouse: 'bite',
+  voltrhino: 'ram', mossshell: 'ram', cloudlamb: 'ram', tideshell: 'ram',
+  shardcrab: 'pinch', fluffbun: 'stomp', bubblefrog: 'stomp',
+  seraph: 'slash', windweasel: 'slash',
+};
+const SHOT: Record<string, Shot> = { bubblefrog: 'water', rippleduck: 'water', tideshell: 'water', mushkin: 'spore', dawnwing: 'feather', glowmoth: 'glitter', mossdeer: 'leaf', sproutwing: 'leaf' };
+const EL_SHOT: Record<string, Shot> = { water: 'water', dark: 'spore', light: 'glitter', plant: 'leaf', wind: 'feather' };
+export const shapeOf = (sp: string, ranged: boolean): Shape => ranged ? 'shot' : SHAPE[sp] ?? 'claw';
+export const shotOf = (sp: string, el: string): Shot => SHOT[sp] ?? EL_SHOT[el] ?? 'stone';
+
+export interface HitOpts { crit?: boolean; skill?: boolean; adv?: boolean; foe?: boolean; fog?: boolean; sp?: string; el?: string; ground?: number }
+/** one landed hit: the attacker's shape (normal hits), the impact star and sparks; returns nothing, purely visual */
+export function hitFx(shape: Shape | 'none', p: THREE.Vector3, col: string, dir: THREE.Vector3, o: HitOpts = {}) {
+  const sz = (o.foe ? 0.7 : 1) * (o.crit ? 1.25 : 1), ground = o.ground ?? 0;
+  if (o.fog) col = '#8a9cff';
+  const star = (o.crit ? 2.1 : o.skill ? 1.5 : 1.2) * (o.adv ? 1.25 : 1) * (o.foe ? 0.7 : 1);
+  switch (shape) {
+    case 'claw': {
+      const cross = o.sp === 'shadecat' || o.fog;
+      claw(p, cross ? (o.fog ? '#9aa8ff' : '#a874ff') : col, cross ? 2 : 3, 1, sz); if (cross) claw(p, o.fog ? '#9aa8ff' : '#a874ff', 2, -1, sz);
+      if (o.fog) for (let i = 0; i < 8; i++) pnrm.emit({ p: p.clone().add(rv(0.3)), v: rv(0.6), c: C('#8a90c8'), life: 0.8, s: 0.2, s1: 0.5, drag: 2, g: -0.3, sh: 3, a: 0.5 });
+      break;
+    }
+    case 'bite': bite(p, col, sz); if (o.sp === 'staticmouse') sparks(p, '#ffe25a', 8, 4, { s: 0.05 }); break;
+    case 'ram': dustCone(p, ground, dir, 12); shock(new THREE.Vector3(p.x, ground, p.z), '#e8d8b8', 1.1 * sz, 0.35); break;
+    case 'pinch': pincer(p, sz); break;
+    case 'stomp': dustRing(p, ground, 16); break;
+    case 'slash': slash(p, col, (o.crit ? 1.25 : 0.95) * sz, rnd(-0.6, 0.6)); break;
+    case 'shot': splash(p, shotOf(o.sp ?? '', o.el ?? ''), ground, sz); break;
+  }
+  impactStar(p.clone().addScaledVector(dir, -0.15), col, shape === 'ram' ? star * 1.3 : star);
+  sparks(p, col, Math.round((o.crit ? 26 : 14) * (o.foe ? 0.6 : 1)), o.crit ? 7 : 5, { dir, s: o.crit ? 0.09 : 0.07 });
+  if (o.crit) sparks(p, '#ffe08a', 14, 8, { dir });
+}
+/** a knock-out: white burst, dust puff, ground ring */
+export function koFx(p: THREE.Vector3, ground: number) {
+  sparks(p, '#ffffff', 30, 7); smoke(p, '#e8e0d0', 10, 2.2, 0.7); shock(new THREE.Vector3(p.x, ground, p.z), '#ffffff', 2.2);
+}
+/** C: post kicks. Hero crit: radial blur + colour split centred on the target */
+export function critPost(p: THREE.Vector3) {
+  if (lite) return;
+  const v = p.clone().project(cam); post.cx = v.x * 0.5 + 0.5; post.cy = v.y * 0.5 + 0.5;
+  post.chroma = 0.006; post.zoom = 0.03; post.flash = 0.05;
+}
+export function koPost() { if (!lite) post.desat = 0.85; }
+export function hurtPost() { if (!lite) post.red = 0.55; }
+
+let hold = false;
+export function fxUpdate(dt: number, gdt: number) {
+  if (hold) { dt = gdt = 0.0001; }
+  for (const f of [...fx]) {
+    f.t += dt; const k = Math.min(1, f.t / f.dur); f.upd(k, f.obj);
+    if (f.t >= f.dur) { fx.splice(fx.indexOf(f), 1); fxScene.remove(f.obj); f.obj.geometry.dispose(); (f.obj.material as THREE.Material).dispose(); }
+  }
+  padd.update(gdt); pnrm.update(gdt);
+  for (const k of ['chroma', 'zoom', 'flash', 'red'] as const) post[k] = Math.max(0, post[k] - dt * (k === 'red' ? 1.8 : k === 'flash' ? 1 : k === 'zoom' ? 0.25 : 0.04));
+  post.desat = Math.max(0, post.desat - dt * 1.2);
+  if (lite) { post.chroma = post.zoom = post.flash = post.desat = post.red = 0; }
+}
+export const fxBusy = () => fx.length + padd.count + pnrm.count > 0;
+(globalThis as unknown as { __fx: unknown }).__fx = { fxScene, post, n: () => [fx.length, padd.count, pnrm.count], star: impactStar, hold: (v: boolean) => { hold = v; } };

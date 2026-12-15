@@ -60,6 +60,9 @@ const BEATS: Partial<Record<Element, Element[]>> = {
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 import { lordTitle } from '../world/lordTitle';
+import { critPost, fxUpdate, hitFx, hurtPost, koFx, koPost, shapeOf } from './hitFx';
+/** 壓扁回彈: a hit squashes the beast flat, then it springs back a little past its size */
+const squash = (g: THREE.Object3D, b: number, h: number) => { const k = Math.min(1, h), q = h <= 0 ? 0 : Math.min(1.5, h) * Math.cos((1 - k) * 9) * Math.exp(-(1 - k) * 2) * 0.22; g.scale.set(b * (1 + q), b * (1 - q), b * (1 + q)); };
 import { MissileFx, type Missile } from './missile';
 import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
@@ -198,7 +201,9 @@ export class Battle {
   /** Where creatures left at camp (獸舍：留守) wait. */
   home = { x: CAMP.x - 6, z: CAMP.z - 0.5 };
   /** Hit feel: hit-stop time and camera shake strength, read by the world view. */
-  freeze = 0;
+  freeze = 0; slowT = 0;
+  /** camera push toward the last hit (worldView adds it to the camera) */
+  kick = new THREE.Vector3(); private tmpDir = new THREE.Vector3();
   shake = 0;
   private units: Unit[] = [];
   private center = new THREE.Vector3();
@@ -589,15 +594,22 @@ export class Battle {
     if (whirl) this.floatAt(p, 1.9, '旋斬！', '#ffb040', true);
     const gust = HERO.gust; HERO.gust = false; // 疾風身法: the swing after a dodge crits x2
     if (gust) this.floatAt(p, 2.1, '疾風！', '#ffd23a', true);
-    for (const u of hit) this.heroDamage(u, stoneAtk(u.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (gust ? 2 : 1), gust ? '#ffd23a' : '#ffb070');
+    for (const u of hit) this.heroDamage(u, stoneAtk(u.c.level) * 2 * (whirl ? 1.5 : 1.2) * HERO.atk * (gust ? 2 : 1), gust ? '#ffd23a' : '#ffb070', 'slash', gust);
     if (hit.length) { if (perk('drain')) this.healHero(0.05); if (perk('n_heart')) this.healHero(0.01); if (perk('mx_mana')) for (const u of this.units) if (u.side === 0 && u.alive) u.mana = Math.min(100, u.mana + 5); }
   }
   /** A hit from the hero (stone, swing, counter). */
-  heroDamage(t: Unit, raw: number, color = '#e8e0c8') {
+  heroDamage(t: Unit, raw: number, color = '#e8e0c8', how: 'stone' | 'slash' = 'stone', crit = false) {
     if (!t.alive) return;
     const dmg = Math.max(1, Math.round(raw * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
-    t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.c.flash(); sfx('hit');
-    this.float(t, `${dmg}`, color);
+    t.hp -= dmg; t.hit = crit ? 1.4 : 1; t.lagT = 0.5; t.c.flash(); sfx(crit ? 'crit' : 'hit');
+    { // 打擊感: the hero's sword cut / sling stone, a push toward the target, crits get the radial blur
+      const tp = t.c.root.position, pp = this.player.p, d = Math.hypot(tp.x - pp.x, tp.z - pp.z) || 1; this.tmpDir.set((tp.x - pp.x) / d, 0, (tp.z - pp.z) / d);
+      const hp = tp.clone(); hp.y += t.c.height * 0.55;
+      hitFx(how === 'slash' ? 'slash' : 'shot', hp, how === 'slash' ? '#ff9a4a' : '#e8d8b8', this.tmpDir, { crit, sp: 'hero', el: 'rock', ground: tp.y });
+      this.freeze = Math.max(this.freeze, crit ? 0.14 : 0.07); this.shake = Math.max(this.shake, crit ? 0.4 : 0.14); this.kick.addScaledVector(this.tmpDir, crit ? 0.28 : 0.1);
+      if (crit) critPost(hp);
+    }
+    this.float(t, `${dmg}`, crit ? '#ffd23a' : color, crit);
     if (t.charge > 0) { t.charge = 0; t.mana = 50; this.float(t, '打斷！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.2); }
     if (t.hp <= 0) {
       this.ko(t);
@@ -656,7 +668,7 @@ export class Battle {
       const b = mine.sort((x, y) => y.hp - x.hp)[0]; if (b) { const n = Math.round(dmg * 0.4); b.f(n); dmg -= n; }
     }
     if (h.shield > 0) { const a = Math.min(h.shield, dmg); h.shield -= a; dmg -= a; if (dmg <= 0) { this.floatAt(this.player.p, 1.7, '格擋', '#bfe6ff'); return; } }
-    this.hero.hp = Math.max(0, this.hero.hp - dmg); sfx('hurt');
+    this.hero.hp = Math.max(0, this.hero.hp - dmg); sfx('hurt'); hurtPost();
     this.shake = Math.max(this.shake, 0.18);
     this.floatAt(this.player.p, 1.7, `-${dmg}`, '#ff6a5a');
     const p = this.player.p, dx = p.x - from.x, dz = p.z - from.z, d = Math.hypot(dx, dz) || 1;
@@ -746,7 +758,9 @@ export class Battle {
 
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, playerMoving: boolean) {
-    this.shake = Math.max(0, this.shake - dt * 2.5);
+    this.shake = Math.max(0, this.shake - dt * 2.5); this.kick.multiplyScalar(Math.exp(-10 * dt));
+    fxUpdate(dt, this.freeze > 0 ? dt * 0.03 : this.slowT > 0 ? dt * 0.3 : dt);
+    if (this.slowT > 0 && !this.freeze) { this.slowT -= dt; dt *= 0.3; } // 擊倒慢動作
     this.mfx.update(dt); this.lordHud();
     if (this.paused) return;
     if (this.active && !this.outcome && this.onHint) {
@@ -904,8 +918,8 @@ export class Battle {
         turnTo(g, Math.atan2(p.x - g.position.x, p.z - g.position.z), dt * 8);
         u.cd -= dt * sk;
         if (u.cd <= 0) { u.cd = 1 / u.rate; u.lunge = 1; this.hurtHero(u.atk * (0.9 + Math.random() * 0.2) * (u.weak > 0 ? 0.65 : 1), g.position, () => this.heroDamage(u, stoneAtk(u.c.level) * 3 * HERO.atk, '#bfe6ff')); }
-        u.speed += (0 - u.speed) * Math.min(1, dt * 8); u.lunge = Math.max(0, u.lunge - dt * 4); u.hit = Math.max(0, u.hit - dt * 5);
-        g.scale.setScalar(u.base * (1 + u.hit * 0.12)); u.c.update(dt, time, u.speed); this.place(u);
+        u.speed += (0 - u.speed) * Math.min(1, dt * 8); u.lunge = Math.max(0, u.lunge - dt * 4); u.hit = Math.max(0, u.hit - dt * 3.2);
+        squash(g, u.base, u.hit); u.c.update(dt, time, u.speed); this.place(u);
         if (this.outcome) break;
         continue;
       }
@@ -931,8 +945,8 @@ export class Battle {
         if (c.length() > this.R - 0.5) { c.setLength(this.R - 0.5); gp.x = this.center.x + c.x; gp.z = this.center.z + c.z; }
       }
       u.speed += (speed - u.speed) * Math.min(1, dt * 8);
-      u.lunge = Math.max(0, u.lunge - dt * 4); u.hit = Math.max(0, u.hit - dt * 5);
-      g.scale.setScalar(u.base * (1 + u.hit * 0.12));
+      u.lunge = Math.max(0, u.lunge - dt * 4); u.hit = Math.max(0, u.hit - dt * 3.2);
+      squash(g, u.base, u.hit);
       u.c.update(dt, time, u.speed);
       this.place(u);
     }
@@ -1120,11 +1134,12 @@ export class Battle {
     tp.x += dx / d * kb; tp.z += dz / d * kb;
     const cx = tp.x - this.center.x, cz = tp.z - this.center.z, cr = Math.hypot(cx, cz);
     if (cr > this.R - 0.6) { tp.x = this.center.x + cx / cr * (this.R - 0.6); tp.z = this.center.z + cz / cr * (this.R - 0.6); }
-    this.freeze = Math.max(this.freeze, crit || skill ? 0.11 : 0.045);
-    this.shake = Math.max(this.shake, crit ? 0.32 : skill ? 0.24 : 0.07);
-    this.sparks(t.c.root.position, crit ? '#ffffff' : ELEMENT_INFO[u.el].color, t.c.height * 0.6);
-    if (crit) this.sparks(t.c.root.position, '#ffd23a', t.c.height * 0.6);
-    this.float(t, `${crit ? '暴擊 ' : ''}${dmg}${m > 1 ? ' 效果絕佳' : m < 1 ? ' 效果不佳' : ''}`, crit ? '#ff9a3a' : m > 1 ? '#ffd23a' : m < 1 ? '#9aa4b0' : '#ffffff', crit);
+    this.freeze = Math.max(this.freeze, crit ? 0.14 : skill ? 0.1 : 0.07);
+    this.shake = Math.max(this.shake, crit ? 0.32 : skill ? 0.24 : 0.1); this.kick.addScaledVector(this.tmpDir.set(dx / d, 0, dz / d), (crit ? 0.55 : skill ? 0.35 : 0.22) * 0.5);
+    const hp = tp.clone(); hp.y += t.c.height * 0.55; const sp = u.c.species.id;
+    hitFx(skill ? 'none' : shapeOf(sp, u.range > 2), hp, ELEMENT_INFO[u.el].color, this.tmpDir, { crit, skill, adv: m > 1, foe: u.side === 1, fog: !!u.c.fogged, sp, el: u.el, ground: tp.y });
+    t.hit = crit ? 1.4 : !skill && shapeOf(sp, u.range > 2) === 'stomp' ? 1.5 : 1;
+    this.float(t, `${crit ? '暴擊 ' : ''}${dmg}${m > 1 ? ' ▲' : ''}`, crit ? '#ffd23a' : m > 1 ? '#ffd23a' : m < 1 ? '#9aa4b0' : '#ffffff', crit, m < 1 ? 'resist' : m > 1 ? 'adv' : '');
     if (t.hp <= 0) this.ko(t);
     return dmg;
   }
@@ -1135,7 +1150,8 @@ export class Battle {
     if (t.wild?.tut && this.tutKeep?.()) { t.hp = Math.max(1, t.max * 0.1); if (!t.alive) { t.alive = true; t.c.stand(); } return; }
     // 不屈: the first of your beasts to fall each fight stays up at 20%
     if (t.side === 0 && t.member && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; t.hp = t.max * 0.2; t.c.stand(); t.member.hp = t.hp; this.float(t, '不屈！', '#ffb070', true); return; }
-    t.hp = 0; t.alive = false; t.charge = 0; t.c.act('down'); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.25);
+    t.hp = 0; t.alive = false; t.charge = 0; t.c.act('down'); this.log.push(t.c.name); this.shake = Math.max(this.shake, 0.3);
+    { const p = t.c.root.position.clone(); p.y += t.c.height * 0.5; koFx(p, t.c.root.position.y); this.slowT = 0.55; koPost(); }
     if (t.by?.cm?.kill && t.by.alive && t.side !== t.by.side) this.heal(t.by, t.by.max * t.by.cm.kill); // roll: heal on a KO
     if (t.member) { t.member.hp = 0; this.onHint?.('ko'); if (this.campFight()) this.benchOut(t); }
     else if (t.by?.member?.log) t.by.member.log.ko++;
@@ -1273,11 +1289,12 @@ export class Battle {
   private toast(text: string, color: string) {
     showToast(text, color, 2000);
   }
-  private float(u: Unit, text: string, color: string, big = false) { this.floatAt(u.c.root.position, u.c.height, text, color, big); }
-  floatAt(at: THREE.Vector3, h: number, text: string, color: string, big = false) {
+  private float(u: Unit, text: string, color: string, big = false, cls = '') { this.floatAt(u.c.root.position, u.c.height, text, color, big, cls); }
+  floatAt(at: THREE.Vector3, h: number, text: string, color: string, big = false, cls = '') {
     if (!this.cam) return;
     const v = at.clone(); v.y += h + 0.2; v.project(this.cam);
-    const t = Object.assign(document.createElement('div'), { className: `dmg${big ? ' big' : ''}`, textContent: text });
+    const t = Object.assign(document.createElement('div'), { className: `dmg${big ? ' big' : ''}${cls ? ` ${cls}` : ''}`, textContent: text });
+    t.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 60)}px`);
     t.style.color = color; t.style.left = `${(v.x * 0.5 + 0.5) * innerWidth + (Math.random() - 0.5) * 30}px`; t.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
     this.layer.appendChild(t); setTimeout(() => t.remove(), 900);
   }

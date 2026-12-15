@@ -1,5 +1,6 @@
+import { fxScene, fxSetup, fxLite, post } from '../battle/hitFx';
 import * as THREE from 'three';
-import { initSafeGfx } from './safeGfx';
+import { initSafeGfx, safeGfx } from './safeGfx';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -140,7 +141,19 @@ export function createStage(container: HTMLElement): Stage {
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
+  // battle effects (hitFx.ts): their own scene in a HalfFloat target, laid over the world before bloom
+  fxSetup(camera);
+  const fxRT = new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType });
+  const combine = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tFx: { value: fxRT.texture } }, vertexShader: QUAD_VERT,
+    fragmentShader: `uniform sampler2D tDiffuse,tFx;varying vec2 vUv;void main(){vec4 b=texture2D(tDiffuse,vUv);vec4 f=texture2D(tFx,vUv);gl_FragColor=vec4(b.rgb*(1.-f.a)+f.rgb,b.a);}` });
+  composer.addPass(combine);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 0.92));
+  const hitPass = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uChroma: { value: 0 }, uZoom: { value: 0 }, uC: { value: new THREE.Vector2(0.5, 0.5) }, uFlash: { value: 0 }, uDesat: { value: 0 }, uRed: { value: 0 } }, vertexShader: QUAD_VERT,
+    fragmentShader: `uniform sampler2D tDiffuse;uniform float uChroma,uZoom,uFlash,uDesat,uRed;uniform vec2 uC;varying vec2 vUv;
+    void main(){vec2 d=vUv-uC;vec3 c=vec3(0.);for(int i=0;i<8;i++){float t=float(i)/7.;vec2 uv=vUv-d*uZoom*t;
+    c+=vec3(texture2D(tDiffuse,uv+d*uChroma).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv-d*uChroma).b);}c/=8.;
+    c=mix(c,vec3(dot(c,vec3(.3,.59,.11))),uDesat);c+=uFlash;float v=smoothstep(.35,.85,length(vUv-.5)*1.3);float vr=smoothstep(.55,1.05,length(vUv-.5)*1.4);c=mix(c,vec3(.7,.02,0.),uRed*vr*.8);gl_FragColor=vec4(c,1.);}` });
+  composer.addPass(hitPass); hitPass.enabled = false;
   const tilt = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uFocus: { value: 0.4 }, uStrength: { value: 1 } },
     vertexShader: QUAD_VERT, fragmentShader: TILT_FRAG,
@@ -156,10 +169,11 @@ export function createStage(container: HTMLElement): Stage {
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+    renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); fxRT.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
     tilt.uniforms.uRes.value.set(innerWidth, innerHeight); setFxaa();
   });
 
+  const cc = new THREE.Color();
   const tmp = new THREE.Vector3(), skyU = (sky.material as THREE.ShaderMaterial).uniforms;
   const moon = new THREE.DirectionalLight(0x6f86c8, 0); scene.add(moon, moon.target);
   const C = (h: number) => new THREE.Color(h);
@@ -206,7 +220,14 @@ export function createStage(container: HTMLElement): Stage {
       sun.target.position.set(x, 0, z); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR.y > 0.02 ? SUN_DIR : tmp.set(SUN_DIR.x, 0.02, SUN_DIR.z).normalize(), 40);
       moon.target.position.set(x, 0, z); moon.position.set(x + 20, 24, z - 24);
     },
-    render() { sky.position.copy(camera.position); composer.render(); },
+    render() {
+      sky.position.copy(camera.position);
+      fxLite(safeGfx.on);
+      renderer.getClearColor(cc); const ca = renderer.getClearAlpha(); renderer.setRenderTarget(fxRT); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(fxScene, camera); renderer.setRenderTarget(null); renderer.setClearColor(cc, ca);
+      combine.uniforms.tFx.value = fxRT.texture; const P = hitPass.uniforms; P.uChroma.value = post.chroma; P.uZoom.value = post.zoom; P.uFlash.value = post.flash; P.uDesat.value = post.desat; P.uRed.value = post.red; P.uC.value.set(post.cx, post.cy);
+      hitPass.enabled = !safeGfx.on && post.chroma + post.zoom + post.flash + post.desat + post.red > 0.001;
+      composer.render();
+    },
     setTiltStrength(s) { tilt.uniforms.uStrength.value = s; },
   };
 }
