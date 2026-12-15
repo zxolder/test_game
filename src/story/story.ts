@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { VoxelBuilder } from '../core/voxel';
 import { Rng } from '../core/rng';
 import { addFlat } from '../world/height';
+import { buildLandmark } from '../world/landmarkArt';
+import { lmHolder, lmOn } from '../world/landmarks';
 import { addCollider } from '../world/collision';
 import { NESTS } from '../world/nests';
 import { CAMP } from '../world/zones';
@@ -111,7 +113,9 @@ function figure(id: NpcId): THREE.Group {
 }
 
 /** 燈塔小屋: a stone round tower with a lamp on top and herbs drying at the door. */
-function lighthouse(): THREE.Group {
+/** v186: the art line's model (dark lamp + broken pane until 修好燈塔); landmarks.ts swaps it when lit */
+function lighthouse(): THREE.Group { const g = new THREE.Group(), m = buildLandmark('light', lmOn('light')); m.userData.lmArt = true; g.add(m); lmHolder.set('light', g); return g; }
+export function oldLighthouse(): THREE.Group {
   const rng = new Rng(71), vb = new VoxelBuilder(rng);
   for (let y = 0; y < 4.5; y += 0.5) for (let a = 0; a < 12; a++) { const t = a / 12 * Math.PI * 2; if (y < 2 && a === 3) continue; vb.add(Math.cos(t) * 1.5, y + 0.25, Math.sin(t) * 1.5, 0.82, rng.pick([0xb0ab9e, 0x9e998c, 0xc0bbae]), { sy: 0.5 }); }
   vb.add(0, 4.65, 0, 3.4, 0x6a4a3a, { sy: 0.3 }); vb.add(0, 5.2, 0, 0.9, 0xffd25a, { glow: 2.4 }); vb.add(0, 5.85, 0, 1.4, 0x6a4a3a, { sy: 0.3 });

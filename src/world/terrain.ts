@@ -225,7 +225,8 @@ export class Terrain {
       vb.yOff = heightAt(x, z);
       leafBlob(vb, rng, x, r * 0.4, z, r, 0.25, ny => ROCK(rng, ny, 'rim'), 0);
     }
-    if (Math.floor(MILL.x / CHUNK) === cx && Math.floor(MILL.z / CHUNK) === cz) this.mill(vb, rng, key);
+    // the windmill is the art line's landmark model now (landmarks.ts); the chunk no longer bakes one
+    void this.mill;
     vb.yOff = 0;
     // terrace risers and ledges as stacked voxel blocks: grass lip, earth, then stone further down
     const C = 0.25; // art direction: terrain detail at 0.25 m so ledges read as mossy rock, not big boxes

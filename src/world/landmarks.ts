@@ -10,6 +10,9 @@ import { NESTS } from './nests';
 import { richBase } from './explore';
 import { MILL } from './terrain';
 import type { Terrain } from './terrain';
+import { buildLandmark, buildNode, tickProps } from './landmarkArt';
+/** groups that hold a landmark model built elsewhere (the lighthouse is story.ts's) */
+export const lmHolder = new Map<string, THREE.Group>();
 import { weather } from './weather';
 import { sunk } from './sink';
 import { SPECIES } from '../creatures/species';
@@ -84,13 +87,11 @@ export class Landmarks {
     const spot = (b: BiomeId, s: number, p?: (x: number, z: number) => boolean) => findSpots(b, 1, avoid, s, p)[0];
     const add = (id: LmId, q: Spot | undefined, color: number, h: number) => {
       if (!q) return; avoid.push(q); terrain.clearings.push({ x: q.x, z: q.z, r: 4 }); addFlat(q.x, q.z, 4);
-      const g = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(2, h, 2), new THREE.MeshLambertMaterial({ color }));
-      body.position.y = h / 2; g.add(body);
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshBasicMaterial({ color: 0xffe7a0 })); orb.position.y = h + 0.8; g.add(orb);
-      g.position.set(q.x, heightAt(q.x, q.z), q.z); scene.add(g); this.marks.push({ id, x: q.x, z: q.z, g, orb });
+      void color; void h; const g = new THREE.Group();
+      g.position.set(q.x, heightAt(q.x, q.z), q.z); g.rotation.y = this.face(id, q); scene.add(g); lmHolder.set(id, g); this.marks.push({ id, x: q.x, z: q.z, g, orb: new THREE.Mesh() });
     };
     this.marks.push({ id: 'light', x: lighthouse.x, z: lighthouse.z, g: new THREE.Group(), orb: new THREE.Mesh() });
-    this.marks.push({ id: 'mill', x: MILL.x, z: MILL.z, g: new THREE.Group(), orb: new THREE.Mesh() });
+    { const g = new THREE.Group(); g.position.set(MILL.x, heightAt(MILL.x, MILL.z), MILL.z); scene.add(g); lmHolder.set('mill', g); this.marks.push({ id: 'mill', x: MILL.x, z: MILL.z, g, orb: new THREE.Mesh() }); }
     add('shrine', spot('moss', 0.3), 0x5a7a3a, 2.6);
     add('dock', spot('lake', 1.1, (x, z) => waterAt(x, z).shore > 0.05) ?? spot('lake', 1.1), 0x8a6a4a, 0.6);
     add('circle', spot('shroom', 2.2), 0x8a8690, 1.4);
@@ -98,16 +99,14 @@ export class Landmarks {
     add('lookout', spot('rim', 4.1), 0x9a968c, 1.2);
     for (const k of Object.keys(GLOW) as GlowKind[]) findSpots(GLOW[k].biome, 3, avoid, k.length * 1.3).forEach((q, i) => {
       avoid.push(q); terrain.clearings.push({ x: q.x, z: q.z, r: 2 });
-      const g = new THREE.Group(), col = GLOW[k].color, mat = new THREE.MeshLambertMaterial({ color: k === 'pillar' ? 0x3a3844 : k === 'spike' ? 0x7ab8e0 : 0xd8f0e0, emissive: col, emissiveIntensity: 0.35 });
-      const parts = k === 'pillar' ? [[0, 1.4, 0, 0.9, 2.8, 0.9]] : k === 'spike' ? [[0, 0.8, 0, 0.4, 1.6, 0.4], [0.5, 0.5, 0.2, 0.3, 1, 0.3], [-0.4, 0.6, -0.3, 0.3, 1.2, 0.3]] : [[0, 0.5, 0, 0.2, 1, 0.2], [0, 1.05, 0, 1, 0.25, 1], [0.6, 0.3, 0.4, 0.5, 0.15, 0.5], [0.6, 0.15, 0.4, 0.12, 0.3, 0.12]];
-      for (const [x, y, z, sx, sy, sz] of parts) { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); if (k === 'spike') m.rotation.z = x * 0.6; g.add(m); }
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: col })); orb.position.y = k === 'pillar' ? 3.2 : 1.8; g.add(orb);
-      const light = new THREE.PointLight(col, 3, 7, 1.6); light.position.y = 1.5; g.add(light);
+      const g = new THREE.Group(), col = GLOW[k].color;
+      const orb = new THREE.Mesh(); orb.visible = false; const light = new THREE.PointLight(col, 0, 7, 1.6); light.position.y = 1.5; // unused: the art model brings its own light
       g.position.set(q.x, heightAt(q.x, q.z), q.z); scene.add(g);
       this.glows.push({ id: `${k}${i}`, k, x: q.x, z: q.z, g, orb, light });
       if (k === 'shroom') glowLights.push({ x: q.x, z: q.z, r: 6 });
     });
     spikes = this.glows.filter(o => o.k === 'spike');
+    this.paint();
     addEventListener('keydown', e => { if (e.code === 'KeyF' && !e.repeat && this.near && !this.host?.busy()) this.use(this.near); });
   }
 
@@ -155,17 +154,33 @@ export class Landmarks {
     if (t.id === 'lookout') h.revealAt(t.x, t.z, 40);
     this.paint();
   }
-  private paint() { for (const m of this.marks) { m.orb.visible = lmOn(m.id); } }
+  /** v186 art models: one per landmark (dormant / awake) and per glow node (lit / spent); rebuilt when the state flips */
+  private built = new Map<string, boolean>(); private arts: THREE.Group[] = [];
+  private swap(key: string, g: THREE.Group, on: boolean, make: () => THREE.Group) {
+    if (this.built.get(key) === on && g.children.some(c => c.userData.lmArt)) return;
+    this.built.set(key, on);
+    for (const c of [...g.children]) if (c.userData.lmArt) { g.remove(c); c.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mt = m.material; if (mt) (Array.isArray(mt) ? mt : [mt]).forEach(x => x.dispose()); }); }
+    const n = make(); n.userData.lmArt = true; g.add(n);
+  }
+  private paint() { for (const [id, g] of lmHolder) this.swap(id, g, lmOn(id as LmId), () => buildLandmark(id as LmId, lmOn(id as LmId))); }
+  /** the dock walks out over the water (+z of the model): turn it toward the wettest side */
+  private face(id: LmId, q: Spot) {
+    if (id !== 'dock') return 0;
+    let best = 0, bw = -1; for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, w = waterAt(q.x + Math.sin(a) * 4, q.z + Math.cos(a) * 4); const v = w.lake + w.shore + w.wet; if (v > bw) { bw = v; best = a; } }
+    return best;
+  }
 
   update(dt: number, p: THREE.Vector3, cam: THREE.Camera, time: number) {
     const h = this.host; if (!h) return;
+    this.arts.length = 0; for (const g of lmHolder.values()) this.arts.push(g); for (const g of this.glows) this.arts.push(g.g);
+    tickProps(this.arts.flatMap(g => g.children.filter(c => c.userData.lmArt)), dt, time);
     this.near = null; let bd = 1e9;
     for (const g of this.glows) {
-      const on = this.ready(g); g.orb.visible = on; g.light.intensity = on ? 2.5 + Math.sin(time * 2 + g.x) * 0.6 : 0;
+      const on = this.ready(g); this.swap(g.id, g.g, on, () => buildNode(g.k, on, g.x * 7 + g.z));
+      const L = g.g.children.find(c => c.userData.lmArt)?.userData.light as THREE.PointLight | undefined; if (L && on) L.intensity = (L.userData.i0 ??= L.intensity) * (1 + Math.sin(time * 2 + g.x) * 0.2);
       const d = Math.hypot(g.x - p.x, g.z - p.z); if (d < 2.4 && d < bd) { bd = d; this.near = g; }
     }
     for (const m of this.marks) {
-      if (m.orb.visible) m.orb.rotation.y = time;
       const d = Math.hypot(m.x - p.x, m.z - p.z);
       if (d < 14 && !m.seen && !lmOn(m.id)) { m.seen = true; h.toast(LM[m.id].hint, '#e8d8b0'); }
       if (d < (m.id === 'light' ? 4.5 : 3.6) && d < bd) { bd = d; this.near = m; }
