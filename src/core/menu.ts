@@ -137,6 +137,8 @@ export class GameMenu {
       case 'settings': case 'help': case 'confirm': return this.go(a);
       case 'back': return this.back();
       case 'ui:100': case 'ui:125': case 'ui:150': settings.ui = +a.slice(3); saveSettings(); return this.render();
+      case 'res:0.75': case 'res:1': case 'res:1.25': settings.res = +a.slice(4); saveSettings(); return this.render();
+      case 'aa:1': case 'aa:0': settings.aa = a === 'aa:1'; saveSettings(); return this.render();
       case 'hkeys': case 'htips': case 'hels': this.helpTab = a === 'htips' ? 'tips' : a === 'hels' ? 'els' : 'keys'; this.focus = a === 'htips' ? 1 : a === 'hels' ? 2 : 0; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
@@ -161,6 +163,8 @@ export class GameMenu {
         ${sl('master', '主音量')}${sl('music', '音樂')}${sl('amb', '環境音')}${sl('sfx', '音效')}
         <hr>${sl('sens', '視角靈敏度')}
         <div class="prow"><label>介面大小</label><span class="pseg">${[100, 125, 150].map(v => `<button class="pbtn small${settings.ui === v ? ' on' : ''}" data-act="ui:${v}">${v}%</button>`).join('')}</span><output></output></div>
+        <div class="prow"><label>算圖比例</label><span class="pseg">${(devicePixelRatio >= 1.2 ? [0.75, 1, 1.25] : [0.75, 1]).map(v => `<button class="pbtn small${(settings.res ?? 1) === v ? ' on' : ''}" data-act="res:${v}">${v}</button>`).join('')}</span><output></output><small>0.75 最順，畫面稍糊</small></div>
+        <div class="prow"><label>邊緣平滑</label><span class="pseg"><button class="pbtn small${settings.aa !== false ? ' on' : ''}" data-act="aa:1">開</button><button class="pbtn small${settings.aa === false ? ' on' : ''}" data-act="aa:0">關</button></span><output></output></div>
         <div class="prow"><label>相容畫面</label><label class="ptoggle"><input type="checkbox" ${safeGfx.on ? 'checked' : ''}><span></span></label><output></output><small>同 F9。畫面破圖或全黑時打開；關掉會重新載入。</small></div>
         <hr><button class="pbtn" data-act="back">返回</button><div class="foot">↑↓ 選擇 · ←→ 調整 · Esc 返回</div></div>`;
     } else if (p === 'help') {
