@@ -1,4 +1,5 @@
 import { mountDock } from '../core/dock';
+import { mountBook } from '../core/book';
 import { weather, type Weather } from './weather';
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
@@ -130,7 +131,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     cam.yawT -= (e.clientX - drag.x) * mouseSens(); cam.pitch = Math.max(0.06, Math.min(0.75, cam.pitch + (e.clientY - drag.y) * 0.003));
     drag = { x: e.clientX, y: e.clientY };
   });
-  mountQuickbar(); logClock(() => ({ day: camp.day, at: `${String(Math.floor(camp.hour)).padStart(2, '0')}:${String(Math.floor((camp.hour % 1) * 60)).padStart(2, '0')}` }));
+  mountQuickbar(); mountBook(); logClock(() => ({ day: camp.day, at: `${String(Math.floor(camp.hour)).padStart(2, '0')}:${String(Math.floor((camp.hour % 1) * 60)).padStart(2, '0')}` }));
   addEventListener('keydown', e => {
     if (e.code !== 'KeyO' || e.repeat || dexOpen() || menu.paused || story.dialog.open) return;
     toggleLog();

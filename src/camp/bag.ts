@@ -69,7 +69,7 @@ export class Bag {
         e.preventDefault(); e.stopImmediatePropagation();
         const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -5, ArrowDown: 5 }[e.code as 'ArrowLeft'] ?? 0;
         this.sel = Math.max(0, Math.min(this.slots.length - 1, this.sel + d)); this.render();
-      } else if (this.open && (e.code === 'Enter' || e.code === 'KeyE')) { e.stopImmediatePropagation(); const sl = this.slots[this.sel]; if (sl?.kind === 'dish') this.use(sl.id); }
+      } else if (this.open && e.code === 'Enter') { e.stopImmediatePropagation(); const sl = this.slots[this.sel]; if (sl?.kind === 'dish') this.use(sl.id); }
     }, true);
   }
 
