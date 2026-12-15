@@ -5,6 +5,8 @@
 import { ELEMENT_INFO, type Element } from '../creatures/species';
 import { BASE, memberStats, mult, spById, type Member } from '../battle/battle';
 import { subs, TEAM } from './subs';
+import { drawSprite } from './beastCard';
+import { iconURL } from './icons';
 
 export interface PostView { id: string; name: string; kind: 'melee' | 'high'; member?: Member; hero?: boolean }
 export interface PostHost {
@@ -20,7 +22,7 @@ export interface PostHost {
 const nm = (m: Member) => m.nick ?? m.c.name;
 
 export class PostCard {
-  el = Object.assign(document.createElement('div'), { className: 'bldcard pcard' });
+  el = Object.assign(document.createElement('div'), { className: 'book mid pcard' });
   private key = ''; private sel = 1; private choosing = false; private ask?: { m: Member; row: number };
   onChange?: () => void;
 
@@ -32,10 +34,11 @@ export class PostCard {
       if (pk) { const m = this.h.party().find(o => o.seed === +pk.dataset.pick!); if (m) this.pick(m); return; }
       if (t.closest('[data-yes]') && this.ask) { this.put(this.ask.m, this.ask.row); return; }
       if (t.closest('[data-no]')) { this.ask = undefined; return this.render(); }
+      { const rr = t.closest('[data-row]') as HTMLElement | null; if (rr && t.closest('[data-pclear], [data-pmove]')) this.sel = +rr.dataset.row!; }
       if (t.closest('[data-pclear]')) return this.clear();
       const mv = t.closest('[data-pmove]') as HTMLElement | null; if (mv) return this.move(+mv.dataset.pmove!);
       const row = t.closest('[data-row]') as HTMLElement | null;
-      if (row) { this.sel = +row.dataset.row!; this.choosing = !this.ro && !(this.choosing && this.sel === +row.dataset.row!) ; this.ask = undefined; this.render(); }
+      if (row) { this.sel = +row.dataset.row!; this.ask = undefined; this.render(); }
     });
     addEventListener('keydown', e => {
       if (!this.open) return;
@@ -103,34 +106,44 @@ export class PostCard {
     this.render();
   }
 
+  private chip(m: Member) { const el = ELEMENT_INFO[spById(m.sp).element]; return `<span class="chip" style="background:${el.color};color:#1b140e">${el.name}</span>`; }
   private beastLine(m: Member | undefined, empty = '空') {
     if (!m) return `<span class="pnone">${empty}</span>`;
     const el = ELEMENT_INFO[spById(m.sp).element], max = memberStats(m).max, low = m.hp <= max * 0.5;
     return `<b>${nm(m)}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el.color}">${el.name}</span>${low ? ` <span class="ptg red">生命 ${Math.round(Math.max(0, m.hp) / max * 100)}%</span>` : ''}${subs.used.has(m.seed) ? ' <span class="ptg">今晚已上場</span>' : ''}`;
   }
+  /** one slot of the left column (手冊第二批 .sslot): label, sprite, name/level/element, life bar, order arrows */
+  private slot(r: number, m: Member | undefined, lab: string, hero = false) {
+    const on = this.sel === r ? ' on' : '';
+    if (hero) return `<div class="sslot${on}" data-row="${r}"><span class="sl">${lab}</span><img src="${iconURL('ui_crest', 3)}" alt=""><div><div class="t"><b>主角</b></div><small>站在點上自動揮劍</small></div></div>`;
+    if (!m) return `<div class="sslot empty${on}" data-row="${r}"><span class="sl">${lab}</span><span class="add">${this.ro ? '空' : r === 2 && !subs.get(this.key)[0] ? '＋ 指派（先放替補 1）' : '＋ 指派'}</span></div>`;
+    const max = memberStats(m).max, hp = Math.max(0, m.hp) / max * 100, low = hp <= 50;
+    return `<div class="sslot${low ? ' low' : ''}${on}" data-row="${r}"><span class="sl">${lab}</span><canvas width="64" height="64" data-sp="${m.sp}" data-sh="${m.shiny ? 1 : 0}"></canvas><div><div class="t"><b>${nm(m)}</b><small>Lv${m.lv}</small>${this.chip(m)}</div><div class="bar"><i style="width:${hp}%;${low ? 'background:#e0483a' : ''}"></i></div>${low && r ? '<small class="red">生命不足，今晚不會上場</small>' : subs.used.has(m.seed) ? '<small class="red">今晚已上場</small>' : ''}</div>${r && !this.ro ? `<span class="ord"><i data-pmove="-1">▲</i><br><i data-pmove="1">▼</i></span><span class="clr" data-pclear>✕</span>` : ''}</div>`;
+  }
   render() {
     const p = this.post, party = this.h.party(), ro = this.ro;
     if (!this.team && !p) return this.close();
     const list = subs.get(this.key).map(s => party.find(m => m.seed === s));
-    const rows: string[] = [];
-    if (!this.team) rows.push(`<tr class="prow${this.sel === 0 ? ' on' : ''}" data-row="0"><td class="k">站點</td><td>${p!.hero ? '<b>主角</b>（站在點上自動揮劍）' : this.beastLine(p!.member)}</td></tr>`);
-    for (const r of [1, 2]) rows.push(`<tr class="prow${this.sel === r ? ' on' : ''}" data-row="${r}"><td class="k">替補 ${r}</td><td>${this.beastLine(list[r - 1], r === 2 && !list[0] ? '空（先放替補 1）' : '空')}</td></tr>`);
-    let chooser = '';
-    if (this.ask) {
-      chooser = `<div class="pconf">${nm(this.ask.m)} 現在是${this.cellOf(this.ask.m)}，改到這裡？原本的位置會空出來。<div class="acts"><button class="wbtn gold" data-yes>確定 <kbd>Enter</kbd></button><button class="wbtn" data-no>取消 <kbd>Esc</kbd></button></div></div>`;
-    } else if (this.choosing && !ro) {
+    const cells = (this.team ? '' : this.slot(0, p!.member, '站點', p!.hero)) + this.slot(1, list[0], '替補 1') + this.slot(2, list[1], '替補 2');
+    const rowName = this.sel === 0 ? '站點' : `替補 ${this.sel}`;
+    let right = '';
+    if (this.ask) right = `<h4>改位置？</h4><div class="pconf">${nm(this.ask.m)} 現在是${this.cellOf(this.ask.m)}，改到「${rowName}」？原本的位置會空出來。<div class="acts"><button class="wbtn gold" data-yes>確定 <kbd>Enter</kbd></button><button class="wbtn" data-no>取消 <kbd>Esc</kbd></button></div></div>`;
+    else if (ro) right = `<h4>今晚鎖定</h4><p class="pro">入夜後只能查看，天亮後才能改。</p>`;
+    else {
       const cand = party.filter(m => this.fits(m)).sort((a, b) => (+!!this.cellOf(a) - +!!this.cellOf(b)) || (+this.good(b) - +this.good(a)));
-      chooser = `<div class="plist"><div class="ph">選一隻放到「${this.sel === 0 ? '站點' : `替補 ${this.sel}`}」${!this.team && p!.kind === 'high' ? '（遠程高台只放遠程）' : ''}</div>${cand.map(m => {
-        const at = this.cellOf(m), max = memberStats(m).max;
-        return `<button class="popt" data-pick="${m.seed}">${this.beastLine(m).replace(/ <span class="ptg red">.*?<\/span>/, '')}${this.good(m) ? ' <span class="ptg good">今晚有利</span>' : ''}${at ? ` <span class="ptg">已在${at}</span>` : ''}${m.hp <= max * 0.5 ? ` <span class="ptg red">生命 ${Math.round(Math.max(0, m.hp) / max * 100)}%</span>` : ''}</button>`;
-      }).join('') || '<p class="pnone">沒有可以放的留守契獸（只有留守的契獸能當替補）</p>'}</div>`;
+      right = `<h4>選擇：${rowName} <small>${!this.team && p!.kind === 'high' ? '遠程高台只放遠程' : '只列留守契獸'}</small></h4>${cand.map(m => {
+        const at = this.cellOf(m), max = memberStats(m).max, hp = Math.max(0, m.hp) / max * 100, here = this.sel === 0 ? p?.member === m : list[this.sel - 1] === m;
+        const tag = here ? '<span class="ptag gold">在這裡</span>' : m.hp <= max * 0.5 ? '<span class="ptag red">生命不足</span>' : at ? `<span class="ptag gray">已在 ${at}</span>` : this.good(m) ? '<span class="ptag good">今晚有利 ✓</span>' : '';
+        return `<div class="pr${here ? ' sel' : ''}" data-pick="${m.seed}"><canvas width="64" height="64" data-sp="${m.sp}" data-sh="${m.shiny ? 1 : 0}"></canvas><div><div class="t"><b>${nm(m)}</b><small>Lv${m.lv}</small>${this.chip(m)}</div><div class="bar"><i style="width:${hp}%;${hp <= 50 ? 'background:#e0483a' : ''}"></i></div></div>${tag}</div>`;
+      }).join('') || '<p class="pnone">沒有可以放的留守契獸（只有留守的契獸能當替補）</p>'}`;
     }
-    const kind = this.team ? '出營隊伍' : p!.kind === 'high' ? '遠程高台' : '近戰點';
-    this.el.innerHTML = `<div class="hd"><div><div class="nm">${this.team ? '出營替補' : p!.name}<span class="lv">${kind}</span></div>
-      <div class="what">${this.team ? '跟你出營的契獸倒下時（夜襲，或營火 16 公尺內的白天戰鬥），先上替補 1，不行再上替補 2。' : '站點的契獸倒下時，先上替補 1；替補 1 倒下、用過或生命不到一半，就上替補 2。'}每隻替補每晚只上一次，名單用完這裡就空著。</div></div>
-      <span class="x" data-pclose>✕ <kbd>Esc</kbd></span></div>
-      <table>${rows.join('')}</table>${chooser}
-      ${ro ? '<p class="pro">入夜後只能查看，天亮後才能改。</p>' : ''}
-      <div class="foot">${ro ? '' : `<kbd>點格子</kbd> 指派 · <kbd>↑</kbd><kbd>↓</kbd> 調整替補順序 <button class="mini" data-pmove="-1">↑</button><button class="mini" data-pmove="1">↓</button> · <kbd>X</kbd> 清空 <button class="mini" data-pclear>清空</button> · `}<kbd>F</kbd> 關閉</div>`;
+    const kind = this.team ? '出營隊伍' : p!.kind === 'high' ? '遠程防守點' : '近戰防守點';
+    const foes = [...new Set(this.h.foeEls())].map(e => `<b style="color:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`).join('、');
+    this.el.innerHTML = `<div class="hd"><img class="hic" src="${iconURL(this.team ? 'ui_paw' : p!.kind === 'high' ? 'b_tower' : 'b_wall', 2)}" alt=""><span class="ttl">${this.team ? '出營替補' : p!.name} <small>${kind}</small></span><span class="x" data-pclose>✕ <span class="k">Esc</span></span></div>
+      <div class="bd pg2 ppg"><div><h4>站點與替補 <small>${this.team ? '跟你出營的契獸倒下時依序補上' : '站點倒下時，依序從營火跑來接手'}</small></h4><div class="slist">${cells}</div>
+        <div class="panel2 pnote">${foes ? `今晚預告：${foes} 屬性的敵人<br>` : ''}每隻替補每晚只上場一次・生命不到一半不會上場</div></div>
+        <div class="pick2">${right}</div></div>
+      <div class="ft">${ro ? '' : `<span><span class="k">點格子</span> 選位置</span><span><span class="k">點契獸</span> 指派</span><span><span class="k">↑</span><span class="k">↓</span> 換順序</span><span><span class="k">X</span> 清空</span>`}<span><span class="k">F</span><span class="k">Esc</span> 關閉</span><span class="r">入夜後只能看，不能改</span></div>`;
+    this.el.querySelectorAll<HTMLCanvasElement>('canvas[data-sp]').forEach(c => drawSprite(c, c.dataset.sp!, c.dataset.sh === '1', 2));
   }
 }

@@ -726,11 +726,12 @@ export class Defense {
     this.foes = this.foes.filter(f => f.alive);
     // night: each post's name with dots for the subs left (● ready, ○ used)
     if (this.active) for (const sl of this.slots) {
-      let el = this.plates.get(sl.id); if (!el) { el = document.createElement('div'); el.className = 'npost'; this.layer.appendChild(el); this.plates.set(sl.id, el); }
+      let el = this.plates.get(sl.id); if (!el) { el = document.createElement('div'); el.className = 'npost subplate'; this.layer.appendChild(el); this.plates.set(sl.id, el); }
       const l = subs.get(sl.id), left = l.filter(x => !subs.used.has(x)).length;
       const v = new THREE.Vector3(sl.x, sl.y + 2.4, sl.z).project(cam), vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
       el.style.display = vis ? '' : 'none';
-      const html = `${sl.name}<i>${'●'.repeat(left)}${'○'.repeat(l.length - left)}${l.length ? '' : '無替補'}</i>`; if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+      const who = sl.member ? (sl.member.nick ?? sl.member.c.name) : '';
+      const html = `<div class="pn">${sl.name}${who ? `<small>${who}</small>` : ''}</div>${l.length ? `<div class="dots">${l.map(x => `<i class="${subs.used.has(x) ? '' : 'on'}"></i>`).join('')}</div>` : '<div class="dots none">沒有替補</div>'}`; if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
       el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
     } else if (this.plates.size) { for (const el of this.plates.values()) el.remove(); this.plates.clear(); }
     for (const o of [...this.fleeing]) {

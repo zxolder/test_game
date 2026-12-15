@@ -134,7 +134,8 @@ export class Roster {
     return t ? ` <span class="subtog on" title="防守配置">${t}</span>` : '';
   }
   private cellHTML(key: string, row: number, m: Member | undefined, hero = false) {
-    return `<button class="dcell${m || hero ? '' : ' empty'}" data-dc="${key}:${row}">${hero ? '主角' : m ? `${m.nick ?? m.c.name} <small>Lv${m.lv}</small>${subs.used.has(m.seed) ? ' <small class="used">已上場</small>' : ''}` : '＋'}</button>`;
+    const el = m ? ELEMENT_INFO[spById(m.sp).element] : undefined, low = !!m && row > 0 && m.hp <= memberStats(m).max * 0.5;
+    return `<button class="dcell${m || hero ? '' : ' empty'}${low ? ' low' : ''}" data-dc="${key}:${row}">${hero ? '主角' : m ? `<b>${m.nick ?? m.c.name}</b> <small>Lv${m.lv}</small> <span class="el" style="--c:${el!.color}">${el!.name}</span>${low ? '<i>生命不足</i>' : subs.used.has(m.seed) ? '<i>已上場</i>' : ''}` : '＋ 指派'}</button>`;
   }
   private defHTML() {
     const party = this.battle.party, sub = (k: string, i: number) => party.find(m => m.seed === subs.get(k)[i]);

@@ -1445,5 +1445,30 @@ body.bookopen .party, body.bookopen .dock, body.bookopen .logdock, body.bookopen
 .book .pg2 .cside .detail .cicon { transform: scale(1.5); margin: 8px; }
 .book .pg2 .cstat .stat { display: flex; gap: 12px; margin: 0; font-size: 13px; }
 .nlord .strip { transition: opacity .5s, transform .5s; } .nlord .strip.out { opacity: 0; transform: scaleY(.2); }
-.nlord .ln em.rage { color: #ff6a4a; font-weight: 700; } .nlord .lbar { zoom: var(--ui, 1.25); top: 4px; box-shadow: 0 4px 14px #000a; }
+.nlord .ln em.rage { color: #ff6a4a; font-weight: 700; } .nlord .lbar { zoom: var(--ui, 1.25); top: calc(12px / var(--ui, 1.25)); box-shadow: 0 4px 14px #000a; }
 .nwipe { cursor: pointer; transition: opacity .4s; } .nwipe.out { opacity: 0; } @keyframes nwin { from { opacity: 0; } }
+/* 手冊第二批 畫面分區: clock + goals top-left, no dev nav in the world, resources sit on the dock's top edge */
+#nav:has(a[href="#world"].on) { display: none; }
+.clock { left: 12px; transform: none; text-align: left; max-width: min(460px, calc(100vw / var(--ui, 1.25) - 300px)); }
+.clock .goals { align-items: flex-start; }
+.explore .inv { left: 50%; transform: translateX(-50%); bottom: calc((9px + 60px * min(var(--ui, 1.25), 1.15)) / var(--ui, 1.25)); border-radius: 6px 6px 0 0; border-bottom: none; padding: 2px 14px; }
+/* 替補卡 (手冊第二批 mid window) */
+.book.pcard { width: 760px; height: 470px; z-index: 44; }
+.book.pcard .hd { align-items: center; justify-content: flex-start; gap: 8px; } .book.pcard .hd .hic { width: 28px; height: 28px; image-rendering: pixelated; }
+.book.pcard .hd .ttl small { font: 400 12px "Noto Sans TC", sans-serif; color: #a89878; margin-left: 6px; } .book.pcard .hd .x { margin-left: auto; cursor: pointer; }
+.book.pcard .bd.ppg { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; overflow: hidden; }
+.book.pcard .ppg h4 { margin: 0 0 6px; font: 700 15px "Noto Serif TC", serif; color: #ffe7a0; } .book.pcard .ppg h4 small { font: 400 12px "Noto Sans TC", sans-serif; color: #a89878; margin-left: 6px; }
+.book.pcard .sslot { cursor: pointer; } .book.pcard .sslot.on { border-color: #ffe7a0; box-shadow: 0 0 0 2px #e8b04866; } .book.pcard .sslot img { width: 44px; height: 44px; image-rendering: pixelated; }
+.book.pcard .sslot .ord i { font-style: normal; cursor: pointer; } .book.pcard .sslot .clr { cursor: pointer; }
+.book.pcard .bar { height: 5px; background: #3a2c1e; border-radius: 3px; overflow: hidden; margin-top: 3px; } .book.pcard .bar i { display: block; height: 100%; background: #6ad06a; }
+.book.pcard .pick2 { overflow: auto; min-height: 0; } .book.pcard .pr { cursor: pointer; } .book.pcard .pr.sel { border-color: #ffe7a0; }
+.book.pcard .ptag.gold { background: #e8b048; color: #1b140e; } .book.pcard .pnote { margin-top: 8px; font-size: 12px; color: #c9b796; }
+.book.pcard .pconf { font-size: 13px; } .book.pcard .pconf .acts { display: flex; gap: 8px; margin-top: 8px; } .book.pcard .pro { color: #c9b796; font-size: 13px; }
+.npost.subplate { position: absolute; z-index: auto; transform: none; } .subplate .pn small { margin-left: 4px; }
+.subplate .dots i.on { background: #ffd23a; border-color: #ffe7a0; box-shadow: 0 0 4px #ffd23a; }
+.roster .dcell { display: flex; align-items: center; gap: 6px; } .roster .dcell b { font-weight: 500; color: #f4ead8; } .roster .dcell i { font-style: normal; font-size: 11px; color: #ff8a7a; margin-left: auto; }
+.roster .dcell.low { border-color: #8a3a2a; } .roster .dcell.empty { color: #e8b048; justify-content: center; }
+.book .pg2 .ltot .stat { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 0; line-height: 1.6; margin: 2px 0 0; } .book .pg2 .ltot .stat span { text-align: left; } .book .pg2 .ltot .stat b { text-align: right; }
+.book .pg2 .sub .ltot .stat span { padding: 0; display: block; } .book .pg2 .sub .ltot .stat b { opacity: 1; font-weight: 700; color: #ffe7a0; }
+.book .bd > .logp { display: flex; flex-direction: column; height: 100%; min-height: 0; } .book .bd > .logp .lpg { flex: 1; height: auto; min-height: 0; } .book .pg2.lpg .sub { display: flex; flex-direction: column; overflow: hidden; }
+.book .bd > .logp { box-sizing: border-box; padding-bottom: 10px; }
