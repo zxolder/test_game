@@ -1494,3 +1494,24 @@ body.bookopen .party, body.bookopen .dock, body.bookopen .logdock, body.bookopen
   background:linear-gradient(90deg,transparent,var(--c) 18%,var(--c) 82%,transparent);-webkit-text-stroke:4px #0008;paint-order:stroke fill;animation:skban 1.1s ease-out forwards}
 .skban.foe{font-size:17px;padding:1px 16px;-webkit-text-stroke:3px #0008}
 @keyframes skban{0%{opacity:0;transform:translate(-80%,-50%) skewX(-20deg)}15%{opacity:1;transform:translate(-50%,-50%) skewX(-8deg)}80%{opacity:1;transform:translate(-46%,-50%) skewX(-8deg)}100%{opacity:0;transform:translate(-40%,-50%) skewX(-8deg)}}
+
+/* tutorial: a new step shows big in the middle first, then the goal box glows a while */
+.tutpop{position:fixed;left:50%;top:34%;transform:translate(-50%,-50%);z-index:40;pointer-events:none;text-align:center;min-width:360px;max-width:70vw;
+  padding:14px 28px 12px;border-radius:12px;background:linear-gradient(#3a2a1acc,#241a10e6);border:2px solid #e8b84a;box-shadow:0 0 0 2px #0006,0 0 28px #ffb84a66;
+  color:#fff4dc;animation:tutpop 5.2s ease-out forwards}
+.tutpop small{display:block;color:#ffd27a;font-weight:800;font-size:14px;letter-spacing:.12em;margin-bottom:4px}
+.tutpop div{font-size:22px;font-weight:800;line-height:1.45;text-shadow:0 2px 0 #0008}
+.tutpop i{display:block;font-style:normal;font-size:12px;color:#d8c8a8;margin-top:6px;opacity:.8}
+@keyframes tutpop{0%{opacity:0;transform:translate(-50%,-30%) scale(.9)}8%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-120%,-160%) scale(.5)}}
+body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius:6px}
+@keyframes tutglow{50%{box-shadow:0 0 0 2px #ffd27a,0 0 18px #ffb84a}}
+/* can be contracted: a tag over the beast and a big cue the first time */
+.ctag{position:absolute;transform:translate(-50%,-100%);font-weight:900;font-size:16px;color:#fff;padding:2px 10px;border-radius:12px;background:#2a5a3acc;border:2px solid #7cff8a;
+  white-space:nowrap;pointer-events:none;animation:ctag .9s ease-in-out infinite;text-shadow:0 1px 0 #000}
+.ctag kbd{font-size:13px}
+@keyframes ctag{50%{transform:translate(-50%,-115%) scale(1.08);box-shadow:0 0 14px #7cff8a}}
+.tamepop{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:40;pointer-events:none;text-align:center;padding:10px 26px;border-radius:12px;
+  background:#1c3a26e6;border:2px solid #7cff8a;box-shadow:0 0 24px #7cff8a66;color:#eaffea;animation:tamepop 2.6s ease-out forwards}
+.tamepop b{display:block;font-size:30px;font-weight:900;color:#b8ffc0}
+.tamepop span{font-size:15px}
+@keyframes tamepop{0%{opacity:0;transform:translate(-50%,-50%) scale(1.4)}10%{opacity:1;transform:translate(-50%,-50%) scale(1)}85%{opacity:1}100%{opacity:0}}

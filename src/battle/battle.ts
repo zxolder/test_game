@@ -167,6 +167,8 @@ interface Unit {
   /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number; /** 殘火 burn, 投石標記 (x_mark) seconds */ burn?: number; mark?: number;
   /** skill wind-up left (foes 0.6 s, allies 0.3 s); a stone during a foe's wind-up cancels it */
   charge: number;
+  /** the big 「按 C 締約」 cue has been shown for this one */
+  tameCue?: boolean;
   /** 爐芯獾's passive: normal hits so far this fight (+5% attack each, up to +30%) */
   heat?: number;
   /** white trailing health (catches up 0.5 s after a hit) */
@@ -214,6 +216,7 @@ export class Battle {
   private layer = document.createElement('div');
   private panel = document.createElement('div');
   private hint = document.createElement('div');
+  private cTag = Object.assign(document.createElement('div'), { className: 'ctag', innerHTML: '<kbd>C</kbd> 締約' });
   private bagT = 0;
   /** the fight hint bar slides up when it would cover the bag button */
   private dodgeBag(dt: number) {
@@ -797,7 +800,7 @@ export class Battle {
         if (w && (w.raid || !this.tutCalm?.()) && (w.raid || w.c.species.gait === 'stomp' || zoneAt(w.c.root.position.x, w.c.root.position.z).tier >= 2)) this.challenge(w);
       }
       const near = this.tutCalm?.() ? null : this.nearestWild(6), tame = this.wild.list.find(o => o.tame && o.c.root.position.distanceTo(p) < 3);
-      this.hint.style.display = near || tame ? '' : 'none';
+      this.hint.style.display = near || tame ? '' : 'none'; this.cTag.style.display = 'none';
       if (tame) this.hint.innerHTML = `<kbd>C</kbd> 締約 ${tame.c.name} Lv${tame.c.level}（霧散後留下來的，不用打）`;
       else if (near) this.hint.innerHTML = `<kbd>Z</kbd> 挑戰 ${near.c.name} Lv${near.c.level}`;
       // camp heals, the field slowly regenerates
@@ -877,6 +880,13 @@ export class Battle {
     const low = foes.find(u => u.hp / u.max <= this.bindAt(u));
     this.hint.innerHTML = this.casting ? `締約施法中…（別走動、別被打中）`
       : `<kbd>Z</kbd> ${perk('slash') ? '投石／近身揮劍' : '投石'}${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
+    // can be contracted now: a pulsing 「C 締約」 tag over its head, and the first time a big cue in the middle
+    if (low && !this.casting && this.cam) {
+      const v = low.c.root.position.clone(); v.y += low.c.height + 0.95; v.project(this.cam);
+      this.cTag.style.display = ''; this.cTag.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; this.cTag.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+      if (!this.cTag.isConnected) this.layer.appendChild(this.cTag);
+      if (!low.tameCue) { low.tameCue = true; const el = Object.assign(document.createElement('div'), { className: 'tamepop' }); el.innerHTML = `<b><kbd>C</kbd> 締約！</b><span>${low.c.name} 體力低於 40%，現在可以締約（要 1 個漿果）</span>`; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
+    } else this.cTag.style.display = 'none';
     this.dodgeBag(dt); this.fillBench();
     if (this.spikeNear?.(this.center.x, this.center.z)) for (const u of this.units) if (u.side === 0 && u.alive && u.el === 'light') u.hp = Math.min(u.max, u.hp + u.max * 0.01 * dt);
     this.tickCasting(dt); this.tickStones(dt);

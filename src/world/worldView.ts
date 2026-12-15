@@ -76,7 +76,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     wood: () => explore.inv.wood, spendWood: n => explore.spend('wood', n),
     hasDish: () => Object.keys(camp.bag.loot).find(k => k.startsWith('dish_') && camp.bag.loot[k] > 0),
     lightOut: () => battle.party.some(m => !m.stay && !m.away && m.hp > 0 && m.c.species.element === 'light'),
-    learn: r => learnRecipe(r), revealAt: (x, z, r) => explore.revealAt(x, z, r), wild, busy: () => battle.active || document.body.classList.contains('talking'), tip: id => tipOnce(id),
+    hintOk: id => id !== 'light' || (story.seen('c1_ola_meet') && !tutorial.on), learn: r => learnRecipe(r), revealAt: (x, z, r) => explore.revealAt(x, z, r), wild, busy: () => battle.active || document.body.classList.contains('talking'), tip: id => tipOnce(id),
   };
   battle.spikeNear = spikeNear; (window as unknown as { __lm: Landmarks }).__lm = landmarks;
   ruins.hook = { battle, wild, day: () => camp.day }; ruins.player = () => player.p; battle.onEnd = o => ruins.ended(o);

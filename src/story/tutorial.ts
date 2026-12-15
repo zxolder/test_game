@@ -62,6 +62,17 @@ export class Tutorial {
     battle.tutCalm = () => this.calm;
   }
   get on() { return this.s.on; }
+  /** a new step: shown big in the middle of the screen first, then it settles into the goal box (which glows a while) */
+  private pop() {
+    if (!this.cur) return;
+    const day = this.steps.filter(x => x.day === this.cur!.day), n = day.indexOf(this.cur) + 1;
+    document.querySelector('.tutpop')?.remove();
+    const el = Object.assign(document.createElement('div'), { className: 'tutpop' });
+    el.innerHTML = `<small>教學 ${n} / ${day.length}</small><div>${this.cur.text()}</div><i>之後寫在左上角的目標框</i>`;
+    document.body.appendChild(el); setTimeout(() => el.remove(), 5200);
+    document.body.classList.add('tutnew'); clearTimeout(this.newT); this.newT = window.setTimeout(() => document.body.classList.remove('tutnew'), 9000);
+  }
+  private newT = 0;
   private save() { try { localStorage.setItem('bf.tut', JSON.stringify(this.s)); } catch { /* ignore */ } }
   private line() {
     if (!this.s.on || !this.cur) return '';
@@ -154,7 +165,7 @@ export class Tutorial {
       // already done before its turn (a board opened earlier, a storehouse already built…): tick it off without starting it
       if (this.already(next)) { this.s.done.push(next.id); this.save(); return; }
       this.cur = next; this.hint = ''; this.cmdT = 0; next.enter?.(this);
-      tipSeen('tut_' + next.id);
+      tipSeen('tut_' + next.id); this.pop();
     }
     // steps of a day long gone finish on their own
     if (this.cur.done(this) || camp.day > this.cur.day + 1) {
