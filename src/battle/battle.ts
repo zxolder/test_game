@@ -13,7 +13,7 @@ import { elMod, moveMod } from '../world/weather';
 import { HERO, perk } from '../world/heroPerks';
 import { iconURL } from '../camp/icons';
 import { toast as showToast } from '../core/toast';
-import { BERRY_OK, TIER_BASE, TIER_CAP, TIER_NAME, dishId, favOf, likeHTML, likeKnown, revealLike, type Offer } from '../cooking';
+import { BERRY_OK, DISH_RATE, TIER_BASE, TIER_CAP, TIER_NAME, dishId, favOf, likeHTML, likeKnown, revealLike, type Offer } from '../cooking';
 
 // Step 3, battles happen right where you meet the creature: a ring lights up on the ground,
 // your contracted beasts fight on their own, and you decide when to contract (capture) or retreat.
@@ -155,7 +155,7 @@ interface Unit {
   pkey?: string;
   c: Creature; side: 0 | 1; el: Element; hp: number; max: number; atk: number; def: number; rate: number; move: number; range: number; skill: string;
   mana: number; cd: number; target?: Unit; alive: boolean; speed: number; lunge: number; hit: number; base: number;
-  member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** nest lord past half health (numbers AF) */ phase2?: boolean; /** last unit that hit it (KO credit) */ by?: Unit;
+  member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** nest lord past half health (numbers AF) */ phase2?: boolean; /** failed contract tries this fight, and the attack before it got angry (numbers AI) */ fails?: number; atk0?: number; /** last unit that hit it (KO credit) */ by?: Unit;
   /** status timers (seconds) and shield points */
   slow: number; stun: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** charm effects (your beasts) and how much 苔丘之印 has healed this fight */ cm?: CharmMods; regenUsed?: number;
@@ -370,7 +370,13 @@ export class Battle {
     // a nest lord fights only with its kin (no passers-by)
     const nest = w.lord ?? w.kin;
     const foes = nest ? [w, ...this.wild.list.filter(o => o !== w && !o.battle && (o.lord === nest || o.kin === nest) && o.c.root.position.distanceTo(q) < 8)].slice(0, 2)
-      : w.tut || w.guard ? [w] : [w, ...this.wild.list.filter(o => o !== w && !o.battle && !o.tame && !o.lord && !o.kin && o.c.root.position.distanceTo(q) < 5)].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
+      : w.tut || w.guard ? [w] : (() => {
+        // 野怪成群 (numbers AC-2): its own pack comes along from up to 8 m, then passers-by within 5 m
+        const head = w.lead ?? w, free = (o: Wild) => o !== w && !o.battle && !o.tame && !o.lord && !o.kin, d = (o: Wild) => o.c.root.position.distanceTo(q);
+        const pack = this.wild.list.filter(o => free(o) && (o === head || o.lead === head) && d(o) < 8);
+        const near = this.wild.list.filter(o => free(o) && !pack.includes(o) && d(o) < 5);
+        return [w, ...pack, ...near].slice(0, zoneAt(q.x, q.z).tier === 0 ? 2 : 3);
+      })();
     this.units = [];
     this.party.forEach(m => { if (m.hp > 0 && !m.stay && !m.away && !(this.posting && m.post)) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     // everyone is on a night post: they leave it to help rather than let you fight alone
@@ -413,16 +419,21 @@ export class Battle {
   private foods(): Offer[] {
     return this.offers?.() ?? (this.explore.inv.berry > 0 ? [{ id: 'berry', icon: 'berry', name: '漿果', tier: 0, n: this.explore.inv.berry, berry: true, spend: () => this.explore.spend('berry', 1) }] : []);
   }
-  /** cooking spec 4: offering base + (1 − hp) × 0.7 − (Lv − 1) × 0.08 + rarity (over the offering's level cap: not allowed at all, numbers AE) + favourite 25% + bonuses;
+  /** cooking spec 4: offering base (each dish its own, numbers AJ) + (1 − hp) × 0.5 − (Lv − 1) × 0.08 + rarity (over the offering's level cap: not allowed at all, numbers AE) + favourite 25% + bonuses;
    *  raw berries to a beast that does not eat them × 0.5; cap 95%. `known` false leaves the liking out (shown as 「＋?」). */
   private chance(u: Unit, f: Offer, known = true) {
     if (u.wild?.tut) return 1; // tutorial beast: the first contract always takes
     const sp = u.c.species, lv = u.c.level, fav = favOf(sp.id);
-    let c = TIER_BASE[f.tier] + (1 - u.hp / u.max) * 0.7 - (lv - 1) * 0.08
+    // numbers AJ: every dish has its own base (berries 35%); the health term weighs 0.5
+    const base = f.tier === 0 ? TIER_BASE[0] : DISH_RATE[f.id.replace(/^dish_/, '')] ?? TIER_BASE[f.tier];
+    let c = base + (1 - u.hp / u.max) * 0.5 - (lv - 1) * 0.08
       + RARITY[sp.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind - (u.wild?.lord ? 0.15 : 0);
     if (known && fav && (f.id === dishId(fav.id))) c += 0.25;
     if (known && f.berry && !BERRY_OK.includes(sp.id)) c *= 0.5;
-    return Math.max(0.01, Math.min(0.95, c));
+    c = Math.max(0.01, Math.min(0.95, c));
+    // 越試越難 (numbers AI): −10% per failed try in this fight, never below 5%
+    if (u.fails) c = Math.max(0.05, c - u.fails * 0.1);
+    return c;
   }
   /** rare beasts need at least a campfire dish, legendary ones a recipe dish */
   private gate(u: Unit, f: Offer) {
@@ -450,7 +461,7 @@ export class Battle {
       return `<button class="ocard${no ? ' off' : ''}${loved ? ' fav' : ''}" data-i="${i}"><img class="oi" src="${iconURL(f.icon, 4)}" alt=""><i class="ocount">×${f.n}</i><b class="on">${f.name}</b><span class="otier">${TIER_NAME[f.tier]}</span>` +
         `<span class="orate ${no ? '' : r >= 60 ? 'hi' : r >= 30 ? 'mid' : 'lo'}">${no ? '—' : txt}</span>${no ? `<span class="owhy">${no}</span>` : ''}${loved ? `<img class="oheart" src="${iconURL('fav', 2)}" alt="">` : ''}</button>`;
     };
-    el.innerHTML = `<div class="offer"><div class="ohd"><b>選擇供品</b><span class="otgt">${u.c.name} Lv${u.c.level} · ${RARITY[sp.rarity ?? 0].name}</span>${likeHTML(sp.id)}<em class="opause">遊戲暫停</em></div>` +
+    el.innerHTML = `<div class="offer"><div class="ohd"><b>選擇供品</b><span class="otgt">${u.c.name} Lv${u.c.level} · ${RARITY[sp.rarity ?? 0].name}</span>${likeHTML(sp.id)}${u.fails ? `<em class="ofail">已失敗 ${u.fails} 次：−${u.fails * 10}%</em>` : ''}<em class="opause">遊戲暫停</em></div>` +
       `<div class="ocards">${list.map(card).join('')}</div><div class="oft"><span><kbd>←</kbd><kbd>→</kbd>選擇</span><span><kbd>Enter</kbd>送出</span><span><kbd>Esc</kbd>不送</span></div></div>`;
     let sel = Math.max(0, list.findIndex(f => !this.gate(u, f)));
     const paint = () => el.querySelectorAll('.ocard').forEach((c, i) => c.classList.toggle('sel', i === sel));
@@ -504,6 +515,9 @@ export class Battle {
       this.bind(u);
     } else {
       sfx('bindFail');
+      // 越試越難: it gets angry, attack +15% per failure (up to +45%), and the next try is 10% harder
+      u.fails = (u.fails ?? 0) + 1; u.atk0 ??= u.atk; u.atk = u.atk0 * (1 + 0.15 * Math.min(3, u.fails));
+      this.float(u, u.fails <= 3 ? `生氣了！攻擊 +${15 * Math.min(3, u.fails)}%` : '氣炸了！', '#ff7a5a', true);
       u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} ${kept ? `沒吃${f.name}（惜物：供品留著）` : `吃掉了${f.name}`}，但掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
     }
   }
