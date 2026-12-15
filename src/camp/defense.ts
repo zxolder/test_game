@@ -55,7 +55,7 @@ export function segDist(f: { x: number; z: number; rot: number }, x: number, z: 
   return Math.hypot(x - (f.x + ux * t), z - (f.z + uz * t));
 }
 export const segEnds = (f: { x: number; z: number; rot: number }) => { const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2; return [{ x: f.x - ux * h, z: f.z - uz * h }, { x: f.x + ux * h, z: f.z + uz * h }]; };
-interface Foe { c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
+interface Foe { /** 森冠巨龜 second phase (AK) */ p2?: boolean; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 /** a beast's night state: energy, skill wind-up and the day's status effects (seconds) */
@@ -475,13 +475,21 @@ export class Defense {
       this.ui.toast('森冠巨龜出現了！牠比其他敵人大上一圈，身邊有紅光', '#ff8a5a');
     } else if (elite) { c.root.scale.multiplyScalar(1.35); (c as { name: string }).name = `頭目 ${c.name}`; }
     const q = at(dir.deg + (boss ? 0 : (Math.random() * 2 - 1) * dir.spread), START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
-    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 4 * (this.bossMul?.() ?? 1), atk: s0.atk * 1.4, def: s0.def * 1.3 } : elite ? { ...s0, max: s0.max * 1.6 } : s0, bar = document.createElement('div');
+    const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 5 * (this.bossMul?.() ?? 1), atk: s0.atk * 1.4, def: s0.def * 1.3 } : elite ? { ...s0, max: s0.max * 1.6 } : s0, bar = document.createElement('div');
     bar.className = 'ubar foe' + (boss ? ' boss' : elite ? ' elite' : ''); const topLv = Math.max(0, ...this.battle.party.filter(m => !m.away).map(m => m.lv)); bar.innerHTML = `<b>${c.name} <small>Lv${lv}</small>${lv >= topLv + 3 ? '<em class="lvsup">等級壓制</em>' : ''}</b><div class="hp"><i></i></div>`;
     this.layer.appendChild(bar);
     // walk straight at the nearest building (the fire when nothing is built)
     const bs = this.ui.buildings(); let goal: { x: number; z: number } | undefined, bd = 1e9;
     for (const b of bs) { const d = Math.hypot(b.x - q.x, b.z - q.z); if (d < bd) { bd = d; goal = b; } }
     this.foes.push({ c, goal, hp: s.max, max: s.max, atk: s.atk, def: s.def, rate: s.rate, range: s.range, cd: 1, bar, hit: 0, alive: true, boss, elite, mana: 20 });
+  }
+  /** 數值 AK: the chapter boss at half health — attacks 20% faster, two Lv6 raiders from the main attack direction */
+  private chiefRage(f: Foe) {
+    f.p2 = true; f.rate *= 1.2;
+    const cnt = new Map<number, number>(); let best = this.plan[0]?.dirs[0];
+    for (const w of this.plan) for (const d of w.dirs) { cnt.set(d.deg, (cnt.get(d.deg) ?? 0) + 1); if (!best || (cnt.get(d.deg) ?? 0) > (cnt.get(best.deg) ?? 0)) best = d; }
+    if (best) for (let i = 0; i < 2; i++) this.queue.push({ dir: { ...best, spread: 15 }, lv: 6, t: i ? 1.4 : 0 });
+    this.ui.banner('森冠巨龜發怒了！', '第 2 階段：攻擊變快，還從主攻方向叫來了兩隻同伴'); sfx('horn');
   }
   private removeFoe(f: Foe) { if ((f as { gone?: boolean }).gone) return; (f as { gone?: boolean }).gone = true; f.alive = false; f.bar.remove(); f.c.dispose(); }
 
@@ -539,7 +547,8 @@ export class Defense {
     // your stone or sword during a wind-up cancels the skill (same as day)
     if (from === '主角' && f.charge && f.charge > 0) { f.charge = 0; f.mana = 0; this.float(f.c.root.position, f.c.height + 0.5, '打斷！', '#9ff0ff'); }
     if (f.shield && f.shield > 0) { const a = Math.min(f.shield, dmg); f.shield -= a; dmg -= a; if (dmg <= 0) { this.float(f.c.root.position, f.c.height, '格擋', '#bfe6ff'); return; } }
-    f.hp -= dmg; f.hit = 1; f.c.flash(); sfx('hit'); f.mana = Math.min(100, (f.mana ?? 0) + hitEnergy(f as Foe & { hitWin?: number; hitE?: number }));
+    f.hp -= dmg; f.hit = 1; f.c.flash(); sfx('hit');
+    if (f.boss && !f.p2 && f.hp > 0 && f.hp <= f.max * 0.5) this.chiefRage(f); f.mana = Math.min(100, (f.mana ?? 0) + hitEnergy(f as Foe & { hitWin?: number; hitE?: number }));
     if (by && cm && from !== '反彈' && !skill) {
       if (cm.drain && KIND[by.sp] !== 'drain' && by.hp > 0) by.hp = Math.min(memberStats(by).max, by.hp + dmg * cm.drain); // 螢傘之印
       if (cm.stun && f.hp > 0 && Math.random() < cm.stun) { f.stun = Math.max(f.stun ?? 0, f.boss || f.elite ? 0.5 : 1); this.float(f.c.root.position, f.c.height + 0.3, '麻痺', '#ffe66a'); } // 裂雷之印
