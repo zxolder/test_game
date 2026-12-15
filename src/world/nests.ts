@@ -51,6 +51,11 @@ export class Nests {
   day: () => number = () => 1;
   /** Fired when a lord is knocked out or contracted (for commissions later). Also sent as a 'bf:lord' DOM event. */
   onLordDown?: (e: LordEvent) => void;
+  /** 菇林憶歌: true while the shroom nest is only 「沉睡的大蘑菇樹」 (no lord; grey, unlit cap) */
+  sleep?: (b: BiomeId) => boolean;
+  private capMat?: THREE.Material & { color: THREE.Color };
+  /** world spot where the lord sits (story scenes use it) */
+  throne(b: BiomeId) { const cv = this.caves.find(c => c.n.biome === b)!; return { ...this.toWorld(cv, cv.throne.x, cv.throne.z), y: cv.y }; }
   private crownMat = new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0x6a4a00, roughness: 0.4, metalness: 0.6 });
 
   private caves: Cave[] = [];
@@ -198,9 +203,11 @@ export class Nests {
         for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + rng.range(-0.1, 0.1), x = Math.sin(a) * 7, z = Math.cos(a) * 7, c = i % 2 ? 0x6ff0e0 : 0xc58cf0;
           f.add(x, 0.15, z, U, 0xd8e8e0, { sy: 0.3 }); f.add(x, 0.36, z, 0.4, c, { glow: 1.5, sy: U }); }
         b.add(1.6, 2.5, -1.6, 0.5, 0xe8dcc8, { sx: 0.9, sy: 5, sz: 0.9 }); // stem, off to one side so the lord sits under the cap
+        const capB = new VoxelBuilder(new Rng(9));
         for (let a = 0; a < Math.PI * 2; a += 0.2) for (let r = 0; r < 3; r += 0.5) {
-          const y = 5.4 - (r / 3) ** 2 * 1.1; b.add(1.6 + Math.sin(a) * r, y, -1.6 + Math.cos(a) * r, 0.5, (Math.round(a * 3 + r * 2) % 7 === 0) ? 0xf4ead8 : 0x9a3a6a);
+          const y = 5.4 - (r / 3) ** 2 * 1.1; capB.add(1.6 + Math.sin(a) * r, y, -1.6 + Math.cos(a) * r, 0.5, (Math.round(a * 3 + r * 2) % 7 === 0) ? 0xf4ead8 : 0x9a3a6a);
         }
+        { const cg = capB.build(g, { tex: true }), mesh = cg.children[0] as THREE.Mesh; mesh.material = (mesh.material as THREE.Material).clone(); this.capMat = mesh.material as THREE.Material & { color: THREE.Color }; }
         for (let i = 0; i < 6; i++) { const a = rng.range(0, 6.28), r = rng.range(1, 2.8), L = rng.range(0.4, 1.2); for (let d = 0; d < L; d += U) f.add(1.6 + Math.sin(a) * r, 4.3 - d, -1.6 + Math.cos(a) * r, U, 0xe8dcc8); }
         for (let i = 0; i < 30; i++) { const a = rng.range(0, 6.28), r = rng.range(0, 6); f.add(Math.sin(a) * r, 0.03, Math.cos(a) * r, 0.08, i % 2 ? 0x6ff0e0 : 0xc58cf0, { glow: 1.2, sy: 0.03 }); }
         const st = this.toWorld(cv, 1.6, -1.6); addCollider(`nest-${n.biome}`, st.x - 0.5, st.x + 0.5, st.z - 0.5, st.z + 0.5, y0 - 1, y0 + 6);
@@ -282,7 +289,11 @@ export class Nests {
     const lord = near && this.wild.list.find(w => w.lord === near!.n.biome);
     if (lord) { const q = lord.c.root.position; this.lordLight.color.set(ELEMENT_INFO[lord.c.species.element].color); this.lordLight.position.set(q.x, q.y + lord.c.height + 0.6, q.z); this.lordLight.intensity = 1.6; }
     else this.lordLight.intensity = 0;
+    const dozing = !!this.sleep?.('shroom');
+    this.capMat?.color.setScalar(dozing ? 0.5 : 1);
+    if (dozing) for (const w of this.wild.list.filter(o => (o.lord === 'shroom' || o.kin === 'shroom') && !o.battle && !o.rotKing)) { this.wild.release(w); w.c.dispose(); }
     for (const n of NESTS) {
+      if (n.biome === 'shroom' && dozing) continue;
       // spawn once per lord: a lord (or its kin) still around blocks the next one
       if (!this.has(n.biome) || this.spawned[n.biome] === (this.back[n.biome] ?? 0) || this.wild.list.some(w => w.lord === n.biome || w.kin === n.biome)) continue;
       if (Math.hypot(player.x - n.x, player.z - n.z) > 30 || sunk(n.x, n.z)) continue;
@@ -317,7 +328,7 @@ export class Nests {
   /** Nest icons on the maps: a lord at home or calm (shown from day 2); the lord's title shows on hover. */
   markers(): MapMark[] {
     if (this.day() < 2) return [];
-    return NESTS.map(n => this.has(n.biome)
+    return NESTS.map(n => n.biome === 'shroom' && this.sleep?.('shroom') ? { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_calm' as const, always: lmOn('lookout'), name: '沉睡的大蘑菇樹（螢菇林）' } : this.has(n.biome)
       ? { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_on' as const, always: perk('eye') || lmOn('lookout'), /* 慧眼 / 觀景台: lords show through the fog */ name: `${lordTitle(n.biome)}（${BIOMES[n.biome].name}巢穴）` }
       : { x: n.x, z: n.z, cat: 'nest' as const, icon: 'nest_calm' as const, always: lmOn('lookout'), name: `${BIOMES[n.biome].name}巢穴（平靜中）` });
   }

@@ -85,7 +85,7 @@ export class Dialog {
   private paint() {
     const ln = this.lines[Math.min(this.i, this.lines.length - 1)];
     const who = ln?.[0] ?? '旁白', sp = SPEAKERS[who] ?? SPEAKERS['旁白'], nar = who === '旁白';
-    this.el.innerHTML = `<div class="frame${nar ? ' nar' : ''}">
+    this.el.innerHTML = `<div class="frame${nar ? ' nar' : ''}${who === '薇拉' ? ' mem' : ''}">
       ${nar ? '' : sp.npc ? `<img class="por" src="${POR[sp.npc]}" alt="">` : `<div class="face" style="--c:${sp.color}"><span>${sp.mark}</span></div>`}
       <div class="body">${nar ? '' : `<b class="who">${who}</b>`}<p>${ln?.[1] ?? ''}</p>
         ${this.atChoice ? `<div class="opts">${this.choices.map((c, k) => `<button data-c="${k}"><kbd>${k + 1}</kbd> ${c}</button>`).join('')}</div>` : '<span class="more">點一下或按 F ▼</span>'}</div>
@@ -223,8 +223,10 @@ export class Story {
     this.goalEl.style.display = this.s.goal ? '' : 'none'; if (this.goalEl.innerHTML !== html) this.goalEl.innerHTML = html;
   }
 
-  private test(sc: Scene) {
-    const dist = (id: NpcId) => { const n = this.npcs.find(o => o.id === id)!; return n.shown && Math.hypot(n.x - this.player.p.x, n.z - this.player.p.z) < 7; };
+  /** an NPC's unseen talk scene whose trigger holds (`near_<npc>` counted as true: for marks seen from afar) */
+  private openScene(id: NpcId) { return SCENES.find(o => o.npc === id && !this.seen(o.id) && o.trigger.includes(`near_${id}`) && this.test(o, true)); }
+  private test(sc: Scene, nearAll = false) {
+    const dist = (id: NpcId) => { if (nearAll) return true; const n = this.npcs.find(o => o.id === id)!; return n.shown && Math.hypot(n.x - this.player.p.x, n.z - this.player.p.z) < 7; };
     const ctx = { day: this.camp.day, hour: this.camp.hour, ruins: this.ruins.count, inCamp: this.camp.inCamp, event: this.event,
       edge: this.nearSunk(), near_ola: dist('ola'), near_kuri: dist('kuri'), near_bell: dist('bell'), seen: this.seen, flag: this.flag, aff: this.aff };
     try { return !!new Function(...Object.keys(ctx), `return (${sc.trigger});`)(...Object.values(ctx)); } catch { return false; }
@@ -252,6 +254,8 @@ export class Story {
       this.play(next);
     }, () => this.effects(sc.then ?? []));
   }
+  /** other modules' scene effects (菇林憶歌: `shino:<step>`) */
+  ext?: (k: string, v: string) => void;
   /** Set by the world: commissions beyond 小栗之一, the board, the rating. */
   chapter?: Chapter;
   host(): ChapterHost {
@@ -277,6 +281,7 @@ export class Story {
       else if (k === 'later') { const [id, sec] = v.split(':'); setTimeout(() => this.queue.push(id), +sec * 1000); }
       else if (k === 'starter') this.chooseStarter();
       else if (k === 'rating') setTimeout(() => this.chapter?.rating(), 600);
+      else this.ext?.(k, v);
     }
   }
   private chooseStarter() {
@@ -296,7 +301,7 @@ export class Story {
     return Object.entries(q.need).every(([r, n]) => this.explore.inv[r as 'berry'] >= n);
   }
   private talk(n: Npc) {
-    const open = SCENES.find(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`));
+    const open = this.openScene(n.id);
     if (open) return this.play(open.id);
     const qid = Object.keys(QUESTS).find(id => QUESTS[id].npc === n.id && this.questReady(id));
     if (qid) {
@@ -317,7 +322,7 @@ export class Story {
     for (const n of this.npcs) {
       if (!n.shown) continue;
       const h = n.home!.position, icon = n.id === 'ola' ? 'lighthouse' : n.id === 'kuri' ? 'tent' : 'stall';
-      const story = SCENES.some(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`)) || !!this.chapter?.offer(n.id);
+      const story = !!this.openScene(n.id) || !!this.chapter?.offer(n.id);
       const ready = Object.keys(QUESTS).some(id => QUESTS[id].npc === n.id && this.questReady(id)) || !!this.chapter?.ready(n.id);
       out.push({ x: h.x, z: h.z, cat: 'npc', icon, name: `${{ ola: '燈塔小屋', kuri: '拾荒帳篷', bell: '行商攤' }[n.id]}・${n.name}`, badge: story ? 'hub_story' : ready ? 'hub_quest' : undefined });
     }
@@ -338,7 +343,7 @@ export class Story {
     }
     // head marks: ! new story (gold), ? commission ready (green)
     for (const n of this.npcs) {
-      const story = n.shown && (SCENES.some(o => o.npc === n.id && !this.seen(o.id) && o.trigger.includes(`near_${n.id}`)) || !!this.chapter?.offer(n.id));
+      const story = n.shown && (!!this.openScene(n.id) || !!this.chapter?.offer(n.id));
       const ready = n.shown && (Object.keys(QUESTS).some(id => QUESTS[id].npc === n.id && this.questReady(id)) || !!this.chapter?.ready(n.id));
       const v = new THREE.Vector3(n.x, 1.62, n.z).project(cam), on = (story || ready) && v.z < 1 && Math.hypot(n.x - this.player.p.x, n.z - this.player.p.z) < 40;
       n.mark.style.display = on ? '' : 'none';

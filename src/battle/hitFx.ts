@@ -206,7 +206,7 @@ const SHAPE: Record<string, Shape> = {
   shardcrab: 'pinch', fluffbun: 'stomp', bubblefrog: 'stomp',
   seraph: 'slash', windweasel: 'slash',
 };
-const SHOT: Record<string, Shot> = { bubblefrog: 'water', rippleduck: 'water', tideshell: 'water', mushkin: 'spore', dawnwing: 'feather', glowmoth: 'glitter', mossdeer: 'leaf', sproutwing: 'leaf' };
+const SHOT: Record<string, Shot> = { bubblefrog: 'water', rippleduck: 'water', tideshell: 'water', mushkin: 'spore', shino: 'spore', dawnwing: 'feather', glowmoth: 'glitter', mossdeer: 'leaf', sproutwing: 'leaf' };
 const EL_SHOT: Record<string, Shot> = { water: 'water', dark: 'spore', light: 'glitter', plant: 'leaf', wind: 'feather' };
 export const shapeOf = (sp: string, ranged: boolean): Shape => ranged ? 'shot' : SHAPE[sp] ?? 'claw';
 export const shotOf = (sp: string, el: string): Shot => SHOT[sp] ?? EL_SHOT[el] ?? 'stone';

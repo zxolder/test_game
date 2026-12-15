@@ -1515,3 +1515,12 @@ body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius
 .tamepop b{display:block;font-size:30px;font-weight:900;color:#b8ffc0}
 .tamepop span{font-size:15px}
 @keyframes tamepop{0%{opacity:0;transform:translate(-50%,-50%) scale(1.4)}10%{opacity:1;transform:translate(-50%,-50%) scale(1)}85%{opacity:1}100%{opacity:0}}
+/* 菇林憶歌: memory spore (pale green from the screen edge), fight captions, 薇拉's lines in pale green */
+.shmem{position:fixed;inset:0;z-index:30;pointer-events:none;box-shadow:inset 0 0 140px 50px #8cffb48c;animation:shmem 4.2s ease-in-out forwards}
+@keyframes shmem{0%{opacity:0}25%{opacity:1}75%{opacity:1}100%{opacity:0}}
+.shcap{position:fixed;left:50%;bottom:24%;transform:translateX(-50%);z-index:35;pointer-events:none;display:none;max-width:min(640px,86vw);
+  padding:10px 22px;border-radius:10px;background:#0f1a14d9;border:1px solid #8cffb466;color:#eef8ee;text-align:center;box-shadow:0 0 22px #6ff0a044}
+.shcap b{display:block;font-size:13px;letter-spacing:.08em;margin-bottom:2px}
+.shcap p{margin:0;font-size:17px;line-height:1.5}
+.shcap p.nar{font-style:italic;color:#cfe8d6}
+.dlg .frame.mem p{color:#bfffd0;text-shadow:0 0 8px #6ff0a066}

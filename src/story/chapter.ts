@@ -197,7 +197,7 @@ export class Chapter {
     q.s = st; this.save();
     if (st === 'ready') this.camp.toast(`委託可以回報：${this.name(id)}`, '#9ff0a0');
   }
-  private name(id: string) { return (QUESTS[id]?.name ?? BOARD[id as BoardId]?.name ?? id); }
+  private name(id: string) { return id === 'shino' ? '故事：菇林憶歌' : (QUESTS[id]?.name ?? BOARD[id as BoardId]?.name ?? id); }
   private take(id: QId, day = this.camp.day) {
     this.s.q[id] = { s: 'on', day };
     if (this.s.track.length < 2) this.s.track.push(id);
@@ -400,8 +400,13 @@ export class Chapter {
 
   private dotT = 0;
   // ---------------------------------------------------------------- list, HUD
+  /** 故事 quests (菇林憶歌): shown first in the J list */
+  tale?: { line(): { name: string; prog: string; where: string; reward: string; quote: string } | null; done(): boolean };
+  /** put a quest on the HUD (story quests do this when they start) */
+  track(id: string) { if (!this.s.track.includes(id)) { this.s.track.unshift(id); if (this.s.track.length > 2) this.s.track.pop(); this.save(); this.paintHud(); } }
   private active() {
     const out: { id: string; name: string; prog: string; ready: boolean; left?: number }[] = [];
+    const tl = this.tale?.line(); if (tl) out.push({ id: 'shino', name: tl.name, prog: tl.prog, ready: false });
     const sk = this.skyLine(); if (sk) out.push(sk);
     if (this.host.questOn('kuri1')) out.push({ id: 'kuri1', name: QUESTS.kuri1.name, prog: `漿果 ${Math.min(5, this.explore.inv.berry)}/5（交給小栗）`, ready: this.explore.inv.berry >= 5 });
     for (const id of Object.keys(this.s.q) as QId[]) {
@@ -429,7 +434,8 @@ export class Chapter {
       kuri3: { who: '小栗', npc: 'kuri', where: '營地・倉庫', reward: '小栗管倉庫（每天木材 +2）、紋章碎片 ×1' },
       ola1: { who: '歐拉', npc: 'ola', where: '燈塔', reward: '稀有護符「石心」、紋章碎片 ×1' },
     };
-    const b = BOARD[id as BoardId];
+    const b = BOARD[id as BoardId], tl = id === 'shino' ? this.tale?.line() : null;
+    if (tl) return { who: '故事', where: tl.where, reward: tl.reward };
     return M[id] ?? (b ? { who: '委託板', where: '營地・委託板', reward: b.reward } : { who: '歐拉', npc: 'ola' as const, where: '碎空之緣', reward: '天光之羽' });
   }
   private qsel = 0;
@@ -439,8 +445,8 @@ export class Chapter {
     const por = (id: string) => { const m = this.qmeta(id); return m.npc === 'kuri' ? porKuri : m.npc === 'ola' ? porOla : iconURL('ui_quest', 3); };
     const row = (a: typeof list[number]) => { const i = list.indexOf(a), m = this.qmeta(a.id), k = order.indexOf(a);
       return `<div class="qr ${a.ready ? 'ready' : ''} ${this.s.track.includes(a.id) ? 'trk' : ''} ${k === this.qsel ? 'sel' : ''}" data-i="${i}" data-k="${k}"><img src="${por(a.id)}" alt=""><div><b>${a.name}</b><small>${m.who}${m.where ? `・${m.where.split('（')[0]}` : ''}</small></div><em>${a.prog}</em>${a.left != null ? `<span class="left">剩 ${Math.max(0, a.left)} 天</span>` : '<span></span>'}</div>`; };
-    const done = [...(this.host.questDone('kuri1') ? ['kuri1'] : []), ...Object.keys(this.s.q).filter(id => this.s.q[id as QId]?.s === 'done')].map(id => this.name(id));
-    const a = order[this.qsel], m = a && this.qmeta(a.id), quote = a ? (QUESTS[a.id]?.take ?? BOARD[a.id as BoardId]?.desc ?? '') : '';
+    const done = [...(this.tale?.done() ? ['shino'] : []), ...(this.host.questDone('kuri1') ? ['kuri1'] : []), ...Object.keys(this.s.q).filter(id => this.s.q[id as QId]?.s === 'done')].map(id => this.name(id));
+    const a = order[this.qsel], m = a && this.qmeta(a.id), quote = a ? (a.id === 'shino' ? this.tale?.line()?.quote ?? '' : QUESTS[a.id]?.take ?? BOARD[a.id as BoardId]?.desc ?? '') : '';
     const detail = a ? `<div class="panel2 detail"><div class="big"><img src="${por(a.id)}" alt=""><div><div class="nm">${a.name.split('：').pop()}</div><span class="chip">${a.name.includes('：') ? a.name.split('：')[0] : m!.who}</span>${a.ready ? '<span class="chip" style="background:#3a8a3a">可以回報</span>' : this.s.track.includes(a.id) ? '<span class="chip" style="background:#8a6a2a">追蹤中</span>' : ''}</div></div>
         ${quote ? `<p>「${quote}」</p>` : ''}<div class="stat"><span>目標</span><b>${a.prog}${a.ready ? ' ✓' : ''}</b><span>獎勵</span><b>${m!.reward}</b><span>在哪</span><b>${m!.where}</b></div>
         <div class="btns"><span class="wb main" data-trk="${list.indexOf(a)}"><span class="k">F</span> ${this.s.track.includes(a.id) ? '取消追蹤' : '追蹤'}</span><span class="wb" data-map><span class="k">M</span> 地圖上看</span></div></div>`

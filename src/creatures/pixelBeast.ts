@@ -599,6 +599,8 @@ function touch(a: Atlas) { a.map.needsUpdate = a.emi.needsUpdate = true; for (co
 /* ===== evolved forms: each species keeps its body and gains the features its codex blurb promises.
    add(): extra shapes [d, material, blend]; glow: a material that turns into glowing material 4; zs grows 15%. ===== */
 type EvoShape = [number, number, number];
+// 蕈音 (菇林憶歌): the 菌傘仔 shape until the art line draws it
+(SPECS as Record<string, unknown>).shino = SPECS.mushkin;
 const EVO: Record<string, { keepEyes?: boolean; add?: (x: number, y: number, z: number, P: any) => EvoShape[]; glow?: number; fx?: (P: any) => any[] }> = {
   emberfox: { // three tails and a flame mane
     add(x, y, z, P) { const o: EvoShape[] = [], tp = P.tail;
@@ -910,3 +912,5 @@ export class PixelBeast {
 
 /* shared with other pixel-art generators (hero) */
 export { ramp, bayer, vnoise, sdEll, sdRC, smin, cam, dot, mk, flame, FIRE };
+
+EVO.shino = EVO.mushkin; EVO_SHAPE.shino = EVO_SHAPE.mushkin;

@@ -1,5 +1,6 @@
 import { CHARM, CHARM_ROLLS, ROLLS, charmList, charmMods, rareDesc, rareName } from '../battle/charms';
 import { bowlHTML } from './feeding';
+import { shinoReqs } from '../story/shinoState';
 import { charmImg, rareImg } from './charmIcons';
 import * as THREE from 'three';
 import { ELEMENT_INFO, RARITY, SPECIES, type Element } from '../creatures/species';
@@ -147,7 +148,7 @@ export class BeastCard {
         : '<div class="slot empty rare">稀有護符</div>');
     const hh = hearts(m), core = this.lootCount?.(`core_${m.sp}`) ?? 0, cr = this.lootCount?.(`cr_${el}`) ?? 0;
     const pf = m.form ?? 0, pe = sp.partner?.evo[pf - 1];
-    const reqs: [string, string, number][] = sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
+    const reqs: [string, string, number][] = sp.id === 'shino' ? (pf === 0 ? shinoReqs(m.lv, hh) : []) : sp.partner ? (pf === 0 ? [['第 1 章首領夜後，島心點亮時覺醒', '劇情進化，不用材料', 0]]
       : pe ? [[`Lv${pe.lv}`, `現在 ${m.lv}`, Math.min(1, m.lv / pe.lv)], pe.item === 'core' ? ['物種之核', `${core}/1`, Math.min(1, core)] : [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/5`, Math.min(1, cr / 5)], [`羈絆 ${pe.hearts} 顆心`, `${hh}/${pe.hearts}`, Math.min(1, hh / pe.hearts)]] : [])
       : ((q: [number, number, number, number]) => [[`Lv${q[0]}`, `現在 ${m.lv}`, Math.min(1, m.lv / q[0])], ...(q[3] ? [['物種之核', `${core}/1`, Math.min(1, core)]] : []), [`${ELEMENT_INFO[el].name}之結晶`, `${cr}/${q[1]}`, Math.min(1, cr / q[1])], [`羈絆 ${q[2]} 顆心`, `${hh}/${q[2]}`, Math.min(1, hh / q[2])]] as [string, string, number][])(EVO_REQ[sp.rarity ?? 0]);
     const lg = m.log;
@@ -175,7 +176,7 @@ export class BeastCard {
         <div><h3>護符 <small>護符加成以金色接在能力橫條後面</small></h3><div class="charms">${charms}</div></div>
       </section></div>
       <div class="btabs"><div class="tabbar"><button data-tab="grow" class="${this.tab === 'grow' ? 'on' : ''}">成長</button><button data-tab="log" class="${this.tab === 'log' ? 'on' : ''}">紀錄</button></div>
-        ${this.tab === 'grow' ? `<div class="evo"><div><h3>${sp.partner ? (pf >= 3 ? '已是最終型' : `夥伴進化 第 ${pf + 1} 段 <small>→ ${sp.partner.forms[pf + 1]}${pf >= 1 ? '（第 2 章開放）' : ''}</small>`) : `一階進化條件 <small>→ ${sp.evoName}（第 2 章開放）</small>`}</h3><ul class="reqs">${reqs.map(([n, s, p]) => `<li class="${p >= 1 ? 'ok' : ''}"><span class="m">${p >= 1 ? '✓' : ''}</span><span>${n}</span><span class="p"><div style="width:${p * 100}%"></div></span><span class="small">${s}</span></li>`).join('')}</ul></div>
+        ${this.tab === 'grow' ? `<div class="evo"><div><h3>${sp.partner ? (pf >= 3 ? '已是最終型' : (sp.id === 'shino' ? (pf >= 1 ? '已憶歸' : '特殊進化「憶歸」 <small>→ 菌林隱者（4 星）</small>') : `夥伴進化 第 ${pf + 1} 段 <small>→ ${sp.partner.forms[pf + 1]}${pf >= 1 ? '（第 2 章開放）' : ''}</small>`)) : `一階進化條件 <small>→ ${sp.evoName}（第 2 章開放）</small>`}</h3><ul class="reqs">${reqs.map(([n, s, p]) => `<li class="${p >= 1 ? 'ok' : ''}"><span class="m">${p >= 1 ? '✓' : ''}</span><span>${n}</span><span class="p"><div style="width:${p * 100}%"></div></span><span class="small">${s}</span></li>`).join('')}</ul></div>
           <div class="sil"><canvas width="64" height="64"></canvas><span>？？？</span></div></div>`
         : `<div class="blog">${logs.map(([v, n]) => `<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>`}</div>
       <div class="foot">${m.away ? '<button disabled>派駐中</button>' : `<button data-deploy class="${m.stay ? '' : 'on'}" title="在營地裡才能換">${m.stay ? '留守中' : '出營中'}</button>`}

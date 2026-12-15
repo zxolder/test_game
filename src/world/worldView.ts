@@ -23,6 +23,7 @@ import { Terrain } from './terrain';
 import { Wildlife } from './wildlife';
 import { Chapter } from '../story/chapter';
 import { Story } from '../story/story';
+import { Shino } from '../story/shino';
 import { Emblem } from './emblem';
 import { sunk, sunkEast, sunkWest } from './sink';
 import { SinkChunks } from './sinkChunks';
@@ -89,9 +90,12 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   camp.defense.bossMul = () => 1 + (camp.day >= 8 ? 0.15 * (ruins.sites.length - ruins.count) : 0);
   const story = new Story(scene, terrain, battle, camp, explore, ruins, player, fresh);
   const chapter = new Chapter(scene, battle, camp, explore, ruins, player, story.host()); story.chapter = chapter;
+  // 菇林憶歌: 蕈音's story line (chains onto the fight's end after the ruin trials)
+  const shino = new Shino(scene, terrain, battle, camp, explore, story, chapter, wild, camp.nests, landmarks, player);
+  { const prev = battle.onEnd; battle.onEnd = o => { prev?.(o); shino.ended(o); }; }
   const sinkChunks = new SinkChunks(scene);
   const emblem = new Emblem(battle, wild, player, () => story.dialog.open);
-  explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
+  explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(), ...shino.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
   let slowT = 0;
   const tutorial = new Tutorial({ camp, battle, explore, wild, player, story, ruins, slow: sec => { slowT = sec; }, open: (x, z) => terrain.isOpen(x, z) && !sunk(x, z) });
@@ -105,6 +109,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   camp.onNote = t => story.dialog.play([['旁白', t]], [], () => {}, () => {});
   // old house desk: unread diary pages first, otherwise all of them again
   camp.onDiary = () => {
+    if (shino.lastPage()) return;
     const n = diaryPages();
     if (!n) return camp.toast('書桌上空空的。點亮遺跡，也許能找到前代契約師留下的東西', '#ffd27a');
     let read = 0; try { read = +(localStorage.getItem('bf.diary') ?? 0); } catch { /* ignore */ }
@@ -211,7 +216,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     camp.update(dt, time, camera);
     ruins.update(p, camera, time); landmarks.update(dt, p, camera, time);
     tutorial.update(rdt);
-    story.update(rdt, camera); chapter.update(rdt, camera); emblem.update(dt, camera); sinkChunks.update(time);
+    story.update(rdt, camera); chapter.update(rdt, camera); shino.update(dt, time, camera); emblem.update(dt, camera); sinkChunks.update(time);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
     (stam.firstChild as HTMLElement).style.width = `${player.stamina * 100}%`;
     cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, rdt * 6);

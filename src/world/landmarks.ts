@@ -51,7 +51,7 @@ let spikes: { x: number; z: number }[] = [];
 export const spikeNear = (x: number, z: number) => spikes.some(s => Math.hypot(s.x - x, s.z - z) < 6);
 
 interface Spot { x: number; z: number }
-function findSpots(biome: BiomeId, n: number, avoid: Spot[], seed: number, pred: (x: number, z: number) => boolean = () => true): Spot[] {
+export function findSpots(biome: BiomeId, n: number, avoid: Spot[], seed: number, pred: (x: number, z: number) => boolean = () => true): Spot[] {
   const out: Spot[] = [];
   for (let r = 36; r < 170 && out.length < n; r += 5) for (let k = 0; k < 64 && out.length < n; k++) {
     const a = (k / 64) * Math.PI * 2 + seed + r * 0.37, x = CAMP.x + Math.cos(a) * r, z = CAMP.z + Math.sin(a) * r;
