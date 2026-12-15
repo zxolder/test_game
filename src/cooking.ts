@@ -23,6 +23,8 @@ export const INGREDIENT: Record<string, { icon: string; name: string; desc: stri
   rippleduck: { icon: 'ing_algae', name: '漣漪水芹', desc: '漣漪鴨最愛啄的水芹。', color: '#7ad0b0' },
   staticmouse: { icon: 'ing_milk', name: '電火麥', desc: '靜電絨鼠囤在窩裡、會劈啪響的麥粒。', color: '#ffe08a' },
   tideshell: { icon: 'ing_salt', name: '潮殼鹽', desc: '潮殼蝸殼裡的水乾掉後留下的藍鹽。', color: '#a8d8f0' },
+  glowcap: { icon: 'ing_shroom', name: '螢光菇', desc: '螢菇林發光菇叢上採的菇，夜裡會微微發亮。', color: '#9affd0' },
+  flour: { icon: 'ing_grain', name: '麵粉', desc: '修好的風車每天早上磨好的麵粉。要煮過才能吃。', color: '#f0e8d0' },
   seraph: { icon: 'ing_grain', name: '天光羽穀', desc: '焰翼天使羽毛間的穀粒。', color: '#fff0b0' },
 };
 export const ingId = (sp: string) => `ing_${sp}`;
@@ -37,6 +39,9 @@ export const DISHES: DishDef[] = [
   { id: 'chilistew', icon: 'dish_chilistew', name: '焰椒燉鍋', tier: 2, fire: 2, mats: { [I('emberfox')]: 2, [I('mossshell')]: 1, berry: 1 }, fav: ['emberfox'] },
   { id: 'algasoup', icon: 'dish_algaesoup', name: '泡泡藻湯', tier: 2, fire: 2, mats: { [I('bubblefrog')]: 2, [I('shardcrab')]: 1 }, fav: ['bubblefrog', 'rippleduck', 'tideshell'] },
   { id: 'voltpudding', icon: 'dish_pudding', name: '雷乳布丁', tier: 2, fire: 2, mats: { [I('voltrhino')]: 1, berry: 2 }, fav: ['voltrhino', 'staticmouse'] },
+  { id: 'glowsoup', icon: 'dish_bonebroth', name: '螢菇濃湯', tier: 1, fire: 1, mats: { [I('glowcap')]: 1, berry: 1 }, fav: [] },
+  { id: 'berrybread', icon: 'dish_riceball', name: '漿果麵包', tier: 1, fire: 1, mats: { [I('flour')]: 1, berry: 2 }, fav: [] },
+  { id: 'glownoodle', icon: 'dish_porridge', name: '螢菇燉麵', tier: 2, fire: 2, recipe: 'glownoodle', recipeFrom: '螢菇林石圈', mats: { [I('flour')]: 1, [I('glowcap')]: 1, [I('mushkin')]: 1 }, fav: [] },
   { id: 'glowcandy', icon: 'dish_glowcandy', name: '螢光蜜糖', tier: 2, fire: 1, recipe: 'glowcandy', recipeFrom: '鈴姐以物易物', mats: { [I('glowmoth')]: 1, berry: 2 }, fav: ['glowmoth'] },
   { id: 'mosstart', icon: 'dish_mosstart', name: '古苔果塔', tier: 2, fire: 1, recipe: 'mosstart', recipeFrom: '點亮苔語古門', mats: { [I('mossdeer')]: 1, honeyberry: 1, berry: 2 }, fav: ['mossdeer'] },
   { id: 'nightrice', icon: 'dish_riceball', name: '夜露飯糰', tier: 3, fire: 3, recipe: 'nightrice', recipeFrom: '在荒夜過一夜', mats: { [I('shadecat')]: 1, berry: 2, fine_wood: 1 }, fav: ['shadecat'] },

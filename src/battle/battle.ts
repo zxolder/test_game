@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { lmOn } from '../world/landmarks';
 import { subs, subOk, TEAM } from '../camp/subs';
 import { hungerMul, feastMul, bowlHTML } from '../camp/feeding';
 import * as THREE from 'three';
@@ -8,7 +9,7 @@ import { dexGot, dexKo, dexSee } from '../dex';
 import { blocked } from '../world/collision';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
-import { CAMP, zoneAt } from '../world/zones';
+import { CAMP, biomeAt, zoneAt } from '../world/zones';
 import { sfx } from '../core/sfx';
 import { elMod, moveMod } from '../world/weather';
 import { HERO, perk } from '../world/heroPerks';
@@ -236,6 +237,8 @@ export class Battle {
   /** a foe starts winding up a skill (tutorial: slow-mo and the stone hint) */
   onFoeCharge?: () => void;
   onStart?: () => void;
+  /** 晶刺叢 near the fight: light beasts regain 1% a second (landmarks, AN) */
+  spikeNear?: (x: number, z: number) => boolean;
   /** after a fight is cleaned up: its outcome (遺跡試煉 chains its waves on this) */
   onEnd?: (outcome: string) => void;
   /** set by the tutorial: during its fight/tame steps only the tutorial beast can be challenged */
@@ -403,6 +406,8 @@ export class Battle {
   private unit(c: Creature, side: 0 | 1, hp: number, o: { member?: Member; wild?: Wild }): Unit {
     const s = o.member ? memberStats(o.member) : statsOf(c.species, c.level, o.wild?.apt ?? aptitude(c.seed)), bar = document.createElement('div');
     if (side === 0) s.atk *= this.atkBuff;
+    // 避雷塔 (AN): thunder beasts +10% in 雷石荒原
+    if (side === 0 && lmOn('rod') && c.species.element === 'thunder' && biomeAt(this.center.x, this.center.z) === 'thunder') { s.atk *= 1.1; s.max = Math.round(s.max * 1.1); }
     // nest lord: health ×(1.5 + 0.5 × your beasts in the fight) (numbers AF: ×3 with three), attack ×1.2
     if (o.wild?.lord) { s.max = Math.round(s.max * (1.5 + 0.5 * Math.max(1, this.units.filter(u => u.side === 0).length))); s.atk *= 1.2; }
     if (o.wild?.hpMul) s.max = Math.round(s.max * o.wild.hpMul); // 遺跡試煉 guardian (numbers AL)
@@ -837,6 +842,7 @@ export class Battle {
     this.hint.innerHTML = this.casting ? `締約施法中…（別走動、別被打中）`
       : `<kbd>Z</kbd> ${perk('slash') ? '投石／近身揮劍' : '投石'}${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
     this.dodgeBag(dt); this.fillBench();
+    if (this.spikeNear?.(this.center.x, this.center.z)) for (const u of this.units) if (u.side === 0 && u.alive && u.el === 'light') u.hp = Math.min(u.max, u.hp + u.max * 0.01 * dt);
     this.tickCasting(dt); this.tickStones(dt);
 
     for (const u of this.units) {

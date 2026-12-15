@@ -1,291 +1,204 @@
+// 地標與發光物件 (planning spec v1 + numbers AN, 12/15).
+// Glow nodes: 3 fixed harvest spots per zone (螢菇林 發光菇叢, 雷石荒原 雷紋石柱, 碎空之緣 晶刺叢), F once a day,
+// dim until the next morning; the other deco stays deco. Landmarks: one per zone, a small task, then a lasting effect.
+// Models are placeholder blocks until the art line's ones arrive.
 import * as THREE from 'three';
-import { Rng } from '../core/rng';
-import { VoxelBuilder } from '../core/voxel';
+import { heightAt, addFlat } from './height';
+import { CAMP, biomeAt, waterAt, type BiomeId } from './zones';
+import { inside } from './island';
+import { NESTS } from './nests';
+import { richBase } from './explore';
+import { MILL } from './terrain';
+import type { Terrain } from './terrain';
+import { weather } from './weather';
+import { sunk } from './sink';
+import { SPECIES } from '../creatures/species';
+import type { Wild, Wildlife } from './wildlife';
 
-// 地標 and the daily glow nodes (art thread, 12/14 landmark spec §2–§3).
-// Every builder returns a Group in local metres: origin on the ground at the centre, +z = "front"
-// (the side the player walks up to; the pier runs out along +z). Each one comes in two states:
-// dormant (before the little quest) and awake (after). Rebuild to switch: dispose the old group and build the other state.
-// A group may carry userData.tick(dt, t) (spinning sails, pulsing glow) and userData.light (a PointLight already parented).
+type GlowKind = 'shroom' | 'pillar' | 'spike';
+const GLOW: Record<GlowKind, { biome: BiomeId; name: string; item: string; color: number }> = {
+  shroom: { biome: 'shroom', name: '發光菇叢', item: 'ing_glowcap', color: 0x9affd0 },
+  pillar: { biome: 'thunder', name: '雷紋石柱', item: 'voltshard', color: 0xffe14a },
+  spike: { biome: 'rim', name: '晶刺叢', item: 'rimdust', color: 0xa8e0ff },
+};
+type LmId = 'light' | 'mill' | 'shrine' | 'dock' | 'circle' | 'rod' | 'lookout';
+const LM: Record<LmId, { name: string; biome?: BiomeId; hint: string }> = {
+  light: { name: '燈塔', hint: '歐拉：「燈塔的燈芯壞了。帶 3 個碎空晶屑來，我就能把燈修好。」' },
+  mill: { name: '風車殘骸', hint: '旁白：風車的骨架還在。送 10 木材，也許修得好。' },
+  shrine: { biome: 'moss', name: '古樹祠', hint: '旁白：樹洞裡有個空空的供台。白天供一道料理，森林好像會回應。' },
+  dock: { biome: 'lake', name: '舊碼頭', hint: '旁白：三隻泡泡蛙佔住了碼頭，趕走牠們就能釣魚。' },
+  circle: { biome: 'shroom', name: '石圈', hint: '旁白：石圈中間刻著光的紋路。黃昏 17:00 前，或濃霧天，帶光屬性契獸出營來這裡。' },
+  rod: { biome: 'thunder', name: '避雷塔', hint: '旁白：塔頂的避雷針還在。雷雨天爬上去按 F，也許能把雷引下來。' },
+  lookout: { biome: 'rim', name: '觀景台', hint: '旁白：從這裡可以看到整座島。' },
+};
 
-export type LandmarkId = 'shrine' | 'pier' | 'stones' | 'rod' | 'lookout' | 'mill' | 'lighthouse';
-export type NodeKind = 'shroom' | 'pillar' | 'crystal';
-type Tick = (dt: number, t: number) => void;
+interface LmState { on: LmId[]; at: Partial<Record<LmId, number>>; glows: Record<string, number>; use: Record<string, { d: number; n: number }>; mill?: number; frogs?: number }
+const KEY = 'bf.landmarks';
+const st: LmState = (() => { try { return { on: [], at: {}, glows: {}, use: {}, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { on: [], at: {}, glows: {}, use: {} }; } })();
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* ignore */ } };
+export const lmOn = (id: LmId) => st.on.includes(id);
+/** 紋章碎片 from landmarks: one at the 4th and one at the 7th (numbers AN) */
+export const lmShards = () => (st.on.length >= 4 ? 1 : 0) + (st.on.length >= 7 ? 1 : 0);
+/** 古樹祠: 苔語林 rich spots +1 from the day after */
+export const shrineBonus = (day: number) => lmOn('shrine') && (st.at.shrine ?? 99) < day;
+/** light sources out in the wild at night (發光菇叢, 6 m) */
+export const glowLights: { x: number; z: number; r: number }[] = [];
+let spikes: { x: number; z: number }[] = [];
+/** 晶刺叢 within 6 m of a fight (light beasts regain 1% a second) */
+export const spikeNear = (x: number, z: number) => spikes.some(s => Math.hypot(s.x - x, s.z - z) < 6);
 
-const box = (vb: VoxelBuilder) => (x: number, y: number, z: number, s: number, c: number, o: Parameters<VoxelBuilder['add']>[5] = {}) => vb.add(x, y, z, s, c, o);
-function finish(g: THREE.Group, vb: VoxelBuilder, tick?: Tick, light?: THREE.PointLight) {
-  vb.build(g, { cast: true });
-  if (tick) g.userData.tick = tick;
-  if (light) { g.add(light); g.userData.light = light; }
-  return g;
-}
-const pointLight = (c: number, i: number, d: number, x: number, y: number, z: number) => { const l = new THREE.PointLight(c, i, d, 1.6); l.position.set(x, y, z); return l; };
-
-// ---------------------------------------------------------------- landmarks
-export function buildLandmark(id: LandmarkId, awake: boolean): THREE.Group {
-  return ({ shrine, pier, stones, rod, lookout, mill, lighthouse } as Record<LandmarkId, (a: boolean) => THREE.Group>)[id](awake);
-}
-
-/** 苔語林 古樹祠: a huge hollow old stump with a sacred rope, a little stone altar in front.
- *  dormant: dry brown moss, empty altar, dead rope tassels. awake: green moss with glowing spores, a sapling on top, a dish on the altar, green lanterns. */
-function shrine(awake: boolean) {
-  const g = new THREE.Group(), rng = new Rng(301), vb = new VoxelBuilder(rng), b = box(vb);
-  const BARK = [0x5a3e28, 0x4a3220, 0x664630], MOSS = awake ? [0x5f9a3a, 0x7cb848, 0x4e8a30] : [0x8a7a4a, 0x7a6a40, 0x9a8656];
-  const s = 0.4;
-  for (let y = s / 2; y < 3.4; y += s) for (let a = 0; a < 16; a++) {
-    const t = a / 16 * Math.PI * 2, r = 1.25 + (y < 0.9 ? 0.35 - y * 0.25 : 0) + Math.sin(a * 2.3) * 0.08;
-    if (y < 1.7 && (a === 4 || a === 5)) continue;                       // the hollow opening, facing front (+z)
-    if (y > 2.6 && rng.next() < (y - 2.6) * 0.9) continue;               // broken jagged top
-    const top = y > 3.0 || rng.next() < 0.16;
-    b(Math.cos(t) * r, y, Math.sin(t) * r, s, top ? rng.pick(MOSS) : rng.pick(BARK), { jitter: 0.14 });
+interface Spot { x: number; z: number }
+function findSpots(biome: BiomeId, n: number, avoid: Spot[], seed: number, pred: (x: number, z: number) => boolean = () => true): Spot[] {
+  const out: Spot[] = [];
+  for (let r = 36; r < 170 && out.length < n; r += 5) for (let k = 0; k < 64 && out.length < n; k++) {
+    const a = (k / 64) * Math.PI * 2 + seed + r * 0.37, x = CAMP.x + Math.cos(a) * r, z = CAMP.z + Math.sin(a) * r;
+    if ([[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]].some(([dx, dz]) => biomeAt(x + dx, z + dz) !== biome) || inside(x, z) < 8 || waterAt(x, z).wet > 0.1 || !pred(x, z)) continue;
+    if ([...avoid, ...out].some(o => Math.hypot(o.x - x, o.z - z) < (out.includes(o as never) ? 22 : 14))) continue;
+    out.push({ x, z });
   }
-  for (let a = 0; a < 6; a++) { const t = a / 6 * Math.PI * 2 + 0.3; for (let i = 1; i <= 3; i++) b(Math.cos(t) * (1.5 + i * 0.35), 0.12, Math.sin(t) * (1.5 + i * 0.35), 0.36, rng.pick(BARK), { sy: 0.24 }); } // roots
-  b(0, 0.1, 0, 2.0, awake ? 0x2e4a22 : 0x3a2a1c, { sy: 0.2 });           // floor of the hollow
-  // sacred rope round the trunk with paper tassels
-  for (let a = 0; a < 24; a++) { const t = a / 24 * Math.PI * 2; b(Math.cos(t) * 1.62, 2.2 + Math.sin(a * 0.9) * 0.04, Math.sin(t) * 1.62, 0.14, 0xd8c48a); }
-  for (const t of [1.1, 1.57, 2.04]) {
-    b(Math.cos(t) * 1.66, 1.95, Math.sin(t) * 1.66, 0.12, awake ? 0xf4f0e6 : 0xb0a68e, { sy: 0.4, sx: 0.12, sz: 0.04 });
-  }
-  // altar: two stone steps and a slab
-  b(0, 0.15, 2.3, 1.2, 0x8a8880, { sy: 0.3, sz: 0.8 }); b(0, 0.45, 2.3, 0.9, 0x9a988e, { sy: 0.3, sz: 0.6 }); b(0, 0.64, 2.3, 1.0, 0x7a786f, { sy: 0.08, sz: 0.7 });
-  if (awake) {
-    b(0, 0.72, 2.3, 0.36, 0xf4ead8, { sy: 0.06 }); b(-0.06, 0.8, 2.28, 0.12, 0xe0384a); b(0.08, 0.8, 2.34, 0.12, 0xff8a9a); // a dish of berries
-    for (let y = 3.0; y < 4.1; y += 0.18) b(0.2, y, -0.2, 0.12, 0x6a4a2e);                                                // the sapling
-    for (const [x, y, z] of [[0.2, 4.2, -0.2], [0.45, 4.0, -0.1], [-0.05, 4.05, -0.35], [0.3, 3.8, -0.45], [0.05, 3.85, 0.05]]) b(x, y, z, 0.28, rng.pick([0x7cc04a, 0x9ad85a]));
-    for (const sx of [-0.9, 0.9]) { b(sx, 0.5, 2.6, 0.1, 0x5a3a22, { sy: 1.0 }); b(sx, 1.08, 2.6, 0.22, 0xb8f08a, { glow: 2.2 }); }
-  } else {
-    for (let i = 0; i < 4; i++) b(rng.range(-1, 1), 0.06, 2.0 + rng.range(-0.6, 0.8), 0.2, 0x8a6a3a, { sy: 0.04 });          // dead leaves
-  }
-  // spores drift up out of the hollow when awake
-  let tick: Tick | undefined;
-  if (awake) {
-    const sp = new VoxelBuilder(new Rng(302)), sg = new THREE.Group();
-    for (let i = 0; i < 14; i++) sp.add(Math.cos(i * 2.4) * 0.6 * (i % 3), (i * 0.29) % 3.5, Math.sin(i * 2.4) * 0.6 * (i % 3) + 0.3, 0.07, 0xd8ffb0, { glow: 2.4 });
-    sp.build(sg, { cast: false }); g.add(sg);
-    tick = (_dt, t) => { sg.position.y = (t * 0.35) % 1; sg.rotation.y = t * 0.2; };
-  }
-  return finish(g, vb, tick, awake ? pointLight(0xb8f08a, 4, 8, 0, 1.4, 2.4) : undefined);
+  return out;
 }
 
-/** 鏡湖溪谷 舊碼頭: a plank pier on posts running out along +z over the water (deck 0.35 m above the bank).
- *  dormant: missing planks, leaning posts, a sunk boat, mooring rope slack. awake: whole deck, a lit lantern post, rod rack, fish basket, little flag. */
-function pier(awake: boolean) {
-  const g = new THREE.Group(), rng = new Rng(311), vb = new VoxelBuilder(rng), b = box(vb);
-  const PLANK = [0x8a6a48, 0x7a5c3c, 0x9a7650], OLD = [0x6a5a48, 0x5e5040, 0x726250], POST = 0x4a3626, DY = 0.35;
-  for (let i = 0; i < 16; i++) {
-    const z = -0.6 + i * 0.42;
-    if (!awake && [5, 6, 10, 13].includes(i)) continue;                // holes in the old deck
-    b(0, DY, z, 0.4, awake ? rng.pick(PLANK) : rng.pick(OLD), { sx: 1.8, sy: 0.1, jitter: 0.12 });
-  }
-  for (const z of [0, 2.2, 4.4, 6.2]) for (const x of [-0.85, 0.85]) {
-    const lean = !awake && z > 4 && x > 0 ? 0.12 : 0;
-    for (let y = -0.9; y < DY + 0.2; y += 0.25) b(x + lean * (y + 0.9), y, z, 0.18, POST);
-  }
-  // mooring posts at the end
-  for (const x of [-0.85, 0.85]) b(x, DY + 0.3, 6.4, 0.16, POST, { sy: 0.6 });
-  if (awake) {
-    b(-0.75, DY + 0.8, 6.3, 0.08, 0x3a2a1c, { sy: 1.6 }); b(-0.75, DY + 1.65, 6.3, 0.24, 0xffd27a, { glow: 2.4 }); b(-0.75, DY + 1.82, 6.3, 0.3, 0x3a2a1c, { sy: 0.06 });  // lantern post
-    b(0.6, DY + 0.25, 1.0, 0.5, 0x8a6a3a, { sy: 0.4, sx: 0.4 }); b(0.6, DY + 0.46, 1.0, 0.44, 0x5a8aa8, { sy: 0.04 });      // fish basket with water
-    for (let i = 0; i < 3; i++) b(-0.7 + i * 0.12, DY + 0.7, 0.6, 0.04, 0xc8a06a, { sy: 1.2 });                            // rod rack
-    b(-0.58, DY + 0.25, 0.6, 0.4, 0x5a3a22, { sy: 0.08, sz: 0.1 });
-    b(0.85, DY + 1.0, 6.4, 0.05, 0x5a3a22, { sy: 0.8 }); for (let k = 0; k < 3; k++) b(0.85, DY + 1.3 - k * 0.1, 6.55 + k * 0.05, 0.1, 0x4a9af0, { sx: 0.04 }); // flag
-    for (let i = 0; i < 6; i++) b(0.85, DY + 0.55, 6.4 - i * 0.12, 0.05, 0xd8c48a);                                         // tied rope
-  } else {
-    // a half-sunk rowing boat beside the pier
-    for (let i = 0; i < 6; i++) b(1.9, -0.35 + Math.abs(i - 2.5) * 0.06, 3.2 + i * 0.32, 0.34, rng.pick(OLD), { sx: 0.9, sy: 0.18 });
-    for (let i = 0; i < 5; i++) b(0.95 + i * 0.12, DY - 0.2 - i * 0.12, 4.2, 0.05, 0xb8a47a);                              // slack rope into the water
-    for (let i = 0; i < 3; i++) b(rng.range(-1.2, 1.2), DY + 0.06, rng.range(0, 6), 0.3, 0x5a7a3a, { sy: 0.04 });          // pond weed on the planks
-  }
-  return finish(g, vb, undefined, awake ? pointLight(0xffd27a, 4, 9, -0.75, DY + 1.7, 6.3) : undefined);
+interface Glow { id: string; k: GlowKind; x: number; z: number; g: THREE.Group; orb: THREE.Mesh; light: THREE.PointLight }
+interface Mark { id: LmId; x: number; z: number; g: THREE.Group; orb: THREE.Mesh; seen?: boolean }
+
+export interface LmHost {
+  day(): number; hour(): number; toast(t: string, c: string): void; banner(t: string, s: string): void;
+  loot(id: string): number; addLoot(id: string, n: number): boolean; spendLoot(id: string, n: number): void;
+  wood(): number; spendWood(n: number): void; hasDish(): string | undefined;
+  /** a light beast out with you */ lightOut(): boolean; learn(r: string): void; revealAt(x: number, z: number, r: number): void;
+  wild: Wildlife; busy(): boolean; tip(id: string): void;
 }
 
-/** 螢菇林 石圈: six standing stones round a flat altar stone.
- *  dormant: dark mossy stones, faint rune grooves. awake: runes glow cyan/violet, a floating light orb over the altar, a ring of glow mushrooms. */
-function stones(awake: boolean) {
-  const g = new THREE.Group(), rng = new Rng(321), vb = new VoxelBuilder(rng), b = box(vb), R = 2.6;
-  for (let k = 0; k < 6; k++) {
-    const t = k / 6 * Math.PI * 2, x = Math.cos(t) * R, z = Math.sin(t) * R, h = [2.2, 1.8, 2.4, 1.6, 2.1, 1.9][k];
-    for (let y = 0.15; y < h; y += 0.3) for (const [a, c] of [[-0.18, -0.12], [0.18, -0.12], [-0.18, 0.12], [0.18, 0.12]]) {
-      if (y > h - 0.4 && rng.next() < 0.4) continue;
-      const ca = Math.cos(t), sa = Math.sin(t);                                // face the stone toward the centre
-      b(x + a * -sa + c * ca, y, z + a * ca + c * sa, 0.34, rng.pick([0x4a4e5a, 0x5a5e68, 0x444852]), { sy: 0.3, jitter: 0.12 });
+export class Landmarks {
+  glows: Glow[] = []; marks: Mark[] = [];
+  host?: LmHost;
+  private prompt = Object.assign(document.createElement('div'), { className: 'prompt' });
+  private near: Glow | Mark | null = null;
+  private fishT = 0;
+
+  constructor(private scene: THREE.Scene, terrain: Terrain, ruins: Spot[], lighthouse: Spot) {
+    document.body.appendChild(this.prompt);
+    const avoid: Spot[] = [...NESTS, ...ruins, ...richBase(), MILL, lighthouse];
+    // landmarks first (one per zone), then three glow spots per glowing zone clear of them
+    const spot = (b: BiomeId, s: number, p?: (x: number, z: number) => boolean) => findSpots(b, 1, avoid, s, p)[0];
+    const add = (id: LmId, q: Spot | undefined, color: number, h: number) => {
+      if (!q) return; avoid.push(q); terrain.clearings.push({ x: q.x, z: q.z, r: 4 }); addFlat(q.x, q.z, 4);
+      const g = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(2, h, 2), new THREE.MeshLambertMaterial({ color }));
+      body.position.y = h / 2; g.add(body);
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshBasicMaterial({ color: 0xffe7a0 })); orb.position.y = h + 0.8; g.add(orb);
+      g.position.set(q.x, heightAt(q.x, q.z), q.z); scene.add(g); this.marks.push({ id, x: q.x, z: q.z, g, orb });
+    };
+    this.marks.push({ id: 'light', x: lighthouse.x, z: lighthouse.z, g: new THREE.Group(), orb: new THREE.Mesh() });
+    this.marks.push({ id: 'mill', x: MILL.x, z: MILL.z, g: new THREE.Group(), orb: new THREE.Mesh() });
+    add('shrine', spot('moss', 0.3), 0x5a7a3a, 2.6);
+    add('dock', spot('lake', 1.1, (x, z) => waterAt(x, z).shore > 0.05) ?? spot('lake', 1.1), 0x8a6a4a, 0.6);
+    add('circle', spot('shroom', 2.2), 0x8a8690, 1.4);
+    add('rod', spot('thunder', 0.7), 0x5a5660, 5);
+    add('lookout', spot('rim', 4.1), 0x9a968c, 1.2);
+    for (const k of Object.keys(GLOW) as GlowKind[]) findSpots(GLOW[k].biome, 3, avoid, k.length * 1.3).forEach((q, i) => {
+      avoid.push(q); terrain.clearings.push({ x: q.x, z: q.z, r: 2 });
+      const g = new THREE.Group(), col = GLOW[k].color, mat = new THREE.MeshLambertMaterial({ color: k === 'pillar' ? 0x3a3844 : k === 'spike' ? 0x7ab8e0 : 0xd8f0e0, emissive: col, emissiveIntensity: 0.35 });
+      const parts = k === 'pillar' ? [[0, 1.4, 0, 0.9, 2.8, 0.9]] : k === 'spike' ? [[0, 0.8, 0, 0.4, 1.6, 0.4], [0.5, 0.5, 0.2, 0.3, 1, 0.3], [-0.4, 0.6, -0.3, 0.3, 1.2, 0.3]] : [[0, 0.5, 0, 0.2, 1, 0.2], [0, 1.05, 0, 1, 0.25, 1], [0.6, 0.3, 0.4, 0.5, 0.15, 0.5], [0.6, 0.15, 0.4, 0.12, 0.3, 0.12]];
+      for (const [x, y, z, sx, sy, sz] of parts) { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); if (k === 'spike') m.rotation.z = x * 0.6; g.add(m); }
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: col })); orb.position.y = k === 'pillar' ? 3.2 : 1.8; g.add(orb);
+      const light = new THREE.PointLight(col, 3, 7, 1.6); light.position.y = 1.5; g.add(light);
+      g.position.set(q.x, heightAt(q.x, q.z), q.z); scene.add(g);
+      this.glows.push({ id: `${k}${i}`, k, x: q.x, z: q.z, g, orb, light });
+      if (k === 'shroom') glowLights.push({ x: q.x, z: q.z, r: 6 });
+    });
+    spikes = this.glows.filter(o => o.k === 'spike');
+    addEventListener('keydown', e => { if (e.code === 'KeyF' && !e.repeat && this.near && !this.host?.busy()) this.use(this.near); });
+  }
+
+  private ready(g: Glow) { return (st.glows[g.id] ?? 0) < (this.host?.day() ?? 1); }
+  private used(id: string, max: number) { const u = st.use[id], d = this.host!.day(); return u && u.d === d ? u.n >= max : false; }
+  private bump(id: string) { const d = this.host!.day(), u = st.use[id]; st.use[id] = u && u.d === d ? { d, n: u.n + 1 } : { d, n: 1 }; save(); }
+
+  private use(t: Glow | Mark) {
+    const h = this.host; if (!h) return;
+    if ('k' in t) {
+      if (!this.ready(t)) return h.toast(`${GLOW[t.k].name}今天採過了，明天早上會再亮起來`, '#c9bfae');
+      let n = 1, item = GLOW[t.k].item;
+      if (t.k === 'pillar' && weather.now === 'storm') n = 2;
+      if (t.k === 'spike' && Math.random() < 0.1) n = 2;
+      h.addLoot(item, n); st.glows[t.id] = h.day(); save(); h.tip('glow');
+      return h.toast(`${GLOW[t.k].name}：${item === 'ing_glowcap' ? '螢光菇' : item === 'voltshard' ? '雷晶碎片' : '碎空晶屑'} +${n}`, '#e8f4ff');
     }
-    b(x, h * 0.25, z, 0.42, 0x3e6a3a, { sy: 0.3 });                           // moss at the foot
-    // the rune on the inner face: three little marks
-    for (let r = 0; r < 3; r++) b(x - Math.cos(t) * 0.25, 0.7 + r * 0.38, z - Math.sin(t) * 0.25, 0.14, awake ? (k % 2 ? 0x6ff0e0 : 0xc58cf0) : 0x34363e, awake ? { glow: 2.2, sy: 0.22 } : { sy: 0.22 });
-  }
-  b(0, 0.2, 0, 1.4, 0x6a6e78, { sy: 0.4 }); b(0, 0.44, 0, 1.2, 0x7a7e88, { sy: 0.08 });  // altar
-  let tick: Tick | undefined;
-  if (awake) {
-    for (let k = 0; k < 14; k++) { const t = k / 14 * Math.PI * 2 + 0.2, r = R + 0.8 + (k % 2) * 0.3; b(Math.cos(t) * r, 0.12, Math.sin(t) * r, 0.05, 0xd8e8e0, { sy: 0.22 }); b(Math.cos(t) * r, 0.26, Math.sin(t) * r, 0.16, k % 3 ? 0x6ff0e0 : 0xc58cf0, { sy: 0.07, glow: 1.8 }); }
-    const ob = new VoxelBuilder(new Rng(322)), og = new THREE.Group();
-    ob.add(0, 0, 0, 0.34, 0xd8fff8, { glow: 3 }); for (const [x, y, z] of [[0.22, 0, 0], [-0.22, 0, 0], [0, 0.22, 0], [0, -0.22, 0], [0, 0, 0.22], [0, 0, -0.22]]) ob.add(x, y, z, 0.12, 0x6ff0e0, { glow: 2.4 });
-    ob.build(og, { cast: false }); og.position.set(0, 1.3, 0); g.add(og);
-    tick = (_dt, t) => { og.position.y = 1.3 + Math.sin(t * 1.6) * 0.12; og.rotation.y = t * 0.8; og.rotation.x = t * 0.5; };
-  } else {
-    for (let i = 0; i < 6; i++) b(rng.range(-2, 2), 0.05, rng.range(-2, 2), 0.3, 0x2e4a2a, { sy: 0.06 });
-  }
-  return finish(g, vb, tick, awake ? pointLight(0x8ff0e8, 5, 10, 0, 1.4, 0) : undefined);
-}
-
-/** 雷石荒原 避雷塔: a stone-and-iron spire with copper coil rings and a rod on top (~5.4 m).
- *  dormant: dark iron, green-stained copper, no light. awake: coils glow yellow, the rod tip blazes, sparks orbit the top. */
-function rod(awake: boolean) {
-  const g = new THREE.Group(), rng = new Rng(331), vb = new VoxelBuilder(rng), b = box(vb);
-  const ST = [0x3a3434, 0x2b2626, 0x463e3a];
-  for (let y = 0.2; y < 3.2; y += 0.4) { const w = 1.4 - y * 0.22; for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b(a * w / 4, y, c * w / 4, w / 2, rng.pick(ST), { sy: 0.4, jitter: 0.15 }); }
-  b(0, 0.12, 0, 2.2, 0x4a4240, { sy: 0.24 });                                            // plinth
-  for (let y = 3.2; y < 5.2; y += 0.2) b(0, y, 0, 0.16, 0x5a5a62);                       // iron rod
-  for (const y of [1.2, 2.2, 3.4, 4.2]) {                                                // coil rings
-    const r = y < 3 ? (1.4 - y * 0.22) / 2 + 0.12 : 0.28;          // just outside the tapering stone
-    for (let a = 0; a < 12; a++) { const t = a / 12 * Math.PI * 2; b(Math.cos(t) * r, y, Math.sin(t) * r, 0.12, awake ? 0xffd25a : 0x5a8a6a, awake ? { glow: 2, sy: 0.1 } : { sy: 0.1 }); }
-  }
-  for (const [x, z] of [[1.0, 0.9], [-1.1, 0.7], [0.8, -1.0]]) for (let y = 0.1; y < 0.7; y += 0.2) b(x, y, z, 0.22, rng.pick(ST));   // broken stones round it
-  b(0, 5.3, 0, 0.28, awake ? 0xfff6b0 : 0x6a6a72, awake ? { glow: 3 } : {});
-  let tick: Tick | undefined;
-  if (awake) {
-    const sp = new VoxelBuilder(new Rng(332)), sg = new THREE.Group();
-    for (let i = 0; i < 6; i++) { const t = i / 6 * Math.PI * 2; sp.add(Math.cos(t) * 0.5, (i % 2) * 0.25, Math.sin(t) * 0.5, 0.08, 0xfff0a0, { glow: 3 }); }
-    sp.build(sg, { cast: false }); sg.position.y = 5.0; g.add(sg);
-    tick = (_dt, t) => { sg.rotation.y = t * 3; sg.visible = Math.sin(t * 13) > -0.6; };
-  }
-  return finish(g, vb, tick, awake ? pointLight(0xffe07a, 6, 12, 0, 5.2, 0) : undefined);
-}
-
-/** 碎空之緣 觀景台: a stone platform (1.8 m) at the island's edge, stairs on the -z side, railing, a brass telescope looking out (+z).
- *  dormant: broken railing, telescope fallen over, no banner. awake: railing whole, telescope up, a gold banner and a glowing crystal brazier. */
-function lookout(awake: boolean) {
-  const g = new THREE.Group(), rng = new Rng(341), vb = new VoxelBuilder(rng), b = box(vb), H = 1.8;
-  for (let x = -1.2; x <= 1.21; x += 0.6) for (let z = -1.2; z <= 1.21; z += 0.6) b(x, H / 2, z, 0.62, rng.pick([0x9aa0aa, 0x8a909a, 0xa8aeb8]), { sy: H, jitter: 0.12 });
-  b(0, H + 0.04, 0, 3.0, 0x7a6a58, { sy: 0.08 });                                         // wooden deck top
-  for (let i = 0; i < 6; i++) b(0, 0.15 + i * 0.3, -1.75 - i * 0 - (5 - i) * 0.32, 1.0, 0x8a909a, { sy: 0.3, sz: 0.34 }); // stairs (lowest step furthest out)
-  for (let i = 0; i < 12; i++) {                                                           // railing round three sides
-    const side = Math.floor(i / 4), k = i % 4 - 1.5, px = side === 0 ? -1.45 : side === 1 ? 1.45 : k * 0.8, pz = side === 2 ? 1.45 : k * 0.8;
-    if (!awake && (i === 5 || i === 6 || i === 9)) continue;
-    b(px, H + 0.45, pz, 0.12, 0x6a4a2e, { sy: 0.8 });
-  }
-  for (const [x, z, sx, sz] of [[-1.45, 0, 0.1, 3.0], [1.45, 0, 0.1, 3.0], [0, 1.45, 3.0, 0.1]] as const) {
-    if (!awake && x === 1.45) { b(x, H + 0.8, -0.9, 0.1, 0x7a5232, { sx, sz: 1.2 }); continue; }   // only a stub of the right rail left
-    b(x, H + 0.85, z, 0.1, 0x7a5232, { sx, sz });
-  }
-  if (awake) {
-    for (let i = 0; i < 3; i++) b(0.5 + [-0.25, 0.25, 0][i], H + 0.5, 0.6 + [0, 0, -0.3][i], 0.06, 0x6a4a2e, { sy: 1.0 });  // tripod
-    for (let i = 0; i < 5; i++) b(0.5, H + 1.05 + i * 0.03, 0.55 + i * 0.16, 0.14 - i * 0.008, i === 4 ? 0x9ad8ff : 0xc8a050); // brass tube, lens out front
-    b(-1.1, H + 1.3, -1.1, 0.08, 0x5a3a22, { sy: 2.6 });                                   // banner pole
-    for (let r = 0; r < 6; r++) for (let k = 0; k < 4; k++) b(-1.1 + 0.12 + k * 0.14, H + 2.4 - r * 0.14, -1.1, 0.14, r === 5 && k % 2 ? 0x1b140e : (k + r) % 2 ? 0xe8b048 : 0xd8a038, { sz: 0.04 });
-    b(-1.0, H + 0.3, 1.0, 0.4, 0x5a5e68, { sy: 0.5 }); for (const [x, z] of [[-1.0, 1.0], [-0.92, 0.92], [-1.08, 1.06]]) b(x, H + 0.72, z, 0.14, 0xd8c8ff, { glow: 2.4, sy: 0.4 }); // crystal brazier
-  } else {
-    for (let i = 0; i < 5; i++) b(0.2 + i * 0.16, H + 0.12, 0.3 + i * 0.04, 0.13, 0x8a7040);   // telescope lying on the deck
-    for (let i = 0; i < 3; i++) b(1.7 + i * 0.2, 0.1, 0.4 + i * 0.3, 0.12, 0x6a4a2e, { sy: 0.06, sz: 0.5 }); // fallen rail pieces
-  }
-  return finish(g, vb, undefined, awake ? pointLight(0xd8c8ff, 4, 9, -1, H + 1, 1) : undefined);
-}
-
-/** 風鈴丘陵 風車殘骸 rebuilt as a group so the sails can turn. (Replaces terrain.ts mill() — drop that bake when this is placed.)
- *  dormant: as before, one sail up and one broken, a fallen sail on the grass. awake: four patched sails turning, door lit, flour sacks. */
-function mill(awake: boolean) {
-  const g = new THREE.Group(), rng = new Rng(351), vb = new VoxelBuilder(rng), b = box(vb), s = 0.5;
-  for (let y = s / 2; y < 3.6; y += s) for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
-    if (!awake && y > 2.8 && Math.abs(a) + Math.abs(c) === 2 && rng.next() < 0.6) continue;
-    if (y < 1.2 && a === 0 && c === -1) continue;                                         // doorway (faces -z, away from the sails)
-    b(a * s, y, c * s, s, Math.round(y / s) % 3 === 0 ? 0x7a7266 : rng.pick([0x8f8b82, 0x9a968c]));
-  }
-  if (awake) {
-    for (let x = -0.8; x <= 0.81; x += 0.4) b(x, 3.85, 0, 0.42, 0x8a4a2e, { sz: 1.7, sy: 0.3 }); b(0, 4.15, 0, 0.42, 0x8a4a2e, { sx: 1.0, sz: 1.2, sy: 0.3 }); // new roof
-    b(0, 0.55, -0.76, 0.4, 0xffd890, { glow: 1.6, sy: 0.9, sz: 0.04 });
-    for (const [x, z] of [[-1.1, -1.0], [-0.7, -1.2]]) { b(x, 0.25, z, 0.42, 0xe8dcc0, { sy: 0.5 }); b(x, 0.55, z, 0.2, 0xd8c8a0); } // flour sacks
-  } else {
-    for (let i = 0; i < 4; i++) b(1.6 + i * 0.32, 0.1, 1.2 + (i % 2) * 0.2, 0.26, 0x6d5238, { sy: 0.14 });
-  }
-  // the sails: their own group spinning about z at the hub
-  const sv = new VoxelBuilder(new Rng(352)), sg = new THREE.Group();
-  sv.add(0, 0, 0, 0.3, 0x4a3a2a);
-  const arms = awake ? [0, 1, 2, 3] : [0, 2];
-  for (const k of arms) {
-    const t = k * Math.PI / 2 + Math.PI / 4, n = awake || k === 0 ? 6 : 3;
-    for (let i = 1; i <= n; i++) {
-      sv.add(Math.cos(t) * i * 0.3, Math.sin(t) * i * 0.3, 0, 0.12, 0x6d5238);
-      if (i > 1) sv.add(Math.cos(t) * i * 0.3 - Math.sin(t) * 0.18, Math.sin(t) * i * 0.3 + Math.cos(t) * 0.18, 0.02, 0.24, awake ? (i % 2 ? 0xe8dcc0 : 0xd0c4a8) : 0x9a8a70, { sz: 0.03 }); // cloth
+    const on = lmOn(t.id);
+    if (t.id === 'dock' && on) {
+      if (this.used('fish', 2)) return h.toast('今天釣了 2 次，明天再來', '#c9bfae');
+      if (this.fishT > 0) return;
+      this.fishT = 3; h.toast('甩竿……等 3 秒', '#bfe6ff'); return;
     }
+    if (t.id === 'circle' && on) {
+      if (this.used('circle', 1)) return h.toast('石圈今天的螢光菇拿過了', '#c9bfae');
+      this.bump('circle'); h.addLoot('ing_glowcap', 1); return h.toast('石圈：螢光菇 +1', '#e8f4ff');
+    }
+    if (on) return h.toast(`${LM[t.id].name}已經啟用了`, '#c9bfae');
+    // activation
+    if (t.id === 'light') { if (h.loot('rimdust') < 3) return h.toast('歐拉：「要 3 個碎空晶屑（碎空之緣的晶刺叢採得到）。」', '#ffd27a'); h.spendLoot('rimdust', 3); }
+    else if (t.id === 'mill') { if (h.wood() < 10) return h.toast('修風車要 10 木材', '#ffd27a'); h.spendWood(10); }
+    else if (t.id === 'shrine') { if (h.hour() >= 18 || h.hour() < 6) return h.toast('古樹祠只在白天接受供品', '#ffd27a'); const d = h.hasDish(); if (!d) return h.toast('要供一道料理（背包裡沒有）', '#ffd27a'); h.spendLoot(d, 1); }
+    else if (t.id === 'dock') { return h.toast('先打倒佔據碼頭的泡泡蛙', '#ffd27a'); }
+    else if (t.id === 'circle') { const ok = (h.hour() >= 6 && h.hour() < 17) || (weather.now === 'fog' && h.hour() < 18); if (!ok) return h.toast('石圈要在 17:00 前，或濃霧天的白天才有反應', '#ffd27a'); if (!h.lightOut()) return h.toast('要帶光屬性的契獸出營來', '#ffd27a'); h.learn('glownoodle'); }
+    else if (t.id === 'rod') { if (weather.now !== 'storm') return h.toast('要等雷雨天才引得下雷', '#ffd27a'); }
+    this.activate(t);
   }
-  sv.build(sg, { cast: true }); sg.position.set(0, 3.4, 0.85); g.add(sg);
-  const tick: Tick | undefined = awake ? (dt) => { sg.rotation.z -= dt * 0.9; } : undefined;
-  return finish(g, vb, tick);
-}
-
-/** 燈塔小屋 (歐拉): same tower as story.ts lighthouse(), with the lamp dark or lit. Lit: bright lamp, a slow sweeping beam, a warm light.
- *  Swap story.ts lighthouse() for buildLandmark('lighthouse', fixed) — dormant until 歐拉's 晶屑 quest is done. */
-function lighthouse(awake: boolean) {
-  const g = new THREE.Group(), rng = new Rng(71), vb = new VoxelBuilder(rng), b = box(vb);
-  for (let y = 0; y < 4.5; y += 0.5) for (let a = 0; a < 12; a++) { const t = a / 12 * Math.PI * 2; if (y < 2 && a === 3) continue; b(Math.cos(t) * 1.5, y + 0.25, Math.sin(t) * 1.5, 0.82, rng.pick([0xb0ab9e, 0x9e998c, 0xc0bbae]), { sy: 0.5 }); }
-  b(0, 4.65, 0, 3.4, 0x6a4a3a, { sy: 0.3 });
-  b(0, 5.2, 0, 0.9, awake ? 0xffd25a : 0x5a6470, awake ? { glow: 2.8 } : {});            // the lamp: lit gold, or cold dark glass
-  if (!awake) b(0.3, 5.35, 0.3, 0.3, 0x8a96a2);                                         // cracked pane glint
-  for (const [x, z] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) b(x, 5.2, z, 0.12, 0x3a2a22, { sy: 0.8 });
-  b(0, 5.85, 0, 1.4, 0x6a4a3a, { sy: 0.3 });
-  for (let i = 0; i < 4; i++) b(1.9 + (i % 2) * 0.2, 1.4, -0.6 + i * 0.35, 0.18, 0x7aa84a, { sy: 0.5 });
-  let tick: Tick | undefined;
-  if (awake) {
-    const bv = new VoxelBuilder(new Rng(72)), bg = new THREE.Group();
-    for (let i = 1; i <= 7; i++) { bv.add(i * 0.55, 0, 0, 0.5, 0xfff0b0, { glow: 1.4, sy: 0.18 + i * 0.05, sz: 0.18 + i * 0.05 }); bv.add(-i * 0.55, 0, 0, 0.5, 0xfff0b0, { glow: 1.4, sy: 0.18 + i * 0.05, sz: 0.18 + i * 0.05 }); }
-    const mg = bv.build(bg, { cast: false }); bg.position.y = 5.2; g.add(bg);
-    for (const m of mg.userData.mats as THREE.Material[]) { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
-    tick = (_dt, t) => { bg.rotation.y = t * 0.5; };
+  private activate(t: Mark) {
+    const h = this.host!; st.on.push(t.id); st.at[t.id] = h.day(); save();
+    const eff: Record<LmId, string> = {
+      light: '營地夜裡照得更遠，防守點偵測範圍 +1 公尺', mill: '每天早上送 1 份麵粉', shrine: '明天起，苔語林的豐饒點產量 +1',
+      dock: '可以釣魚了：按 F 等 3 秒，每天 2 次', circle: '學會食譜「螢菇燉麵」，之後每天可以在這裡拿 1 個螢光菇', rod: '雷屬性契獸在雷石荒原的能力 +10%', lookout: '周圍的霧散開了，小地圖標出全島巢穴',
+    };
+    h.banner(`${LM[t.id].name} 啟用了`, eff[t.id]);
+    if (t.id === 'lookout') h.revealAt(t.x, t.z, 40);
+    this.paint();
   }
-  return finish(g, vb, tick, awake ? pointLight(0xffd27a, 8, 18, 0, 5.3, 0) : undefined);
-}
+  private paint() { for (const m of this.marks) { m.orb.visible = lmOn(m.id); } }
 
-// ---------------------------------------------------------------- daily glow nodes (press F once a day)
-/** A daily glow node. lit = can be picked today; picked = dim until next morning. Bigger than the plain decoration of the same zone so it reads as "something to press F on". */
-export function buildNode(kind: NodeKind, lit: boolean, seed = 1): THREE.Group {
-  const g = new THREE.Group(), rng = new Rng(400 + seed), vb = new VoxelBuilder(rng), b = box(vb);
-  let light: THREE.PointLight | undefined, tick: Tick | undefined;
-  if (kind === 'shroom') {
-    // 發光菇叢: a mossy mound with 6 mushrooms, one big; caps cyan with pale spots (dim: grey-teal, no glow)
-    b(0, 0.08, 0, 1.3, 0x2e4a2a, { sy: 0.16 }); b(0, 0.18, 0, 0.8, 0x3e6a3a, { sy: 0.1 });
-    const caps = lit ? [0x6ff0e0, 0x8ff8ee, 0xc58cf0] : [0x4a6a68, 0x56706e, 0x5e5468];
-    for (let i = 0; i < 6; i++) {
-      const big = i === 0, a = i * 1.15, r = big ? 0 : 0.35 + (i % 2) * 0.2, x = Math.cos(a) * r, z = Math.sin(a) * r, h = big ? 0.75 : rng.range(0.25, 0.45), w = big ? 0.6 : rng.range(0.22, 0.32);
-      b(x, 0.2 + h / 2, z, big ? 0.14 : 0.07, 0xd8e8e0, { sy: h });
-      b(x, 0.2 + h + 0.06, z, w, big ? caps[0] : rng.pick(caps), lit ? { sy: 0.12, glow: 1.9 } : { sy: 0.12 });
-      if (big) { b(x, 0.2 + h + 0.16, z, w * 0.6, caps[1], lit ? { sy: 0.08, glow: 2 } : { sy: 0.08 }); for (const [dx, dz] of [[0.18, 0.05], [-0.12, 0.16], [0.02, -0.2]]) b(x + dx, 0.2 + h + 0.13, z + dz, 0.07, lit ? 0xf4fff8 : 0x8a9a98, lit ? { glow: 2.4 } : {}); }
+  update(dt: number, p: THREE.Vector3, cam: THREE.Camera, time: number) {
+    const h = this.host; if (!h) return;
+    this.near = null; let bd = 1e9;
+    for (const g of this.glows) {
+      const on = this.ready(g); g.orb.visible = on; g.light.intensity = on ? 2.5 + Math.sin(time * 2 + g.x) * 0.6 : 0;
+      const d = Math.hypot(g.x - p.x, g.z - p.z); if (d < 2.4 && d < bd) { bd = d; this.near = g; }
     }
-    if (lit) light = pointLight(0x6ff0e0, 2.5, 6, 0, 1, 0);
-  } else if (kind === 'pillar') {
-    // 雷紋石柱: a 2.4 m black pillar with a zigzag crack running round it and a crown of rough stones (dim: crack dull ochre)
-    const s = 0.3;
-    for (let y = s / 2; y < 2.4; y += s) for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      b(a * s / 2, y, c * s / 2, s, rng.pick([0x2b2626, 0x3a3434, 0x332d2d]));
+    for (const m of this.marks) {
+      if (m.orb.visible) m.orb.rotation.y = time;
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d < 14 && !m.seen && !lmOn(m.id)) { m.seen = true; h.toast(LM[m.id].hint, '#e8d8b0'); }
+      if (d < (m.id === 'light' ? 4.5 : 3.6) && d < bd) { bd = d; this.near = m; }
     }
-    // the zigzag crack: a bright inlaid strip on the front and right faces, stepping side to side as it climbs
-    for (let i = 0; i < 8; i++) {
-      const y = 0.25 + i * 0.27, o = (i % 2 ? 0.14 : -0.14), col = lit ? 0xf2d45a : 0x6a5a3a, op = lit ? { glow: 2.4, sy: 0.3 } : { sy: 0.3 };
-      b(o, y, s + 0.02, 0.1, col, { ...op, sz: 0.04 }); b(s + 0.02, y + 0.13, -o, 0.1, col, { ...op, sx: 0.04 });
-      if (i < 7) { b(0, y + 0.14, s + 0.02, 0.38, col, { ...op, sy: 0.07, sz: 0.04 }); }
+    // 觀景台: just walk up; 舊碼頭: three bubble frogs sit on it until beaten
+    const lo = this.marks.find(m => m.id === 'lookout');
+    if (lo && !lmOn('lookout') && Math.hypot(lo.x - p.x, lo.z - p.z) < 2.2 && !sunk(lo.x, lo.z)) this.activate(lo);
+    this.frogs(p);
+    // 風車: the morning flour
+    if (lmOn('mill') && (st.mill ?? st.at.mill ?? 0) < h.day() && h.hour() >= 6) { st.mill = h.day(); save(); if (h.addLoot('ing_flour', 1)) h.toast('風車送來 1 份麵粉', '#ffe7a0'); }
+    if (this.fishT > 0 && (this.fishT -= dt) <= 0) {
+      const sp = ['bubblefrog', 'rippleduck', 'tideshell'][Math.floor(Math.random() * 3)];
+      this.bump('fish'); h.addLoot(`ing_${sp}`, 1); h.toast(`釣到了！${SPECIES.find(s => s.id === sp)?.name ?? ''}的食材 +1`, '#9fe6ff');
     }
-    for (const [x, z] of [[0.35, 0.2], [-0.3, 0.35], [0.1, -0.38]]) b(x, 2.45, z, 0.2, 0x3a3434);
-    b(0, 0.1, 0, 1.3, 0x4a4240, { sy: 0.2 });
-    if (lit) {
-      light = pointLight(0xffe07a, 3, 7, 0, 1.6, 0);
-      const sp = new VoxelBuilder(new Rng(410 + seed)), sg = new THREE.Group();
-      for (let i = 0; i < 4; i++) sp.add(Math.cos(i * 1.57) * 0.5, i * 0.5, Math.sin(i * 1.57) * 0.5, 0.07, 0xfff0a0, { glow: 3 });
-      sp.build(sg, { cast: false }); sg.position.y = 0.6; g.add(sg);
-      tick = (_dt, t) => { sg.rotation.y = t * 2.2; sg.visible = Math.sin(t * 11 + seed) > -0.3; };
-    }
-  } else {
-    // 晶刺叢: a big crystal cluster, 7 spikes up to 1.6 m (dim: matte grey-blue)
-    const pal = lit ? (seed % 3 === 0 ? [0xb79cf5, 0xd8c8ff] : [0x8fe3f2, 0xd8f6ff]) : [0x6a7480, 0x8a929c];
-    b(0, 0.06, 0, 1.2, 0x545a66, { sy: 0.12 });
-    for (let i = 0; i < 7; i++) {
-      const a = i * 0.9 + rng.next() * 0.4, lean = i === 0 ? 0 : 0.22 + (i % 3) * 0.06, h = i === 0 ? 1.6 : rng.range(0.6, 1.2), w = i === 0 ? 0.26 : 0.18;
-      for (let y = 0.08; y < h; y += 0.13) b(Math.cos(a) * (0.06 + y * lean), y, Math.sin(a) * (0.06 + y * lean), w * (1 - y / h * 0.55), y > h * 0.6 ? pal[1] : pal[0], lit ? { glow: 1.7 } : { jitter: 0.06 });
-    }
-    if (lit) light = pointLight(0x9fe8ff, 2.5, 6, 0, 1, 0);
+    const n = this.near;
+    if (n) {
+      const v = new THREE.Vector3(n.x, heightAt(n.x, n.z) + 2.6, n.z).project(cam);
+      const txt = 'k' in n ? `<b>${GLOW[n.k].name}</b><br>${this.ready(n) ? '<kbd>F</kbd> 採集（每天 1 次）' : '<small>今天採過了</small>'}`
+        : `<b>${LM[n.id].name}</b><br>${lmOn(n.id) ? (n.id === 'dock' ? (this.fishT > 0 ? '<small>釣魚中…</small>' : '<kbd>F</kbd> 釣魚（每天 2 次）') : n.id === 'circle' ? '<kbd>F</kbd> 拿螢光菇（每天 1 個）' : '<small>已啟用</small>') : n.id === 'lookout' ? '<small>走上去</small>' : n.id === 'dock' ? '<small>先趕走泡泡蛙</small>' : '<kbd>F</kbd> 啟用'}`;
+      this.prompt.style.display = ''; this.prompt.innerHTML = txt;
+      this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+    } else this.prompt.style.display = 'none';
   }
-  return finish(g, vb, tick, light);
-}
-
-/** Call once per frame for every placed landmark / node group. */
-export function tickProps(groups: Iterable<THREE.Object3D>, dt: number, t: number) {
-  for (const g of groups) (g.userData.tick as Tick | undefined)?.(dt, t);
+  private frogList: Wild[] = [];
+  private frogs(p: THREE.Vector3) {
+    const d = this.marks.find(m => m.id === 'dock'); if (!d || lmOn('dock')) return;
+    const near = Math.hypot(d.x - p.x, d.z - p.z) < 40;
+    if (near && !this.frogList.length && (st.frogs ?? 0) < this.host!.day()) {
+      const sp = SPECIES.find(s => s.id === 'bubblefrog')!;
+      this.frogList = [0, 1, 2].map(i => this.host!.wild.spawnAt(sp, 3, d.x + Math.cos(i * 2.1) * 2.5, d.z + Math.sin(i * 2.1) * 2.5, { anchor: { x: d.x, z: d.z, r: 4 } }));
+    }
+    const gone = this.frogList.filter(w => !this.host!.wild.list.includes(w) || w.tame).length;
+    if (!near && gone && gone < 3) { for (const w of this.frogList) if (this.host!.wild.list.includes(w)) { this.host!.wild.release(w); w.c.dispose(); } this.frogList = []; } // wandered off: they come back
+    else if (near && this.frogList.length && gone === 3) { this.frogList = []; this.activate(d); }
+  }
 }

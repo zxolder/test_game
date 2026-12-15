@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { lmOn } from '../world/landmarks';
 import { subs, subOk, TEAM, POST_DAY } from './subs';
 import { PostCard } from './postCard';
 import { bowlHTML } from './feeding';
@@ -43,7 +44,7 @@ const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CAMP.x + x * r, z: CAMP.z + z * r }; };
 export { angOf, at, vec };
 const START_R = 40, POST_R = 12, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
-const DETECT = 9.5, CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
+const DETECT = 9.5, /** 燈塔 (AN): +1 m */ det = () => DETECT + (lmOn('light') ? 1 : 0), CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
 interface Slot { /** the hero holds it (主戰 all five big cells) */ hero?: boolean; id: string; name: string; kind: 'melee' | 'high'; deg: number; x: number; z: number; y: number; member?: Member; mark: THREE.Mesh; zone?: THREE.Mesh; tgt?: Foe; /** retarget timer */ rt?: number }
 /** a straight 6 m fence segment (camp layout spec v1): centre, rotation in degrees (15° steps) */
@@ -699,7 +700,7 @@ export class Defense {
     }
     const n = this.near;
     if (n) {
-      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}（換下一隻）` : '空'}`, `<kbd>F</kbd> 防守點卡：替補 ${subs.count(n.id)} / 2${this.active ? '（只能查看）' : ''}`]
+      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${det()} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}（換下一隻）` : '空'}`, `<kbd>F</kbd> 防守點卡：替補 ${subs.count(n.id)} / 2${this.active ? '（只能查看）' : ''}`]
       const v = new THREE.Vector3(n.x, n.y + 2.2, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
@@ -915,11 +916,11 @@ export class Defense {
         continue;
       }
       if (s.tgt && (!s.tgt.alive || dist2(s.tgt, s.x, s.z) > CHASE)) s.tgt = undefined;
-      if (!s.tgt) { let bd = 1e9; for (const f of alive) if (dist2(f, s.x, s.z) <= DETECT && fireD(f) < bd) { bd = fireD(f); s.tgt = f; } }
+      if (!s.tgt) { let bd = 1e9; for (const f of alive) if (dist2(f, s.x, s.z) <= det() && fireD(f) < bd) { bd = fireD(f); s.tgt = f; } }
       // every 0.5 s: switch to a raider in range that is 3 m+ closer to the fire (a thief being chased is kept)
       else if ((s.rt = (s.rt ?? 0) - dt) <= 0) {
         s.rt = 0.5;
-        if (!this.thieves.some(o => o.f === s.tgt)) { let bd = fireD(s.tgt) - 3; for (const f of alive) if (dist2(f, s.x, s.z) <= DETECT && fireD(f) < bd) { bd = fireD(f); s.tgt = f; } }
+        if (!this.thieves.some(o => o.f === s.tgt)) { let bd = fireD(s.tgt) - 3; for (const f of alive) if (dist2(f, s.x, s.z) <= det() && fireD(f) < bd) { bd = fireD(f); s.tgt = f; } }
       }
       if (s.tgt) {
         const reach = this.reachOf(m, false); m.roam = true;

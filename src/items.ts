@@ -28,6 +28,8 @@ const BASE: Record<string, ItemDef> = {
   purecrystal: { name: '純晶', icon: 'crystal', tint: '#e8f4ff', desc: '派駐契獸在晶石豐饒點找到的純淨晶石。打第 2 枚護符時需要 1 個。' },
   homefeather: { name: '歸巢羽', icon: 'feather', desc: '荒夜裡按 H 用掉 1 支，立刻回到營火旁（沒有的話改用 1 晶石）。鈴姐用晶石換得到。' },
   fogshard: { name: '霧晶', icon: 'crystal', tint: '#b8a8e8', desc: '霧蝕獸被擊倒、霧散開時凝成的晶體。夜裡擊倒霧蝕獸有一半機會掉落。' },
+  voltshard: { name: '雷晶碎片', icon: 'shard', tint: '#ffe14a', desc: '雷石荒原的雷紋石柱上剝下的碎片（雷雨天 2 個）。5 個雷晶碎片或碎空晶屑可以跟鈴姐換 1 顆晶石。' },
+  rimdust: { name: '碎空晶屑', icon: 'shard', tint: '#a8e0ff', desc: '碎空之緣晶刺叢上的晶屑。燈塔修燈要 3 個；5 個可以跟鈴姐換 1 顆晶石。' },
   isleheart: { name: '島心碎片', icon: 'heart', desc: '首領守護的島心碎片。湊齊能修復島嶼的核心。' },
 };
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lmShards } from './landmarks';
 import type { Battle } from '../battle/battle';
 import { gradeOf } from '../battle/aptitude';
 import { SPECIES } from '../creatures/species';
@@ -94,7 +95,7 @@ const cost = (c: Cell) => c.cost;
 const img = (u: string) => Object.assign(new Image(), { src: u });
 const ICONS = img(skillUrl), SMALLS = img(smallUrl), EMB = img(emblemUrl), NOTABLE = img(notableUrl), KEYS = img(keyUrl);
 
-interface Seen { sp: string[]; ruins: string[]; lords: number; q: number; boss: number }
+interface Seen { sp: string[]; ruins: string[]; lords: number; q: number; boss: number; /** 地標碎片 (AN) */ lm?: number }
 interface Save { taken: string[]; seen?: Seen }
 const KEY = 'bf.emblem';
 const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d; } catch { return d; } };
@@ -165,10 +166,11 @@ export class Emblem {
       lords: ch.beat ? Object.keys(ch.beat).length : Math.min(ch.lords ?? 0, 6),
       q: Object.values(ch.q ?? {}).filter(o => o?.s === 'done').length,
       boss: localStorage.getItem('bf.ch1') === '1' ? 1 : 0,
+      lm: lmShards(),
     };
   }
   /** 紋章碎片: one per new species, nest lord (once per nest) and commission; two make one point (spec: hero growth v2) */
-  private shards(t = this.s.seen!) { return t.sp.length + t.lords + t.q; }
+  private shards(t = this.s.seen!) { return t.sp.length + t.lords + t.q + (t.lm ?? 0); }
   private earned(t = this.s.seen!) { return Math.floor(this.shards(t) / 2) + t.ruins.length + t.boss * 2; }
   private spent() { return this.s.taken.reduce((a, id) => a + cost(this.cells.get(id)!), 0); }
   free() { return this.earned() - this.spent(); }
@@ -183,6 +185,7 @@ export class Emblem {
     if (nru.length) why.push(`點亮遺跡：${nru.join('、')}`);
     if (now.lords > was.lords) why.push('巢主');
     if (now.q > was.q) why.push('完成委託');
+    if ((now.lm ?? 0) > (was.lm ?? 0)) why.push('啟用地標');
     if (now.boss > was.boss) why.push('章節首領 +2');
     const n = this.earned(now) - this.earned(was);
     this.s.seen = now; this.save();
@@ -286,7 +289,7 @@ export class Emblem {
     const b = q('[data-act=reset]') as HTMLButtonElement, near = this.nearFire();
     b.disabled = !near || this.s.taken.length <= 1; b.textContent = near ? '重點（全部退回）' : '重點（需在營火旁）';
     const t = this.s.seen!;
-    q('.src').innerHTML = `<b>紋章來源</b>（共 ${this.earned()} 點）<span class="shards"><img src="${halfUrl}" alt="">碎片 ${this.shards(t) % 2}/2</span><br>碎片：新物種 ${t.sp.length}・巢主 ${t.lords}・委託 ${t.q}（共 ${this.shards(t)} 片＝${Math.floor(this.shards(t) / 2)} 點）<br>紋章點：遺跡 ${t.ruins.length}・章節首領 ${t.boss * 2}`;
+    q('.src').innerHTML = `<b>紋章來源</b>（共 ${this.earned()} 點）<span class="shards"><img src="${halfUrl}" alt="">碎片 ${this.shards(t) % 2}/2</span><br>碎片：新物種 ${t.sp.length}・巢主 ${t.lords}・委託 ${t.q}${t.lm ? `・地標 ${t.lm}` : ''}（共 ${this.shards(t)} 片＝${Math.floor(this.shards(t) / 2)} 點）<br>紋章點：遺跡 ${t.ruins.length}・章節首領 ${t.boss * 2}`;
   }
   private info() {
     if (!this.win.isConnected) return;

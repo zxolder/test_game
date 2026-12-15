@@ -1,4 +1,5 @@
 import { logAdd } from '../core/battleLog';
+import { lmOn } from '../world/landmarks';
 import { subs, TEAM, POST_DAY } from './subs';
 import { feedAll, needs } from './feeding';
 import { sink } from '../world/sink';
@@ -931,6 +932,8 @@ export class Camp {
 
   // ------------------------------------------------------------------ per frame
   update(dt: number, time: number, camera: THREE.Camera) {
+    // 燈塔 (AN): the campfire lights reach further at night
+    if (lmOn('light')) for (const l of this.plots.find(o => o.id === 'campfire')?.lights ?? []) l.l.distance = 9;
     this.card.updateMini(this.wild.list, camera, w => this.battle.unitHp(w));
     if (!this.over && !this.battle.active && !this.holding) {
       const was = this.hour, h0 = this.hour;

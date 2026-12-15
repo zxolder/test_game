@@ -7,6 +7,8 @@ import { lightBudget } from '../core/lightBudget';
 import { Battle } from '../battle/battle';
 import { Camp, diaryPages } from '../camp/camp';
 import { tipHold, tipHeld, tipOnce, seenTips } from '../camp/tips';
+import { Landmarks, spikeNear } from './landmarks';
+import { learnRecipe } from '../cooking';
 import { DIARY } from '../story/ch1Script';
 import { Tutorial } from '../story/tutorial';
 import { Explore } from './explore';
@@ -65,7 +67,18 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const hinted = new Set(seenTips()); // first-time battle hints, checked every frame so kept in memory
   battle.onHint = k => { if (tipHeld() || hinted.has('b_' + k) || document.body.classList.contains('talking')) return; hinted.add('b_' + k); tipOnce('b_' + k, 'side'); }; // first fight: a short card that stops time until read
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => toast(t, c, 2200) });
+  // 地標與發光物件 (AN): placed before the camp builds its plots; the lighthouse is 歐拉's (11 m beyond the first ruin, see story.ts)
+  const landmarks = (() => { const r0 = ruins.sites[0], d = Math.hypot(r0.x - CAMP.x, r0.z - CAMP.z); return new Landmarks(scene, terrain, ruins.sites, { x: r0.x + (r0.x - CAMP.x) / d * 11, z: r0.z + (r0.z - CAMP.z) / d * 11 }); })();
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
+  landmarks.host = {
+    day: () => camp.day, hour: () => camp.hour, toast: (t, c) => toast(t, c, 3200), banner: (t, s) => (camp as unknown as { banner(t: string, s: string): void }).banner(t, s),
+    loot: id => camp.bag.loot[id] ?? 0, addLoot: (id, n) => camp.bag.addLoot(id, n) > 0, spendLoot: (id, n) => camp.bag.spendLoot(id, n),
+    wood: () => explore.inv.wood, spendWood: n => explore.spend('wood', n),
+    hasDish: () => Object.keys(camp.bag.loot).find(k => k.startsWith('dish_') && camp.bag.loot[k] > 0),
+    lightOut: () => battle.party.some(m => !m.stay && !m.away && m.hp > 0 && m.c.species.element === 'light'),
+    learn: r => learnRecipe(r), revealAt: (x, z, r) => explore.revealAt(x, z, r), wild, busy: () => battle.active || document.body.classList.contains('talking'), tip: id => tipOnce(id),
+  };
+  battle.spikeNear = spikeNear; (window as unknown as { __lm: Landmarks }).__lm = landmarks;
   ruins.hook = { battle, wild, day: () => camp.day }; ruins.player = () => player.p; battle.onEnd = o => ruins.ended(o);
   wild.hour = () => camp.hour; wild.day = () => camp.day;
   explore.ruinSpots = () => ruins.sites;
@@ -190,7 +203,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     explore.update(dt, time, p, cam.yaw, camera);
     battle.update(dt, time, player.moving);
     camp.update(dt, time, camera);
-    ruins.update(p, camera, time);
+    ruins.update(p, camera, time); landmarks.update(dt, p, camera, time);
     tutorial.update(rdt);
     story.update(rdt, camera); chapter.update(rdt, camera); emblem.update(dt, camera); sinkChunks.update(time);
     stam.style.opacity = player.stamina < 0.99 ? '1' : '0'; stam.classList.toggle('winded', player.winded);
