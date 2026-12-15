@@ -76,6 +76,8 @@ export class Ruins {
   }
 
   get count() { return this.sites.filter(s => s.lit).length; }
+  /** the next ruin to aim for: the easiest one still dark (SITES run easy → hard) that has not sunk */
+  get next(): Site | null { return this.sites.find(s => !s.lit && !sunk(s.x, s.z)) ?? null; }
 
   /** set by the world: the battle, the wildlife and the day */
   hook?: { battle: Battle; wild: Wildlife; day(): number };
@@ -85,9 +87,12 @@ export class Ruins {
   private run?: { s: Site; wave: number; foes: Wild[] };
   get trialOn() { return !!this.run; }
 
+  /** set by the world: why no trial can start yet (歐拉 not met, the tutorial not up to the ruin step), or null */
+  gate?: () => string | null;
   private challenge(s: Site) {
     const h = this.hook; if (!h) return this.light(s);
     if (this.run || h.battle.active) return;
+    const why = this.gate?.(); if (why) return this.ui.toast(why, '#ffd27a');
     if (!this.open) return this.ui.toast('島心正在充能：今天已經點亮過一座遺跡，明天早上再來挑戰（光柱轉白就可以了）', '#ffd27a');
     this.run = { s, wave: 0, foes: [] };
     this.ui.toast(`${s.name}的試煉：霧蝕獸 2 波，最後是守護者。中途不能回血，輸了可以再來`, '#ffe7a0');
@@ -150,7 +155,8 @@ export class Ruins {
       const v = new THREE.Vector3(n.x, 3.6, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
-      this.prompt.innerHTML = `<b>${n.name}</b><br>${n.lit ? '<small>已點亮</small>' : this.run ? '<small>試煉中</small>' : this.open ? '<kbd>F</kbd> 挑戰試煉（過了就點亮）' : '<small>島心充能中：明天早上才能挑戰</small>'}<br><small>島上遺跡 ${this.count} / ${this.sites.length}</small>`;
+      const why = !n.lit && !this.run ? this.gate?.() : null;
+      this.prompt.innerHTML = `<b>${n.name}</b><br>${n.lit ? '<small>已點亮</small>' : this.run ? '<small>試煉中</small>' : why ? `<small>${why}</small>` : this.open ? `<kbd>F</kbd> 挑戰試煉（過了就點亮）<br><small>守護者 Lv${n.t.glv}</small>` : '<small>島心充能中：明天早上才能挑戰</small>'}<br><small>島上遺跡 ${this.count} / ${this.sites.length}</small>`;
     } else this.prompt.style.display = 'none';
   }
 }

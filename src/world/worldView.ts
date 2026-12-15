@@ -24,7 +24,7 @@ import { Wildlife } from './wildlife';
 import { Chapter } from '../story/chapter';
 import { Story } from '../story/story';
 import { Emblem } from './emblem';
-import { sunkEast, sunkWest } from './sink';
+import { sunk, sunkEast, sunkWest } from './sink';
 import { SinkChunks } from './sinkChunks';
 import { GameMenu } from '../core/menu';
 import { music } from '../core/music';
@@ -94,7 +94,13 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
   let slowT = 0;
-  const tutorial = new Tutorial({ camp, battle, explore, wild, player, story, ruins, slow: sec => { slowT = sec; } });
+  const tutorial = new Tutorial({ camp, battle, explore, wild, player, story, ruins, slow: sec => { slowT = sec; }, open: (x, z) => terrain.isOpen(x, z) && !sunk(x, z) });
+  // 開場順序 (12/15): no ruin trial before meeting 歐拉, nor while the tutorial is still on its earlier steps;
+  // the maps ring 歐拉's lighthouse until then, and no other fight starts between a trial's waves
+  const metOla = () => story.seen('c1_ola_meet') || ruins.count > 0;
+  ruins.gate = () => !metOla() ? '先去燈塔找歐拉（金色光柱）問問這座島的事' : tutorial.ruinGate();
+  explore.goal = () => !metOla() ? { x: story.olaAt.x, z: story.olaAt.z, cat: 'npc', icon: 'lighthouse', name: '燈塔小屋・歐拉' } : tutorial.mapGoal();
+  battle.hold = () => ruins.trialOn;
   camp.attachHouse(house);
   camp.onNote = t => story.dialog.play([['旁白', t]], [], () => {}, () => {});
   // old house desk: unread diary pages first, otherwise all of them again

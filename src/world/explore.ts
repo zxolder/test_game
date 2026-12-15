@@ -355,11 +355,12 @@ export class Explore {
   }
   /** Shown on the maps: explored, or a ruin (always), and its category not hidden in the legend. */
   private visible(m: MapMark) { return !this.hidden.has(m.cat) && (m.always || this.seen(m.x, m.z)); }
-  /** The unlit ruin nearest to you: the current goal, ringed in pulsing gold. */
-  private target(p: THREE.Vector3) {
-    let best: MapMark | null = null, bd = Infinity;
-    for (const m of this.markers()) if (m.icon === 'ruin_off') { const d = Math.hypot(m.x - p.x, m.z - p.z); if (d < bd) { bd = d; best = m; } }
-    return best;
+  /** set by the world: the goal to ring instead of the next ruin (歐拉's lighthouse before you meet), null for none */
+  goal: () => MapMark | null | undefined = () => undefined;
+  /** The current goal, ringed in pulsing gold: the world's pick, else the easiest ruin still dark (markers list them easy → hard). */
+  private target(_p: THREE.Vector3) {
+    const g = this.goal(); if (g !== undefined) return g;
+    return this.markers().find(m => m.icon === 'ruin_off' && !sunk(m.x, m.z)) ?? null;
   }
   private goldRing(c: CanvasRenderingContext2D, x: number, y: number, r: number) {
     const k = (Math.sin(performance.now() / 260) + 1) / 2;

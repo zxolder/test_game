@@ -366,12 +366,15 @@ export class Battle {
   private nearestWild(max: number) {
     const p = this.player.p; let best: Wild | null = null, bd = max;
     const lock = this.tutLock?.() ?? false;
-    for (const w of this.wild.list) { const d = w.c.root.position.distanceTo(p); if (d < bd && !w.battle && !w.tame && (!lock || w.tut)) { bd = d; best = w; } }
+    for (const w of this.wild.list) { const d = w.c.root.position.distanceTo(p); if (d < bd && !w.battle && !w.tame && (!lock || w.tut || w.raid)) { bd = d; best = w; } }
     return best;
   }
 
+  /** set by the world: true between the waves of a ruin trial (no other fight may start then) */
+  hold?: () => boolean;
   challenge(w = this.nearestWild(6)) {
     if (!w || this.active || this.hero.down > 0) return;
+    if (!w.trial && this.hold?.()) return;
     // only beasts actually with you can fight: if none is up, don't start a fight you lose on the spot
     const ready = (m: Member) => m.hp > 0 && !m.away && (!m.stay || (this.posting && !!m.post));
     if (!this.party.some(ready)) { if (this.cool < 0) { this.cool = 4; this.toast('身邊沒有能戰鬥的契獸（倒下或都留在營地），先回營地休息', '#ff8a7a'); } return; }
