@@ -23,7 +23,7 @@ const SITES: { name: string; a: number; r: number; t: Trial }[] = [
   { name: '雷鳴祭壇', a: 0.6, r: 52, t: { w1: [1, 1], w2: [1, 1], g: 'staticmouse', glv: 2, hp: 1.2 } },
   { name: '苔語古門', a: 2.2, r: 78, t: { w1: [2, 3], w2: [2, 3], g: 'mossshell', glv: 4, hp: 1.6 } },
   { name: '沉眠晶塔', a: 3.6, r: 96, t: { w1: [2, 3], w2: [2, 4], g: 'stonehound', glv: 5, hp: 1.4 } },
-  { name: '風鈴石環', a: 4.9, r: 110, t: { w1: [2, 4], w2: [3, 4], g: 'windweasel', glv: 5, hp: 1.6 } },
+  { name: '風鈴石環', a: 4.9, r: 110, t: { w1: [2, 4], w2: [3, 4], g: 'windweasel', glv: 5, hp: 2.5 } },
   { name: '碎空之眼', a: 5.8, r: 132, t: { w1: [2, 5], w2: [3, 6], g: 'shardcrab', glv: 7, hp: 1.6 } },
 ];
 const beamGeo = new THREE.CylinderGeometry(0.7, 0.7, 70, 16, 1, true).translate(0, 35, 0);
