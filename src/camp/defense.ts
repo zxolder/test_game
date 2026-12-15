@@ -1,4 +1,6 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { subs, subOk, TEAM } from './subs';
+import { PostCard } from './postCard';
 import { bowlHTML } from './feeding';
 import { FOG_HUE } from '../creatures/pixelBeast';
 import { heightAt } from '../world/height';
@@ -119,6 +121,18 @@ export class Defense {
   private prompt = document.createElement('div');
   private sling = 0;
   private near: Slot | null = null;
+  get nearPost() { return this.near; }
+  private plates = new Map<string, HTMLDivElement>();
+  /** 防守點卡 (指定替補) */
+  card = new PostCard({
+    posts: () => this.slots.map(s => ({ id: s.id, name: s.name, kind: s.kind, member: s.member, hero: s.hero })),
+    setStation: (id, m) => { const s = this.slots.find(o => o.id === id); if (!s) return; s.hero = false; this.assign(s, m); },
+    night: () => this.active, foeEls: () => [...new Set(this.plan.flatMap(w => w.els))],
+    party: () => this.battle.party, toast: (t, c) => this.ui.toast(t, c),
+  });
+  /** posts that have no sub listed (dusk line) */
+  bare() { return this.slots.filter(s => !s.hero && !subs.count(s.id)).length; }
+  postInfo() { return this.slots.map(s => ({ id: s.id, name: s.name, kind: s.kind, member: s.member, hero: s.hero, subs: subs.count(s.id) })); }
   /** the layout mode is open (placement.ts): prompts and G stay quiet */
   placing = false;
   playerHome = true;
@@ -171,6 +185,9 @@ export class Defense {
     addEventListener('keydown', e => {
       if (e.code === 'KeyG') this.cycle();
       if (e.code === 'KeyZ') this.throwStone();
+      if (e.code === 'KeyF' && !e.repeat && this.near && !this.card.open && !this.placing && !document.querySelector('.bldcard, .bpanel, .menu, .dlg')) {
+        if ((this.openDay?.() ?? 9) < 3) this.ui.toast('防守點第 3 天開放（第 1–2 夜靠你和出營隊伍）', '#ffd27a'); else this.card.show(this.near.id);
+      }
     });
   }
 
@@ -182,7 +199,7 @@ export class Defense {
   }
   private assign(s: Slot, m: Member | undefined, quiet = false) {
     if (s.member) { s.member.post = undefined; s.member.roam = false; }
-    if (m) { for (const o of this.slots) if (o.member === m) { o.member = undefined; } m.post = { x: s.x, y: s.y, z: s.z }; }
+    if (m) { for (const o of this.slots) if (o.member === m) { o.member = undefined; } m.post = { x: s.x, y: s.y, z: s.z }; if (!quiet && subs.drop(m.seed)) this.ui.toast(`${m.c.name} 改當${s.name}的站點，已從替補名單移除`, '#ffe7a0'); }
     s.member = m; s.tgt = undefined;
     if (!quiet) this.savePosts();
   }
@@ -443,7 +460,7 @@ export class Defense {
   /** A released beast leaves its night post. */
   forget(m: Member) { for (const sl of this.slots) if (sl.member === m) sl.member = undefined; m.post = undefined; m.roam = false; this.savePosts(); }
   start() {
-    this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false;
+    subs.used.clear(); this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false;
     this.fireHp = this.fireMax; this.fireOut = false;
     // charms: an opening shield (roll) and a fresh 苔丘之印 budget for the night
     for (const m of this.battle.party) { const cm = charmMods(m); if (cm.shield) m.shield = Math.max(m.shield ?? 0, memberStats(m).max * cm.shield); (m as Member & { regenUsed?: number }).regenUsed = 0; const nm = m as NightM; nm.nmana = cm.manaStart; nm.ncharge = 0; nm.nslow = nm.nweak = nm.nstun = 0; }
@@ -461,7 +478,7 @@ export class Defense {
     for (const f of this.foes) this.removeFoe(f);
     this.foes = []; this.thieves = []; this.queue = []; this.active = false; this.wave = -1;
     this.teamTgt.clear(); for (const m of this.battle.party) { m.roam = false; m.rest = false; m.joined = false; } for (const s of this.slots) s.tgt = undefined;
-    this.runs.clear(); this.vacant = []; this.swapAt.clear(); this.spot.clear();
+    this.runs.clear(); this.vacant = []; this.swapAt.clear(); this.spot.clear(); subs.used.clear();
   }
 
   private spawn(dir: Dir, lv: number, boss = false, els?: Element[], elite = false) {
@@ -504,9 +521,21 @@ export class Defense {
   private swapAt = new Map<string, number>();
   /** each beast of the hero's party holds a spot; a sub takes over its spot (one swap per spot per 20 s) */
   private spot = new Map<Member, string>();
-  private bench() {
-    return this.battle.party.filter(m => m.stay && !m.joined && !m.rest && !m.away && !m.walking && !m.post && !m.nosub && !this.runs.has(m)
-      && !this.slots.some(s => s.member === m) && m.hp > memberStats(m).max * 0.5);
+  /** a listed beast that went out with you or to a beacon comes off the lists (gone from the party: silently) */
+  private pruneSubs() {
+    for (const key of subs.keys()) for (const seed of subs.get(key)) {
+      const m = this.battle.party.find(o => o.seed === seed);
+      if (!m) { subs.drop(seed); continue; }
+      if (m.stay && !m.away) continue;
+      subs.drop(seed); this.ui.toast(`${m.nick ?? m.c.name} ${m.away ? '去派駐了' : '加入出營隊伍了'}，已從替補名單移除`, '#ffe7a0');
+    }
+  }
+  /** the next listed sub for a post (or 'team'): not used tonight, staying, free, over half health */
+  private nextSub(key: string) {
+    for (const seed of subs.get(key)) {
+      const m = this.battle.party.find(o => o.seed === seed);
+      if (m && !subs.used.has(seed) && subOk(m, memberStats(m).max) && !this.runs.has(m) && !this.slots.some(s => s.member === m)) return m;
+    }
   }
   private restAt(m: Member) {
     m.rest = true; m.roam = true; m.joined = false; this.teamTgt.delete(m); // roam: the follow code leaves it where it lies
@@ -520,11 +549,13 @@ export class Defense {
       if (m.hp > 0 || m.rest || m.away || m.post || (m.stay && !m.joined)) return;
       const key = this.spot.get(m) ?? `team${i}`; this.restAt(m); this.vacant.push({ key, who: m.c.name }); this.downMsg(m, key);
     });
-    // fill a spot (not the same spot twice within 20 s)
+    // fill a spot from its own list (not the same spot twice within 20 s); list used up: the spot stays empty
     for (const v of [...this.vacant]) {
       if (this.time - (this.swapAt.get(v.key) ?? -99) < 20) continue;
-      const m = this.bench()[0]; if (!m) break;
-      this.vacant.splice(this.vacant.indexOf(v), 1); this.swapAt.set(v.key, this.time);
+      const m = this.nextSub(v.slot ? v.slot.id : TEAM);
+      this.vacant.splice(this.vacant.indexOf(v), 1);
+      if (!m) { this.ui.toast(`${v.who} 倒下了，${v.slot ? v.slot.name : '出營隊伍'}已經沒有替補`, '#ff8a7a'); continue; }
+      this.swapAt.set(v.key, this.time); subs.used.add(m.seed);
       this.runs.set(m, { slot: v.slot, key: v.key }); m.roam = true; m.c.root.position.set(CAMP.x, 0, CAMP.z + 1);
       this.ui.toast(`${v.who} 倒下，${m.c.name} 上場`, '#ffe7a0');
     }
@@ -538,7 +569,7 @@ export class Defense {
       this.battle.renderParty();
     }
   }
-  private downMsg(m: Member, key: string) { if (!this.bench().length || this.time - (this.swapAt.get(key) ?? -99) < 20) this.ui.toast(`${m.c.name} 倒下了，抬回營火休息（今晚不能再上）`, '#ff8a7a'); }
+  private downMsg(m: Member, key: string) { if (this.time - (this.swapAt.get(key) ?? -99) < 20) this.ui.toast(`${m.c.name} 倒下了，抬回營火休息（這個位置 20 秒內不能再換人）`, '#ff8a7a'); }
 
   /** @param team a kill by the hero or the hero's party: XP goes to the whole party like a daytime fight */
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member, team = false, skill = false) {
@@ -636,6 +667,7 @@ export class Defense {
   update(dt: number, time: number, cam: THREE.Camera, prep: boolean) {
     this.time = time;
     this.battle.posting = prep || this.active;
+    this.pruneSubs();
     this.sling -= dt;
     // the hero holding a melee post swings by itself at anything within 2 m while standing on it
     if (this.active) { const hs = this.slots.find(s => s.hero); if (hs && Math.hypot(hs.x - this.player.p.x, hs.z - this.player.p.z) < 1.5) this.throwStone(true); }
@@ -662,12 +694,12 @@ export class Defense {
     this.explore.flank = w?.flank && started ? vec(w.dirs[0].deg) : null;
     // prompt for the nearest post or fence while preparing
     const p = this.player.p; this.near = null; let bd = 2.4;
-    if (this.battle.posting && !this.battle.active && !this.placing) {
+    if ((this.battle.posting || Math.hypot(p.x - CAMP.x, p.z - CAMP.z) < 24) && !this.battle.active && !this.placing && !this.card.open) {
       for (const s of this.slots) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; this.near = s; } }
     }
     const n = this.near;
     if (n) {
-      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}（換下一隻）` : '空'}`]
+      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${DETECT} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}（換下一隻）` : '空'}`, `<kbd>F</kbd> 防守點卡：替補 ${subs.count(n.id)} / 2${this.active ? '（只能查看）' : ''}`]
       const v = new THREE.Vector3(n.x, n.y + 2.2, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
@@ -691,6 +723,15 @@ export class Defense {
       f.c.update(dt, time, f.cd > 0.5 ? 0 : 1);
     }
     this.foes = this.foes.filter(f => f.alive);
+    // night: each post's name with dots for the subs left (● ready, ○ used)
+    if (this.active) for (const sl of this.slots) {
+      let el = this.plates.get(sl.id); if (!el) { el = document.createElement('div'); el.className = 'npost'; this.layer.appendChild(el); this.plates.set(sl.id, el); }
+      const l = subs.get(sl.id), left = l.filter(x => !subs.used.has(x)).length;
+      const v = new THREE.Vector3(sl.x, sl.y + 2.4, sl.z).project(cam), vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+      el.style.display = vis ? '' : 'none';
+      const html = `${sl.name}<i>${'●'.repeat(left)}${'○'.repeat(l.length - left)}${l.length ? '' : '無替補'}</i>`; if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+      el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+    } else if (this.plates.size) { for (const el of this.plates.values()) el.remove(); this.plates.clear(); }
     for (const o of [...this.fleeing]) {
       o.t -= dt; const g = o.f.c.root, dx = g.position.x - CAMP.x, dz = g.position.z - CAMP.z, dl = Math.hypot(dx, dz) || 1;
       g.position.x += dx / dl * dt * 4; g.position.z += dz / dl * dt * 4; g.rotation.y = Math.atan2(dx, dz);

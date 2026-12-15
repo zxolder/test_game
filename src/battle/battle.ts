@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { subs, subOk, TEAM } from '../camp/subs';
 import { hungerMul, feastMul, bowlHTML } from '../camp/feeding';
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
@@ -1117,17 +1118,18 @@ export class Battle {
   private swapAt = new Map<string, number>();
   private campFight() { return Math.hypot(this.center.x - CAMP.x, this.center.z - CAMP.z) < 16; }
   /** staying at camp, not on a post, not out on a beacon, over half health, 「當替補」 on — in overview order */
-  bench() { return this.party.filter(m => m.stay && !m.joined && !m.rest && !m.away && !m.walking && !m.post && !m.nosub && m.hp > memberStats(m).max * 0.5 && !this.units.some(u => u.member === m)); }
+  /** 指定替補: only the party's own 替補 1 / 2 (each once until dawn), staying at camp and over half health */
+  bench() { return subs.get(TEAM).map(seed => this.party.find(m => m.seed === seed)).filter((m): m is Member => !!m && !subs.used.has(m.seed) && subOk(m, memberStats(m).max) && !this.units.some(u => u.member === m)); }
   private benchOut(t: Unit) {
     t.c.root.position.set(CAMP.x + 1.6 + Math.random(), 0, CAMP.z + 1.2 + Math.random()); // carried back to the fire
     this.vacant.push({ key: t.pkey ?? String(t.member!.seed), who: t.member!.c.name });
-    if (!this.bench().length) this.toast(`${t.member!.c.name} 倒下了，抬回營火休息`, '#ff8a7a');
+    if (!this.bench().length) this.toast(`${t.member!.c.name} 倒下了，出營隊伍已經沒有替補`, '#ff8a7a');
   }
   private fillBench() {
     for (const v of [...this.vacant]) {
       const at = this.swapAt.get(v.key); if (at !== undefined && performance.now() / 1000 - at < 20) continue;
-      const m = this.bench()[0]; if (!m) return;
-      this.vacant.splice(this.vacant.indexOf(v), 1); this.swapAt.set(v.key, performance.now() / 1000);
+      const m = this.bench()[0]; if (!m) { this.vacant.splice(this.vacant.indexOf(v), 1); continue; }
+      this.vacant.splice(this.vacant.indexOf(v), 1); this.swapAt.set(v.key, performance.now() / 1000); subs.used.add(m.seed);
       m.c.root.position.set(CAMP.x, 0, CAMP.z + 1);
       const u = this.unit(m.c, 0, m.hp, { member: m }); u.runIn = true; u.pkey = v.key; this.units.push(u);
       this.toast(`${v.who} 倒下，${m.c.name} 上場`, '#ffe7a0'); this.renderParty();

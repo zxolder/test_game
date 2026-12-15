@@ -69,9 +69,9 @@ export function mountBook() {
   addEventListener('keydown', e => {
     if (!book.isConnected || !cur) return;
     if ((e.code === 'KeyQ' || e.code === 'KeyE') && !(e.target as HTMLElement)?.closest?.('input, textarea')) {
-      if (document.querySelector('.bcard-wrap')) return;
+      if (document.querySelector('.bcard-wrap, .pcard')) return;
       e.stopImmediatePropagation(); e.preventDefault(); if (!e.repeat) turn(e.code === 'KeyE' ? 1 : -1);
-    } else if (e.code === 'Escape' && !document.querySelector('.bcard-wrap, .offer-wrap')) {
+    } else if (e.code === 'Escape' && !document.querySelector('.bcard-wrap, .offer-wrap, .pcard')) {
       e.stopImmediatePropagation(); e.preventDefault(); if (!e.repeat) pressKey(cur.code);
     }
   }, { capture: true });

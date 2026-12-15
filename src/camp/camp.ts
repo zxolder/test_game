@@ -1,4 +1,5 @@
 import { logAdd } from '../core/battleLog';
+import { subs, TEAM } from './subs';
 import { feedAll, needs } from './feeding';
 import { sink } from '../world/sink';
 import { Beacons } from './beacons';
@@ -280,7 +281,7 @@ export class Camp {
         if (Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24) return this.toast('回營地才能開營地建設', '#ffd27a');
         this.bldCard.close(); this.menuEl.remove(); const f = this.panelFocus; this.panelFocus = ''; this.panel.toggle(f || undefined);
       }
-      if (e.code === 'KeyF' && !e.repeat && this.near && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) {
+      if (e.code === 'KeyF' && !e.repeat && this.near && !this.defense.nearPost && !this.defense.card.open && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) {
         let seen = true; try { seen = localStorage.getItem('bf.house.note') === '1'; } catch { /* ignore */ }
         if (this.near.id === 'house' && (this.lv.house ?? 0) < 1 && !seen) this.readNote(); else this.bldCard.show(this.near.id);
       }
@@ -370,6 +371,9 @@ export class Camp {
     this.defense.useFineStone = () => spendLoot('fine_stone');
     this.spendLoot = spendLoot;
     this.roster = new Roster(battle, this.beacons, this);
+    this.roster.defs = { posts: () => this.defense.postInfo(), card: this.defense.card, open: () => this.day >= 3 };
+    this.defense.card.onChange = () => { if (this.roster.open) this.roster.render(); };
+    this.clock.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-subcfg]')) this.roster.openTab('def'); });
     battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();
     this.defense.openDay = this.beacons.openDay = () => this.day; sink.day = this.day;
     this.defense.extra = d => d >= 6 ? Math.min(3, d - 5) : 0;
@@ -636,7 +640,7 @@ export class Camp {
     }
   }
   private postsInfo() {
-    const d = this.defense, who = (s: Defense['slots'][number]) => s.hero ? '主角' : s.member ? (s.member.nick ?? s.member.c.name) : '空';
+    const d = this.defense, who = (s: Defense['slots'][number]) => (s.hero ? '主角' : s.member ? (s.member.nick ?? s.member.c.name) : '空') + ` <small class="psub${subs.count(s.id) ? '' : ' none'}">替補 ${subs.count(s.id)}/2</small>`;
     const up = d.platUp(), allowed = d.platAllowed(), wl = this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0;
     return {
       melee: d.slots.filter(s => s.kind === 'melee').map(s => ({ name: s.name, who: who(s) })),
@@ -767,6 +771,7 @@ export class Camp {
 
   private morning() {
     if (this.over) return;
+    subs.used.clear();
     // 荒夜過夜: spent the night out in the wild -> the 夜露飯糰 recipe
     if (!this.inCamp && learnRecipe('nightrice')) setTimeout(() => this.toast('在荒夜撐過了一夜，學會了「夜露飯糰」的做法（營火 Lv3 可做）', '#ffe7a0'), 2500);
     for (const w of this.raiders()) { this.wild.release(w); w.c.dispose(); }
@@ -1064,7 +1069,11 @@ export class Camp {
       feedLn = `<span class="feedln${short ? ' bad' : honey < nx.fine ? ' warn' : ''}" title="每天早上：每隻 1 份，Lv5、Lv10 各 +1，少見以上 +1；稀有以上要吃蜜漿果或料理（只吃普通漿果算半飽 −15%）。沒吃到的當天攻擊、最大生命 −15%，連續兩天 −30%">明早要吃 ${nx.berry + nx.fine} 份${nx.fine ? `（漿果 ${nx.berry}、蜜漿果或料理 ${nx.fine}）` : '漿果'} · 存量 漿果 ${berry}${honey ? `、蜜漿果 ${honey}` : ''}</span>`;
       if (this.day === 1 && !document.querySelector('.dlg, .tipcard.once')) tipOnce('feed');
     }
-    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${feedLn}${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
+    // 指定替補: at dusk, how many posts have no sub (click: the 防守配置 tab)
+    let subLn = '';
+    if (h >= 16 && !this.isNight && !this.over && this.inCamp && this.day >= 3) { const n = this.defense.bare(); if (n) subLn = `<span class="subln" data-subcfg>${n} 個防守點沒有替補（點一下配置）</span>`; }
+    if (h >= PREP_H && !this.isNight && !this.over && this.inCamp && this.day >= 3 && !document.querySelector('.dlg, .tipcard.once')) tipOnce('subs');
+    const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${feedLn}${subLn}${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
     if (clk !== this.clockHtml) { this.clockHtml = clk; this.clock.innerHTML = clk; }
   }
 
