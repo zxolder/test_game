@@ -122,13 +122,14 @@ export class Defense {
   private prompt = document.createElement('div');
   private sling = 0;
   private near: Slot | null = null;
+  foeEls() { return [...new Set(this.plan.flatMap(w => w.els))]; }
   get nearPost() { return this.near; }
   private plates = new Map<string, HTMLDivElement>();
   /** 防守點卡 (指定替補) */
   card = new PostCard({
     posts: () => this.slots.map(s => ({ id: s.id, name: s.name, kind: s.kind, member: s.member, hero: s.hero })),
     setStation: (id, m) => { const s = this.slots.find(o => o.id === id); if (!s) return; s.hero = false; this.assign(s, m); },
-    night: () => this.active, foeEls: () => [...new Set(this.plan.flatMap(w => w.els))],
+    night: () => this.active, foeEls: () => this.foeEls(),
     party: () => this.battle.party, toast: (t, c) => this.ui.toast(t, c),
   });
   /** posts that have no sub listed (dusk line) */

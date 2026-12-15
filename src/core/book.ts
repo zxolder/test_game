@@ -35,12 +35,15 @@ function show(p: Page) {
   if (!book.isConnected) { document.body.append(veil, book); document.body.classList.add('bookopen'); fit(); }
   book.dataset.page = p.id;
   book.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', (t as HTMLElement).dataset.page === p.id));
-  ft.innerHTML = p.foot;
+  ft.innerHTML = feet.get(p.id) ?? p.foot;
 }
 function shut() { veil.remove(); book.remove(); document.body.classList.remove('bookopen'); cur = undefined; }
 /** turn to a page: press its key (the window opens itself and lands here); the old page closes when the new one arrives */
 function go(p: Page) { if (p !== cur) pressKey(p.code); }
 export const bookOpen = () => book.isConnected;
+/** a page that changes mode (the beasts page's 防守配置 tab) swaps its key strip; undefined puts the page's own back */
+const feet = new Map<string, string>();
+export function bookFoot(id: string, html?: string) { if (html) feet.set(id, html); else feet.delete(id); if (cur?.id === id) { const h = html ?? cur.foot; if (ft.innerHTML !== h) ft.innerHTML = h; } }
 
 export function mountBook() {
   // a window landing on <body>: take it into the book; the page it replaces closes itself by its own key

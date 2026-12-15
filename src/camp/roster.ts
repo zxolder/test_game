@@ -1,4 +1,7 @@
-import { ELEMENT_INFO, RARITY } from '../creatures/species';
+import { ELEMENT_INFO, RARITY, type Element } from '../creatures/species';
+import { bookFoot } from '../core/book';
+const k = (t: string) => `<span class="k">${t}</span>`;
+const DEF_FOOT = `<span>${k('點格子')} 指派</span><span>${k('Q')}${k('E')} 換頁</span><span>${k('Tab')} 關閉</span><span class="r">入夜後鎖定・天亮恢復</span>`;
 import { bowlHTML } from './feeding';
 import { DISHES, dishDef, dishId, favOf } from '../cooking';
 import { openDex } from './dexView';
@@ -25,7 +28,7 @@ export class Roster {
   private pick: Member | null = null;
   card?: BeastCard;
   /** 防守配置 tab: the posts and their card (set by the camp) */
-  defs?: { posts(): { id: string; name: string; kind: 'melee' | 'high'; member?: Member; hero?: boolean }[]; card: PostCard; open(): boolean };
+  defs?: { posts(): { id: string; name: string; kind: 'melee' | 'high'; member?: Member; hero?: boolean }[]; card: PostCard; open(): boolean; foeEls(): Element[] };
   private tab: 'team' | 'def' = 'team';
   openTab(t: 'team' | 'def') { this.tab = t; if (!this.open) this.toggle(); else this.render(); }
 
@@ -141,9 +144,14 @@ export class Roster {
     const party = this.battle.party, sub = (k: string, i: number) => party.find(m => m.seed === subs.get(k)[i]);
     const posts = this.defs?.posts() ?? [], locked = !this.defs?.open();
     const rows = posts.map(p => `<tr><td class="pk">${p.name}<small>${p.kind === 'high' ? '遠程高台' : '近戰點'}</small></td><td>${this.cellHTML(p.id, 0, p.member, p.hero)}</td><td>${this.cellHTML(p.id, 1, sub(p.id, 0))}</td><td>${this.cellHTML(p.id, 2, sub(p.id, 1))}</td></tr>`).join('');
-    return `<div class="defcfg"><p>站點的契獸倒下時先上替補 1，不行再上替補 2；每隻替補每晚只上一次，名單用完那個位置就空著。只有留守的契獸能放，同一隻只能放一格。點格子指派。</p>
-      <table class="dtab"><colgroup><col style="width:150px"><col><col><col></colgroup><tr><th>位置</th><th>站點</th><th>替補 1</th><th>替補 2</th></tr>${locked ? '<tr><td colspan="4" class="lock">防守點第 2 天開放</td></tr>' : rows}
-      <tr class="team"><td class="pk">出營隊伍<small>夜襲、營火旁白天戰鬥</small></td><td class="na">—</td><td>${this.cellHTML(TEAM, 1, sub(TEAM, 0))}</td><td>${this.cellHTML(TEAM, 2, sub(TEAM, 1))}</td></tr></table></div>`;
+    const teamRow = `<tr class="team"><td class="pk">出營隊伍<small>夜襲、營火旁白天戰鬥</small></td><td class="na">—</td><td>${this.cellHTML(TEAM, 1, sub(TEAM, 0))}</td><td>${this.cellHTML(TEAM, 2, sub(TEAM, 1))}</td></tr>`;
+    const bare = locked ? 0 : posts.filter(p => !subs.get(p.id).length).length + (subs.get(TEAM).length ? 0 : 1);
+    const foes = [...new Set(this.defs?.foeEls() ?? [])].map(e => `<b style="color:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`).join('、');
+    const placed = (m: Member) => posts.some(p => p.member === m) || !!subs.where(m.seed);
+    const free = party.filter(m => m.stay && !m.away && !placed(m));
+    return `<div class="defcfg"><div class="dhead"><small>${foes ? `今晚預告：${foes} 屬性的敵人` : '站點倒下時先上替補 1，再上替補 2；每隻每晚只上一次'}</small>${bare ? `<b class="warn">⚠ ${bare} 個位置沒有替補</b>` : ''}</div>
+      <table class="dtab"><colgroup><col style="width:150px"><col><col><col></colgroup><tr><th>位置</th><th>站點</th><th>替補 1</th><th>替補 2</th></tr>${teamRow}${locked ? '<tr><td colspan="4" class="lock">防守點第 2 天開放</td></tr>' : rows}</table>
+      <div class="dfree"><b>沒有位置的留守契獸</b>${free.map(m => { const el = ELEMENT_INFO[spById(m.sp).element]; return `<span class="dcell">${m.nick ?? m.c.name} <span class="el" style="--c:${el.color}">${el.name}</span></span>`; }).join('') || '<small>全部都有位置了</small>'}<small>派駐中的不列入</small></div></div>`;
   }
   private status(m: Member) {
     if (m.away) return this.beacons.info(m);
@@ -153,6 +161,7 @@ export class Roster {
   }
 
   render() {
+    bookFoot('beast');
     const party = this.battle.party, out = party.filter(o => !o.stay).length, lock = !this.camp.inCamp;
     const card = (m: Member) => {
       const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[rarOf(m)], s = { ...memberStats(m), apt: m.apt ?? aptitude(m.seed) };
@@ -166,7 +175,7 @@ export class Roster {
       </div>`;
     };
     const tabs = `<span class="rtabs"><button data-rtab="team"${this.tab === 'team' ? ' class="on"' : ''}>隊伍</button><button data-rtab="def"${this.tab === 'def' ? ' class="on"' : ''}>防守配置</button></span>`;
-    if (this.tab === 'def') { this.el.innerHTML = `<header><h3>契獸總覽</h3>${tabs}<span>替補名單</span><button class="x" data-close>✕</button></header>${this.defHTML()}`; return; }
+    if (this.tab === 'def') { this.el.innerHTML = `<header><h3>契獸總覽</h3>${tabs}<button class="x" data-close>✕</button></header>${this.defHTML()}`; bookFoot('beast', DEF_FOOT); return; }
     const ts = [0, 1].map(i => party.find(m => m.seed === subs.get(TEAM)[i])).filter(Boolean) as Member[];
     this.el.innerHTML = `<header><h3>契獸總覽</h3>${tabs}<span>出營 ${out} / ${this.camp.outMax()} 隻${lock ? ' · 野外只能查看' : ' · 拖曳或按按鈕換人'}</span><button class="x" data-close>✕</button></header>
       <div class="cols">${COLS.map(([c, name]) => {

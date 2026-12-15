@@ -21,7 +21,7 @@ export interface MenuDeps {
 type Page = 'pause' | 'settings' | 'help' | 'confirm' | 'tutq';
 /** saves outside the game data: a new game keeps them */
 const KEEP = ['bf.settings', 'bf.safegfx'];
-const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar, .bldcard, .bpanel, .ncheck, .offer-wrap, .dex, .logp';
+const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar, .bldcard, .bpanel, .ncheck, .offer-wrap, .dex, .logp, .pcard';
 const clock = (h: number) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
 const k = (s: string, cls = '') => `<kbd class="key${cls}">${s}</kbd>`;

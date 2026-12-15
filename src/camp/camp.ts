@@ -272,7 +272,7 @@ export class Camp {
     this.plots.push({ id: 'house', x: HOUSE_DOOR.x, z: HOUSE_DOOR.z, rot: 0, lights: [] });
     this.plots.forEach(p => this.build(p));
     // things that hang under the clock (story goal, raid fire bar, placement bar) start where the clock ends
-    new ResizeObserver(() => document.documentElement.style.setProperty('--clockb', `${Math.round(this.clock.getBoundingClientRect().bottom)}px`)).observe(this.clock);
+    new ResizeObserver(() => { const r = this.clock.getBoundingClientRect(); document.documentElement.style.setProperty('--clockb', `${Math.round(r.bottom)}px`); document.documentElement.style.setProperty('--clockw', `${Math.round(r.width)}px`); }).observe(this.clock);
     this.clock.className = 'clock'; this.prompt.className = 'prompt'; this.fade.className = 'fade';
     document.body.append(this.clock, this.prompt, this.fade);
     addEventListener('keydown', e => {
@@ -372,7 +372,7 @@ export class Camp {
     this.defense.useFineStone = () => spendLoot('fine_stone');
     this.spendLoot = spendLoot;
     this.roster = new Roster(battle, this.beacons, this);
-    this.roster.defs = { posts: () => this.defense.postInfo(), card: this.defense.card, open: () => this.day >= POST_DAY };
+    this.roster.defs = { posts: () => this.defense.postInfo(), card: this.defense.card, open: () => this.day >= POST_DAY, foeEls: () => this.defense.foeEls() };
     this.defense.card.onChange = () => { if (this.roster.open) this.roster.render(); };
     this.clock.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-subcfg]')) this.roster.openTab('def'); });
     battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();

@@ -64,16 +64,17 @@ export class PostCard {
   private get post() { return this.h.posts().find(p => p.id === this.key); }
   show(key: string, row?: number) {
     this.key = key; this.sel = row ?? 1; this.choosing = row !== undefined && !this.ro; this.ask = undefined;
-    if (!this.open) document.body.appendChild(this.el);
+    if (!this.open) { this.solo = !document.body.classList.contains('bookopen'); if (this.solo) { document.body.append(this.veil); document.body.classList.add('bookopen'); } document.body.appendChild(this.el); }
     this.render();
   }
-  close() { this.el.remove(); this.choosing = false; this.ask = undefined; this.onChange?.(); }
+  private veil = Object.assign(document.createElement('div'), { className: 'bveil' }); private solo = false;
+  close() { if (this.solo && this.open) { this.veil.remove(); document.body.classList.remove('bookopen'); } this.el.remove(); this.choosing = false; this.ask = undefined; this.onChange?.(); }
 
   /** the cell a beast sits in, in words (undefined: free) */
   cellOf(m: Member): string | undefined {
-    const st = this.h.posts().find(p => p.member === m); if (st) return `${st.name}站點`;
+    const st = this.h.posts().find(p => p.member === m); if (st) return `${st.name}・站點`;
     const w = subs.where(m.seed); if (!w) return;
-    return `${w.key === TEAM ? '出營隊伍' : this.h.posts().find(p => p.id === w.key)?.name ?? '防守點'}替補 ${w.i + 1}`;
+    return `${w.key === TEAM ? '出營隊伍' : this.h.posts().find(p => p.id === w.key)?.name ?? '防守點'}・替補 ${w.i + 1}`;
   }
   private fits(m: Member) { return !!m.stay && !m.away && (this.team || this.post?.kind !== 'high' || BASE[m.sp].range > 2); }
   private good(m: Member) { const el = spById(m.sp).element; return this.h.foeEls().some(f => mult(el, f) > 1); }

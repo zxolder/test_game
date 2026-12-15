@@ -1472,3 +1472,14 @@ body.bookopen .party, body.bookopen .dock, body.bookopen .logdock, body.bookopen
 .book .pg2 .sub .ltot .stat span { padding: 0; display: block; } .book .pg2 .sub .ltot .stat b { opacity: 1; font-weight: 700; color: #ffe7a0; }
 .book .bd > .logp { display: flex; flex-direction: column; height: 100%; min-height: 0; } .book .bd > .logp .lpg { flex: 1; height: auto; min-height: 0; } .book .pg2.lpg .sub { display: flex; flex-direction: column; overflow: hidden; }
 .book .bd > .logp { box-sizing: border-box; padding-bottom: 10px; }
+/* 防守配置表 (v188) */
+.book .bd > .roster { border: 0 !important; box-shadow: none !important; outline: 0; }
+.roster .dtab td { height: 44px; vertical-align: middle; } .roster .dtab td.pk { vertical-align: middle; }
+.roster .dtab .dcell { height: 38px; box-sizing: border-box; margin: 0; width: 100%; }
+.roster .dtab tr.team td { padding-top: 0; border-top: 0; border-bottom: 1px solid #5a4632; }
+.roster .dhead { display: flex; gap: 12px; align-items: center; font-size: 13px; color: #c9b796; margin: 0 0 6px; } .roster .dhead .warn { margin-left: auto; color: #ff8a7a; }
+.roster .dfree { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: #c9b796; border-top: 1px dashed #5a4632; padding-top: 6px; margin-top: 4px; }
+.roster .dfree > b { color: #ffe7a0; font-family: "Noto Serif TC", serif; } .roster .dfree .dcell { width: auto; height: 32px; padding: 0 10px; cursor: default; } .roster .dfree > small:last-child { margin-left: auto; color: #8a7a60; }
+/* 教學目標 hangs under the clock (top-left) */
+.goal { left: 12px; transform: none; top: calc(var(--clockb, 56px) / var(--ui, 1.25) - 3px); width: calc(var(--clockw, 300px) / var(--ui, 1.25)); max-width: none; box-sizing: border-box; border-radius: 0 0 6px 6px; text-align: left; }
+.roster .dfree .dcell { height: 28px; font-size: 12px; padding: 0 8px; }
