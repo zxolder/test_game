@@ -1,6 +1,6 @@
 // Chapter 1 commissions and wrap-up (planning spec 「第1章 委託與收尾規格」 2026-12-04, art 「第1章委託與收尾美術」).
 // J opens the commission list (track up to 2 on the HUD); Kuri's second and third commissions and Ola's charm;
-// the commission board from day 3 (one of five posted each morning, 2-day deadline, at most 2 up); campfire stars
+// the commission board from day 2 (one of five posted each morning, 2-day deadline, at most 2 up); campfire stars
 // (a night held, +1 more for 「無人受傷」) that buy the 營火之心 at the forge; and the chapter rating that replaces
 // the old 「五天過去了」 score screen.
 import * as THREE from 'three';
@@ -317,7 +317,7 @@ export class Chapter {
       } else lines.push('營火邊的蛋在等小屋空出位置');
     }
     // the board: tear off what is two days old, then post one new commission
-    if (d >= 3) {
+    if (d >= 2) {
       const old = (o: { day: number }) => d >= o.day + 2;
       const gone = new Set<BoardId>();
       for (const p of this.s.posted.filter(old)) { gone.add(p.id); lines.push(`委託板：「${BOARD[p.id].name}」過期撕掉了`); }
@@ -430,7 +430,7 @@ export class Chapter {
       this.save();
     }
     // board (day 3 on)
-    const showBoard = d >= 3; this.board.visible = showBoard;
+    const showBoard = d >= 2; this.board.visible = showBoard;
     const papers = this.s.posted.length + (Object.keys(BOARD) as BoardId[]).filter(id => this.s.q[id] && this.s.q[id]!.s !== 'done').length;
     this.papers.forEach((m, i) => { m.visible = i < papers; });
     const bv = new THREE.Vector3(BOARD_POS.x, 2.9, BOARD_POS.z).project(cam), newOnes = showBoard && (this.s.posted.length > 0 || this.boardList().some(o => o.kind === 'turn'));

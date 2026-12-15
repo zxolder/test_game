@@ -5,18 +5,26 @@ import { VoxelBuilder } from '../core/voxel';
 import { addCollider } from './collision';
 import type { Explore } from './explore';
 import type { Terrain } from './terrain';
-import { CAMP } from './zones';
+import { CAMP, zoneAt } from './zones';
 import { sunk } from './sink';
+import { TABLE, type Wild, type Wildlife } from './wildlife';
+import { SPECIES } from '../creatures/species';
+import type { Battle } from '../battle/battle';
 
 // Ancient beacon ruins: the island's exploration goals. Each one sends a beam of light into the sky,
 // dim violet while dormant, gold once you light it (F), so they double as landmarks to steer by.
 
-const SITES: { name: string; a: number; r: number }[] = [
-  { name: '風鈴石環', a: 0.6, r: 52 },
-  { name: '苔語古門', a: 2.2, r: 78 },
-  { name: '沉眠晶塔', a: 3.6, r: 96 },
-  { name: '雷鳴祭壇', a: 4.9, r: 110 },
-  { name: '碎空之眼', a: 5.8, r: 132 },
+// 12/15 (planning): the near ruin sits in 雷石荒原 and the far one in 風鈴丘陵, so their names were swapped
+// (old saves map by position, see the constructor).
+// 遺跡試煉 (planning pacing plan A, numbers AL): fog wave → fog wave → the guardian, a day fight with no healing in
+// between; one ruin a day (the island's heart charges overnight). Fixed by ruin, not by day.
+interface Trial { w1: [number, number]; w2: [number, number]; g: string; glv: number; hp: number }
+const SITES: { name: string; a: number; r: number; t: Trial }[] = [
+  { name: '雷鳴祭壇', a: 0.6, r: 52, t: { w1: [1, 1], w2: [1, 1], g: 'staticmouse', glv: 2, hp: 1.2 } },
+  { name: '苔語古門', a: 2.2, r: 78, t: { w1: [2, 3], w2: [2, 3], g: 'mossshell', glv: 4, hp: 1.6 } },
+  { name: '沉眠晶塔', a: 3.6, r: 96, t: { w1: [2, 3], w2: [2, 4], g: 'stonehound', glv: 5, hp: 1.4 } },
+  { name: '風鈴石環', a: 4.9, r: 110, t: { w1: [2, 4], w2: [3, 4], g: 'windweasel', glv: 5, hp: 1.6 } },
+  { name: '碎空之眼', a: 5.8, r: 132, t: { w1: [2, 5], w2: [3, 6], g: 'shardcrab', glv: 7, hp: 1.6 } },
 ];
 const beamGeo = new THREE.CylinderGeometry(0.7, 0.7, 70, 16, 1, true).translate(0, 35, 0);
 const beamTex = (() => {
@@ -25,7 +33,7 @@ const beamTex = (() => {
   x.fillStyle = g; x.fillRect(0, 0, 1, 64); return new THREE.CanvasTexture(c);
 })();
 
-interface Site { name: string; x: number; z: number; lit: boolean; beam: THREE.Mesh }
+interface Site { name: string; x: number; z: number; lit: boolean; beam: THREE.Mesh; t: Trial; ready?: boolean }
 
 export class Ruins {
   sites: Site[] = [];
@@ -35,6 +43,8 @@ export class Ruins {
   constructor(scene: THREE.Scene, terrain: Terrain, private explore: Explore, private ui: { toast(t: string, c: string): void }) {
     let lit: string[] = [];
     try { lit = JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { /* ignore */ }
+    // the 風鈴石環 ⇄ 雷鳴祭壇 name swap: an old save's lit names follow their position
+    try { if (!localStorage.getItem('bf.ruinSwap')) { lit = lit.map(n => n === '風鈴石環' ? '雷鳴祭壇' : n === '雷鳴祭壇' ? '風鈴石環' : n); localStorage.setItem('bf.ruins', JSON.stringify(lit)); localStorage.setItem('bf.ruinSwap', '1'); } } catch { /* ignore */ }
     this.prompt.className = 'prompt'; document.body.appendChild(this.prompt);
     for (const s of SITES) {
       const x = CAMP.x + Math.cos(s.a) * s.r, z = CAMP.z + Math.sin(s.a) * s.r, rng = new Rng(Math.round(s.r * 7));
@@ -59,22 +69,67 @@ export class Ruins {
       const g = vb.build(scene, { cutout: true }); g.position.set(x, 0, z);
       const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
       beam.position.set(x, 2.6, z); beam.renderOrder = 3; scene.add(beam);
-      const site = { name: s.name, x, z, lit: lit.includes(s.name), beam };
+      const site = { name: s.name, x, z, lit: lit.includes(s.name), beam, t: s.t };
       this.paint(site); this.sites.push(site);
     }
-    addEventListener('keydown', e => { if (e.code === 'KeyF' && this.near && !this.near.lit) this.light(this.near); });
+    addEventListener('keydown', e => { if (e.code === 'KeyF' && !e.repeat && this.near && !this.near.lit) this.challenge(this.near); });
   }
 
   get count() { return this.sites.filter(s => s.lit).length; }
 
+  /** set by the world: the battle, the wildlife and the day */
+  hook?: { battle: Battle; wild: Wildlife; day(): number };
+  private lastDay() { try { return +(localStorage.getItem('bf.ruinDay') ?? '0'); } catch { return 0; } }
+  /** a ruin can be tried today: none lit today yet (the first one any time) */
+  get open() { return !this.hook || this.lastDay() < this.hook.day(); }
+  private run?: { s: Site; wave: number; foes: Wild[] };
+  get trialOn() { return !!this.run; }
+
+  private challenge(s: Site) {
+    const h = this.hook; if (!h) return this.light(s);
+    if (this.run || h.battle.active) return;
+    if (!this.open) return this.ui.toast('島心正在充能：今天已經點亮過一座遺跡，明天早上再來挑戰（光柱轉白就可以了）', '#ffd27a');
+    this.run = { s, wave: 0, foes: [] };
+    this.ui.toast(`${s.name}的試煉：霧蝕獸 2 波，最後是守護者。中途不能回血，輸了可以再來`, '#ffe7a0');
+    this.wave();
+  }
+  /** next wave next to you; the trial ends when the guardian falls */
+  private wave() {
+    const r = this.run!, h = this.hook!, s = r.s, t = s.t, p = this.player();
+    const zone = zoneAt(s.x, s.z), pool = TABLE[zone.biome].map(([id]) => SPECIES.find(o => o.id === id)!).filter(o => (o.rarity ?? 0) === 0);
+    const a0 = Math.atan2(p.z - s.z, p.x - s.x); const spot = (i: number) => ({ x: p.x + Math.cos(a0 + (i - 1) * 0.7) * 3.2, z: p.z + Math.sin(a0 + (i - 1) * 0.7) * 3.2 });
+    if (r.wave < 2) {
+      const [n, lv] = r.wave ? t.w2 : t.w1;
+      r.foes = Array.from({ length: n }, (_, i) => { const q = spot(i); return h.wild.spawnAt(pool[Math.floor(Math.random() * pool.length)], lv, q.x, q.z, { trial: true }, true); });
+    } else {
+      const q = spot(1); r.foes = [h.wild.spawnAt(SPECIES.find(o => o.id === t.g)!, t.glv, q.x, q.z, { trial: true, hpMul: t.hp })];
+    }
+    h.battle.challenge(r.foes[0]);
+    if (!h.battle.active) { for (const w of r.foes) { h.wild.release(w); w.c.dispose(); } this.run = undefined; return; }
+    h.battle.show(r.wave < 2 ? `試煉 第 ${r.wave + 1} 波` : `${s.name}的守護者`, r.wave < 2 ? `霧蝕獸 ${r.foes.length} 隻` : `${r.foes[0].c.name} Lv${t.glv}`);
+  }
+  /** the battle ended: next wave, the light, or a retry */
+  ended(outcome: string) {
+    const r = this.run; if (!r) return;
+    if (outcome !== 'win') { this.run = undefined; for (const w of r.foes) if (this.hook!.wild.list.includes(w)) { this.hook!.wild.release(w); w.c.dispose(); } this.ui.toast(`${r.s.name}的試煉失敗了。沒有懲罰，今天可以再挑戰`, '#ffd27a'); return; }
+    r.wave++;
+    if (r.wave <= 2) setTimeout(() => { if (this.run === r) this.wave(); }, 1200);
+    else { this.run = undefined; this.light(r.s); }
+  }
+  /** where the hero stands (set by the world) */
+  player: () => { x: number; z: number } = () => ({ x: 0, z: 0 });
+
   private paint(s: Site) {
     const m = s.beam.material as THREE.MeshBasicMaterial;
-    m.color.set(s.lit ? 0xffd27a : 0x9d7cff).multiplyScalar(s.lit ? 1.1 : 0.55);
+    s.ready = !s.lit && this.open;
+    m.color.set(s.lit ? 0xffd27a : s.ready ? 0xf4f0ff : 0x9d7cff).multiplyScalar(s.lit ? 1.1 : s.ready ? 0.8 : 0.55);
     s.beam.scale.set(s.lit ? 1.6 : 1, 1, s.lit ? 1.6 : 1);
   }
 
   private light(s: Site) {
     s.lit = true; this.paint(s);
+    if (this.hook) try { localStorage.setItem('bf.ruinDay', String(this.hook.day())); } catch { /* ignore */ }
+    for (const o of this.sites) this.paint(o);
     try { localStorage.setItem('bf.ruins', JSON.stringify(this.sites.filter(o => o.lit).map(o => o.name))); } catch { /* ignore */ }
     this.explore.give('crystal', 3); this.explore.give('stone', 3);
     this.ui.toast(`點亮了${s.name}（${this.count} / ${this.sites.length}）：晶石 +3、石材 +3`, '#ffe7a0');
@@ -85,6 +140,7 @@ export class Ruins {
     this.near = null;
     for (const s of this.sites) {
       (s.beam.material as THREE.MeshBasicMaterial).opacity = 0.75 + Math.sin(time * 1.5 + s.x) * 0.2;
+      if (!s.lit && s.ready !== this.open) this.paint(s);
       s.beam.visible = !sunk(s.x, s.z); // sunk with its ground: no beam standing in the sky
       if (!s.beam.visible) continue;
       if (Math.hypot(s.x - p.x, s.z - p.z) < 2.6) this.near = s;
@@ -94,7 +150,7 @@ export class Ruins {
       const v = new THREE.Vector3(n.x, 3.6, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
-      this.prompt.innerHTML = `<b>${n.name}</b><br>${n.lit ? '<small>已點亮</small>' : '<kbd>F</kbd> 點亮遺跡'}<br><small>島上遺跡 ${this.count} / ${this.sites.length}</small>`;
+      this.prompt.innerHTML = `<b>${n.name}</b><br>${n.lit ? '<small>已點亮</small>' : this.run ? '<small>試煉中</small>' : this.open ? '<kbd>F</kbd> 挑戰試煉（過了就點亮）' : '<small>島心充能中：明天早上才能挑戰</small>'}<br><small>島上遺跡 ${this.count} / ${this.sites.length}</small>`;
     } else this.prompt.style.display = 'none';
   }
 }

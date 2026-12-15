@@ -44,3 +44,6 @@ export const subs = new SubLists();
 export function subOk(m: { stay?: boolean; joined?: boolean; rest?: boolean; away?: unknown; walking?: boolean; post?: unknown; hp: number }, max = 0) {
   return !!m.stay && !m.joined && !m.rest && !m.away && !m.walking && !m.post && m.hp > max * 0.5;
 }
+
+/** numbers AM: defence posts, fences, beacons and the commission board open on day 2 */
+export const POST_DAY = 2;

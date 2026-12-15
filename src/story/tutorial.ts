@@ -43,13 +43,13 @@ export class Tutorial {
       { id: 'crest', day: 1, text: () => `拿到紋章點了！按 ${K('K')} 打開紋章盤，點一格`, done: () => q('.crest') },
       { id: 'storage', day: 1, text: () => `帶著木材和石材回營地蓋倉庫：按 ${K('B')} → 倉庫 → 建造，再點地面放`, done: () => (camp.lv.storage ?? 0) > 0 },
       { id: 'dusk', day: 1, text: () => camp.hour >= 16 ? '天快黑了，回營火邊' : '自由探索：採集、締約、蓋建築。天黑前（16:00 後）回營火', done: () => camp.inCamp && camp.hour >= 17.5,
-        card: ['第 1 夜：夜襲', '小地圖邊緣的紅色箭頭＝今晚敵人來的方向', '第 1–2 夜由你帶著出營隊伍迎擊，靠近敵人就會開打', '主角倒下 10 秒後會在營火旁醒來'] },
+        card: ['第 1 夜：夜襲', '小地圖邊緣的紅色箭頭＝今晚敵人來的方向', '第 1 夜由你帶著出營隊伍迎擊，靠近敵人就會開打', '主角倒下 10 秒後會在營火旁醒來'] },
       { id: 'roster', day: 2, text: () => `按 ${K('Tab')} 看隊伍：出營、留守，留守的契獸可以派去工作`, done: () => q('.roster') },
       { id: 'house', day: 2, text: () => `舊屋可以修了：按 ${K('B')} → 舊屋 → 修復`, done: () => (camp.lv.house ?? 0) > 0 || camp.day >= 3 },
-      { id: 'posts', day: 3, text: () => `按 ${K('B')}，切到「防守點」或「柵欄」分頁，佈置今晚的防線`, done: () => !!camp.placement?.open || q('.placebar') },
-      { id: 'beacon', day: 3, text: () => `在野外的豐饒點按 ${K('V')} 插信標，派留守契獸去採集`, done: () => { if (camp.day >= 4) return true; try { return JSON.parse(localStorage.getItem('bf.beacons') ?? '[]').length > 0; } catch { return false; } } },
-      { id: 'board', day: 3, text: () => `營地的委託板開了：走過去按 ${K('F')}，${K('J')} 看接下的委託`, done: () => q('.qpanel') || camp.day >= 4 },
-      { id: 'forge', day: 3, text: () => `蓋鍛造爐，在爐旁按 ${K('F')} 打護符（契獸越打越強）`, done: () => (camp.lv.forge ?? 0) > 0 || camp.day >= 4 },
+      { id: 'posts', day: 2, text: () => `按 ${K('B')}，切到「防守點」或「柵欄」分頁，佈置今晚的防線`, done: () => !!camp.placement?.open || q('.placebar') },
+      { id: 'beacon', day: 2, text: () => `在野外的豐饒點按 ${K('V')} 插信標，派留守契獸去採集`, done: () => { if (camp.day >= 3) return true; try { return JSON.parse(localStorage.getItem('bf.beacons') ?? '[]').length > 0; } catch { return false; } } },
+      { id: 'board', day: 2, text: () => `營地的委託板開了：走過去按 ${K('F')}，${K('J')} 看接下的委託`, done: () => q('.qpanel') || camp.day >= 3 },
+      { id: 'forge', day: 2, text: () => `蓋鍛造爐，在爐旁按 ${K('F')} 打護符（契獸越打越強）`, done: () => (camp.lv.forge ?? 0) > 0 || camp.day >= 3 },
     ];
     for (const st of this.steps) TIPS['tut_' + st.id] = { t: '教學', d: [st.text()] };
     battle.onFoeCharge = () => {

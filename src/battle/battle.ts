@@ -236,6 +236,8 @@ export class Battle {
   /** a foe starts winding up a skill (tutorial: slow-mo and the stone hint) */
   onFoeCharge?: () => void;
   onStart?: () => void;
+  /** after a fight is cleaned up: its outcome (遺跡試煉 chains its waves on this) */
+  onEnd?: (outcome: string) => void;
   /** set by the tutorial: during its fight/tame steps only the tutorial beast can be challenged */
   tutLock?: () => boolean;
   /** first-time hints as they become useful: tame (foe under 40%), ko (own beast falls), cmd, slash */
@@ -371,6 +373,7 @@ export class Battle {
     // a nest lord fights only with its kin (no passers-by)
     const nest = w.lord ?? w.kin;
     const foes = nest ? [w, ...this.wild.list.filter(o => o !== w && !o.battle && (o.lord === nest || o.kin === nest) && o.c.root.position.distanceTo(q) < 8)].slice(0, 2)
+      : w.trial ? this.wild.list.filter(o => o.trial && !o.battle && o.c.root.position.distanceTo(q) < 8).slice(0, 3)
       : w.tut || w.guard ? [w] : (() => {
         // 野怪成群 (numbers AC-2): its own pack comes along from up to 8 m, then passers-by within 5 m
         const head = w.lead ?? w, free = (o: Wild) => o !== w && !o.battle && !o.tame && !o.lord && !o.kin, d = (o: Wild) => o.c.root.position.distanceTo(q);
@@ -402,6 +405,7 @@ export class Battle {
     if (side === 0) s.atk *= this.atkBuff;
     // nest lord: health ×(1.5 + 0.5 × your beasts in the fight) (numbers AF: ×3 with three), attack ×1.2
     if (o.wild?.lord) { s.max = Math.round(s.max * (1.5 + 0.5 * Math.max(1, this.units.filter(u => u.side === 0).length))); s.atk *= 1.2; }
+    if (o.wild?.hpMul) s.max = Math.round(s.max * o.wild.hpMul); // 遺跡試煉 guardian (numbers AL)
     if (o.wild?.guard === 'seraph') { s.max = Math.round(s.max * 2); s.atk *= 1.1; } // the legendary: boss-class (numbers line W)
     s.move *= moveMod();
     bar.className = `ubar ${side ? 'foe' : 'ally'}`;
@@ -447,6 +451,7 @@ export class Battle {
     if (this.paused || this.hero.down > 0 || this.outcome) return;
     const foes = this.units.filter(u => u.side === 1 && u.alive).sort((a, b) => a.hp / a.max - b.hp / b.max);
     const u = foes[0]; if (!u || !u.wild) return;
+    if (u.wild.trial) return this.toast('試煉裡的霧蝕獸和守護者不能締約', '#ffd27a');
     if (u.hp / u.max > this.bindAt(u)) return this.toast(`${u.c.name} 還太有精神，先打到血量 ${Math.round(this.bindAt(u) * 100)}% 以下`, '#ffd27a');
     const list = this.foods();
     if (!list.length) return this.toast('締約要餵牠吃的：身上沒有漿果或料理', '#ff8a7a');
@@ -1165,12 +1170,12 @@ export class Battle {
       const xp = xpShown;
       if (lines.length) setTimeout(() => sfx('levelup'), 500);
       for (const f of foes) dexKo(f.c.species.id);
-      const dropFoes = foes.filter(f => f.wild?.guard !== 'seraph'); // the legendary drops no ingredient
+      const dropFoes = foes.filter(f => f.wild?.guard !== 'seraph' && !f.wild?.trial); // the legendary and trial foes drop nothing // the legendary drops no ingredient
       const dropLines = this.onDrops?.(dropFoes.map(f => f.c.species), dropFoes.map(f => !!f.wild?.lord)) ?? [];
       this.dayXp += xpShown;
       if (perk('n_rest')) for (const m of this.party) { const mx = memberStats(m).max; if (m.hp > 0) m.hp = Math.min(mx, m.hp + mx * 0.1); } // 休憩
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
-      const berries = Math.random() < 0.3 ? 1 : 0, crystals = foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.15 : 0.08)).length;
+      const trial = foes.some(f => f.wild?.trial), berries = !trial && Math.random() < 0.3 ? 1 : 0, crystals = trial ? 0 : foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.15 : 0.08)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
       logAdd({ title: `勝利：${foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || '（對手全被締約）'}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp });
       this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
@@ -1181,11 +1186,11 @@ export class Battle {
   }
 
   private cleanup() {
-    const lose = this.outcome === 'lose';
+    const lose = this.outcome === 'lose', out = this.outcome;
     for (const u of this.units) {
       u.bar.remove();
       if (u.side === 1 && u.wild) {
-        if (!u.alive && u.fled && Math.random() < 0.05) {
+        if (!u.alive && u.fled && !u.wild.trial && Math.random() < 0.05) {
           // 5% of cleared 霧蝕獸 stay behind: contract them directly
           u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0; u.wild.battle = false; u.wild.raid = false; u.wild.shadow = false; u.wild.tame = true; u.wild.state = 'idle';
           this.toast(`霧散了，${u.c.name} 沒有逃走，靜靜看著你（走近按 C 締約）`, '#ffe7a0');
@@ -1207,6 +1212,7 @@ export class Battle {
     const f = this.fresh.filter(m => this.party.includes(m)); this.fresh = [];
     if (f.length) setTimeout(() => this.onFresh?.(f[f.length - 1]), 300);
     this.renderParty(); this.save();
+    this.onEnd?.(lose ? 'lose' : out);
   }
 
   /** Morning at camp: everyone gets back a share of their health (fainted ones too). */
@@ -1227,7 +1233,7 @@ export class Battle {
         <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv, m)) * 100}%"></i></div></div>`;
     }).join('');
   }
-  private show(title: string, sub: string) {
+  show(title: string, sub: string) {
     this.banner.innerHTML = `<b>${title}</b><span>${sub}</span>`;
     this.banner.classList.remove('show'); void this.banner.offsetWidth; this.banner.classList.add('show');
   }

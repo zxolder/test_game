@@ -1,5 +1,5 @@
 import { logAdd } from '../core/battleLog';
-import { subs, TEAM } from './subs';
+import { subs, TEAM, POST_DAY } from './subs';
 import { feedAll, needs } from './feeding';
 import { sink } from '../world/sink';
 import { Beacons } from './beacons';
@@ -109,11 +109,11 @@ const FIRST = new Set(['emberfox', 'mossshell', 'dawnwing']);
 /** not part of the save: the snapshot and its restore leave these alone */
 const KEEP = ['bf.snap', 'bf.settings', 'bf.safegfx'];
 /** Chapter 1 opens one system a day (planning spec 「第1章 委託與收尾」): the day each building can first be built. */
-const UNLOCK_DAY: Record<string, number> = { house: 2, den: 2, storage: 1, tower: 2, farm: 2, wall: 2, forge: 3 };
+// numbers AM (12/15): everything one day earlier — posts, fences, beacons and the board on day 2 (POST_DAY)
+const UNLOCK_DAY: Record<string, number> = { house: 1, den: 1, storage: 1, tower: 1, farm: 1, wall: 1, forge: 2 };
 /** Morning report: what opens today, and who brings it up. */
 const OPEN_TODAY: Record<number, string> = {
-  2: '今天開放：其他建築、契獸小屋、舊屋修復、留守與工作（歐拉：「契獸多了，總得有地方睡。」）',
-  3: '今天開放：防守點、柵欄、派駐信標、委託板、鍛造爐與護符（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
+  2: '今天開放：防守點、柵欄、派駐信標、委託板、鍛造爐與護符（小栗：「我做了一塊板子，大家要幫忙的事都貼這裡！」）',
   4: '今天：鈴姐來到營地，可以找她交換素材（鈴姐：「爐子生火啦，要不要打個護符？」）',
   5: '今天開放：全部（歐拉：「今晚吃頓好的，大家都準備好了。」）',
 };
@@ -371,7 +371,7 @@ export class Camp {
     this.defense.useFineStone = () => spendLoot('fine_stone');
     this.spendLoot = spendLoot;
     this.roster = new Roster(battle, this.beacons, this);
-    this.roster.defs = { posts: () => this.defense.postInfo(), card: this.defense.card, open: () => this.day >= 3 };
+    this.roster.defs = { posts: () => this.defense.postInfo(), card: this.defense.card, open: () => this.day >= POST_DAY };
     this.defense.card.onChange = () => { if (this.roster.open) this.roster.render(); };
     this.clock.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-subcfg]')) this.roster.openTab('def'); });
     battle.outMax = () => this.outMax(); battle.stayMax = () => this.stayMax();
@@ -577,7 +577,7 @@ export class Camp {
   private placeWhy(tab = '') {
     if (tab === 'tower' && this.placingNew) return this.newWhy();
     if (tab === 'tower') return this.over ? '　' : this.defense.active || this.isNight ? '入夜後建築鎖住，天亮才能移動' : this.battle.active ? '戰鬥中不能移動' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 30 ? '回營地才能移動建築' : '';
-    return this.over ? '　' : this.day < 3 ? '第 1–2 夜由你帶出營隊伍迎擊；防守點和柵欄第 3 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
+    return this.over ? '　' : this.day < POST_DAY ? '第 1 夜由你帶出營隊伍迎擊；防守點和柵欄第 2 天開放' : this.defense.active || this.isNight ? '入夜後防守點和柵欄鎖住，天亮解鎖'
       : this.battle.active ? '戰鬥中不能擺放' : Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24 ? '回營地才能擺放' : '';
   }
   private get towerPlot() { return this.plots.find(o => o.id === 'tower'); }
@@ -703,7 +703,7 @@ export class Camp {
     this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0, this.bossReady() && !this.chapterClear);
     const w = this.worker('tower'), r = this.defense.bossRoute();
     if (w && r) this.planText += `，${w.c.name}看到頭目會從${r}來`;
-    if (this.day < 3) this.planText += '。今晚由你和隊伍迎擊，敵人從預告方向來';
+    if (this.day < POST_DAY) this.planText += '。今晚由你和隊伍迎擊，敵人從預告方向來';
   }
   /** Set by the chapter: the morning after (was there a night, was it held); returns extra report lines. */
   onMorning?: (night: boolean, held: boolean) => string[];
@@ -1071,8 +1071,8 @@ export class Camp {
     }
     // 指定替補: at dusk, how many posts have no sub (click: the 防守配置 tab)
     let subLn = '';
-    if (h >= 16 && !this.isNight && !this.over && this.inCamp && this.day >= 3) { const n = this.defense.bare(); if (n) subLn = `<span class="subln" data-subcfg>${n} 個防守點沒有替補（點一下配置）</span>`; }
-    if (h >= PREP_H && !this.isNight && !this.over && this.inCamp && this.day >= 3 && !document.querySelector('.dlg, .tipcard.once')) tipOnce('subs');
+    if (h >= 16 && !this.isNight && !this.over && this.inCamp && this.day >= POST_DAY) { const n = this.defense.bare(); if (n) subLn = `<span class="subln" data-subcfg>${n} 個防守點沒有替補（點一下配置）</span>`; }
+    if (h >= PREP_H && !this.isNight && !this.over && this.inCamp && this.day >= POST_DAY && !document.querySelector('.dlg, .tipcard.once')) tipOnce('subs');
     const clk = `<b>第 ${this.day}${this.day <= DAYS && !this.chapterClear ? ` / ${DAYS}` : ''} 天</b>${this.freeMode ? '<em class="ch2">第 2 章製作中</em>' : ''} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${this.isNight ? '☾' : this.holding ? '⏸' : ''} <span class="wx" title="${WEATHER[weather.now].line}">${WEATHER[weather.now].icon} ${WEATHER[weather.now].name}</span><span>${goal}</span>${feedLn}${subLn}${tut ? `<div class="goals tut">${tut}</div>` : goals}`;
     if (clk !== this.clockHtml) { this.clockHtml = clk; this.clock.innerHTML = clk; }
   }

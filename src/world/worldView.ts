@@ -66,6 +66,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   battle.onHint = k => { if (tipHeld() || hinted.has('b_' + k) || document.body.classList.contains('talking')) return; hinted.add('b_' + k); tipOnce('b_' + k, 'side'); }; // first fight: a short card that stops time until read
   const ruins = new Ruins(scene, terrain, explore, { toast: (t, c) => toast(t, c, 2200) });
   const camp = new Camp(stage, terrain, explore, battle, wild, player); // marks building plots clear of grass first
+  ruins.hook = { battle, wild, day: () => camp.day }; ruins.player = () => player.p; battle.onEnd = o => ruins.ended(o);
   wild.hour = () => camp.hour; wild.day = () => camp.day;
   explore.ruinSpots = () => ruins.sites;
   explore.day = () => camp.day;

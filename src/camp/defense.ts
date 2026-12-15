@@ -1,5 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
-import { subs, subOk, TEAM } from './subs';
+import { subs, subOk, TEAM, POST_DAY } from './subs';
 import { PostCard } from './postCard';
 import { bowlHTML } from './feeding';
 import { FOG_HUE } from '../creatures/pixelBeast';
@@ -186,7 +186,7 @@ export class Defense {
       if (e.code === 'KeyG') this.cycle();
       if (e.code === 'KeyZ') this.throwStone();
       if (e.code === 'KeyF' && !e.repeat && this.near && !this.card.open && !this.placing && !document.querySelector('.bldcard, .bpanel, .menu, .dlg')) {
-        if ((this.openDay?.() ?? 9) < 3) this.ui.toast('防守點第 3 天開放（第 1–2 夜靠你和出營隊伍）', '#ffd27a'); else this.card.show(this.near.id);
+        if ((this.openDay?.() ?? 9) < POST_DAY) this.ui.toast('防守點第 2 天開放（第 1 夜靠你和出營隊伍）', '#ffd27a'); else this.card.show(this.near.id);
       }
     });
   }
@@ -205,7 +205,7 @@ export class Defense {
   }
   private cycle() {
     const s = this.near; if (!s || this.battle.active || this.placing) return;
-    if ((this.openDay?.() ?? 9) < 3) return this.ui.toast('防守點第 3 天開放（第 1–2 夜靠你和出營隊伍）', '#ffd27a');
+    if ((this.openDay?.() ?? 9) < POST_DAY) return this.ui.toast('防守點第 2 天開放（第 1 夜靠你和出營隊伍）', '#ffd27a');
     // next beast staying at camp that is not already guarding another post (wraps to "empty")
     const party = this.battle.party, i = s.member ? party.indexOf(s.member) : -1;
     const ok = (m: Member) => m.stay && !m.away && !this.slots.some(o => o !== s && o.member === m);
@@ -676,7 +676,7 @@ export class Defense {
     const pp = this.player.p; let ringSlot: Slot | null = null, rd = 4;
     if (prep && !this.active) for (const s of this.slots) if (s.zone) { const d = Math.hypot(s.x - pp.x, s.z - pp.z); if (d < rd) { rd = d; ringSlot = s; } }
     for (const s of this.slots) {
-      s.mark.visible = this.battle.posting && (this.openDay?.() ?? 9) >= 3;
+      s.mark.visible = this.battle.posting && (this.openDay?.() ?? 9) >= POST_DAY;
       (s.mark.material as THREE.MeshBasicMaterial).opacity = s.member ? 0.35 : 0.6 + Math.sin(time * 4) * 0.25;
       if (s.zone) s.zone.visible = (s === ringSlot || this.placing) && (s.mark.visible || this.placing);
       if (this.placing) s.mark.visible = true;

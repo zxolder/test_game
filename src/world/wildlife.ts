@@ -1,3 +1,4 @@
+import { FOG_HUE } from '../creatures/pixelBeast';
 import { sunk } from './sink';
 import * as THREE from 'three';
 import { Rng, seedOf } from '../core/rng';
@@ -14,7 +15,7 @@ import { dexSee } from '../dex';
 
 const RADIUS = 2;
 export interface Wild { c: Creature; chunk: string; state: 'idle' | 'move' | 'flee' | 'watch'; t: number; battle?: boolean; raid?: boolean; shadow?: boolean; tx: number; tz: number; speed: number; home?: BiomeId; /** a cleared 霧蝕獸 that stayed: contract it with C, no fight */ tame?: boolean; /** raiders: where it came from, and a speed multiplier (a thief running off with loot) */ from?: { x: number; z: number }; fast?: number;
-  /** placed by the tutorial (kept until beaten) */ tut?: boolean; /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number }; /** the tower's guardian / the legendary at the cloud falls (fixed encounters) */ guard?: 'tower' | 'seraph'; /** 野怪成群 (numbers AC-2): a pack follower keeps within 3 m of its leader */ lead?: Wild }
+  /** placed by the tutorial (kept until beaten) */ tut?: boolean; /** aptitude rolled at spawn (fog days and calm nests raise A/S odds) */ apt?: number; /** a nest lord (巢主) of this eco-zone */ lord?: BiomeId; /** the lord's kin */ kin?: BiomeId; /** stays within r of this spot (a lord in its cave) */ anchor?: { x: number; z: number; r: number }; /** the tower's guardian / the legendary at the cloud falls (fixed encounters) */ guard?: 'tower' | 'seraph'; /** 野怪成群 (numbers AC-2): a pack follower keeps within 3 m of its leader */ lead?: Wild; /** 遺跡試煉: no drops, no contract, never stays behind; guardian health × */ trial?: boolean; hpMul?: number }
 
 const byId = (id: string) => SPECIES.find(s => s.id === id)!;
 function litRuins(): string[] { try { return JSON.parse(localStorage.getItem('bf.ruins') ?? '[]'); } catch { return []; } }
@@ -122,8 +123,8 @@ export class Wildlife {
   }
 
   /** A beast placed by the world (nest lords and their kin, frogs by rain puddles). */
-  spawnAt(sp: Species, level: number, x: number, z: number, o: Partial<Wild> = {}): Wild {
-    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), evolved: !!o.lord });
+  spawnAt(sp: Species, level: number, x: number, z: number, o: Partial<Wild> = {}, fog = false): Wild {
+    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), evolved: !!o.lord, ...(fog ? { fog: FOG_HUE[1] } : {}) });
     c.root.position.set(x, 0, z); c.root.rotation.y = Math.random() * 6.28; this.scene.add(c.root);
     const home = biomeAt(x, z);
     const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'idle', t: 1 + Math.random() * 2, tx: x, tz: z, speed: 0, home, apt: aptitude(c.seed, this.boost(home)), ...o };
