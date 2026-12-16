@@ -1,5 +1,5 @@
 // Player settings (music & menu spec v1): kept in bf.settings, outside the save, so a new game keeps them.
-export interface Settings { /** interface size, % (100 / 125 / 150) */ ui: number; master: number; music: number; amb: number; sfx: number; sens: number; seenHelp?: boolean; /** N by the campfire goes straight to night (「不再詢問」) */ skipNightAsk?: boolean; /** render scale (pixel ratio): 0.75 / 1 / 1.25 (1.25 only on high-dpi screens) */ res?: number; /** edge smoothing (FXAA) */ aa?: boolean }
+export interface Settings { /** interface size, % (100 / 125 / 150) */ ui: number; master: number; music: number; amb: number; sfx: number; sens: number; seenHelp?: boolean; /** the tester notes were shown once */ seenTest?: boolean; /** N by the campfire goes straight to night (「不再詢問」) */ skipNightAsk?: boolean; /** render scale (pixel ratio): 0.75 / 1 / 1.25 (1.25 only on high-dpi screens) */ res?: number; /** edge smoothing (FXAA) */ aa?: boolean }
 const DEF: Settings = { master: 80, music: 60, amb: 60, sfx: 80, sens: 50, ui: 125 };
 export const settings: Settings = (() => { try { return { ...DEF, ...JSON.parse(localStorage.getItem('bf.settings') ?? '{}') }; } catch { return { ...DEF }; } })();
 const subs: (() => void)[] = [];

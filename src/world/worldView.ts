@@ -175,6 +175,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     day: () => camp.day, hour: () => camp.hour,
     quitBlock: () => battle.active ? '戰鬥中不能回標題' : camp.defense.active ? '夜襲中不能回標題（守完再存）' : '',
     save: () => { (camp as unknown as { save(): void }).save(); battle.save(); },
+    info: () => `主角 (${player.p.x.toFixed(0)}, ${player.p.z.toFixed(0)})${battle.active ? '・戰鬥中' : ''}${camp.defense.active ? (camp.defense.chiefNight ? '・首領夜' : '・夜襲中') : ''}${story.dialog.open ? '・對話中' : ''}`,
   };
   // music follows what is going on: day / dusk fire / raid (low between waves) / boss night and nest lords;
   // field fights by day only add a drum layer. Ambience by distance: shore, fire.

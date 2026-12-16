@@ -1524,3 +1524,14 @@ body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius
 .shcap p{margin:0;font-size:17px;line-height:1.5}
 .shcap p.nar{font-style:italic;color:#cfe8d6}
 .dlg .frame.mem p{color:#bfffd0;text-shadow:0 0 8px #6ff0a066}
+
+/* friend playtest: 回報問題 / 存檔備份 text boxes, build label, tester notes */
+.ptext { display: block; width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 8px 10px; resize: vertical; font: 12px/1.5 ui-monospace, Consolas, monospace;
+  color: #2a1c10; background: #f3e6c8; border: 1px solid #1c140e; border-radius: 4px; box-shadow: inset 0 2px 4px rgba(0,0,0,.25); user-select: text; -webkit-user-select: text; }
+.ptext.save { margin-top: 10px; word-break: break-all; }
+.pnote { min-height: 1.2em; margin-top: 8px; text-align: center; font-size: 13px; color: #ffd27a; }
+.pfile { display: block; margin: 0 0 8px; }
+.pver { margin-left: 10px; opacity: .7; }
+.tver { position: fixed; right: 12px; bottom: 10px; font-size: 12px; color: rgba(255,240,210,.6); text-shadow: 0 1px 0 #000; pointer-events: none; }
+.testinfo section div { line-height: 1.7; font-size: 13px; }
+.testinfo b { color: var(--gold); }

@@ -9,6 +9,7 @@ import { safeGfx } from './safeGfx';
 import { TIPS, seenTips, tipHTML } from '../camp/tips';
 import { drawSprite } from '../camp/beastCard';
 import { elTableHTML } from '../camp/dexView';
+import { BUILD, reportText, exportSave, importSave, applySave, saveSummary, copyText, downloadText } from './playtest';
 
 export interface MenuDeps {
   /** a game window (dialogue, building menu, bag, map...) is open: Esc belongs to it */
@@ -17,13 +18,16 @@ export interface MenuDeps {
   /** why 存檔並回標題 is not allowed right now ('' = allowed) */
   quitBlock(): string;
   save(): void;
+  /** one line of live state for 回報問題 (where the hero is, fight / raid) */
+  info?(): string;
 }
-type Page = 'pause' | 'settings' | 'help' | 'confirm' | 'tutq';
+type Page = 'pause' | 'settings' | 'help' | 'confirm' | 'tutq' | 'report' | 'backup' | 'import' | 'testinfo';
 /** saves outside the game data: a new game keeps them */
 const KEEP = ['bf.settings', 'bf.safegfx'];
 const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar, .bldcard, .bpanel, .ncheck, .offer-wrap, .dex, .logp, .pcard';
 const clock = (h: number) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const k = (s: string, cls = '') => `<kbd class="key${cls}">${s}</kbd>`;
 const W = (s: string) => k(s, ' wide'), MOUSE = k('🖱', ' mouse');
 /** [caps, what, day it opens] — taken from the key handlers in the code */
@@ -88,6 +92,8 @@ export class GameMenu {
     }
     if (this.stack.length) {
       e.stopImmediatePropagation();
+      // typing / pasting in a text box (回報問題, 匯入存檔): the keys stay in the box
+      if ((e.target as HTMLElement)?.matches?.('textarea, input[type=text]') && e.code !== 'Escape') return;
       if (e.code === 'Escape' || (e.code === 'F1' && this.top === 'help')) { if (!e.repeat) this.back(); e.preventDefault(); return; }
       if (e.code === 'F1') { this.go('help'); return; }
       this.nav(e, this.veil); return;
@@ -127,14 +133,27 @@ export class GameMenu {
   private go(p: Page) { this.stack.push(p); this.focus = 0; this.render(); }
   private back() {
     const was = this.stack.pop(); this.focus = 0;
-    if (!this.stack.length) { this.veil.remove(); if (!this.title) music.duck(false); if (this.title) { this.focus = was === 'settings' ? 2 : was === 'help' ? 3 : 0; this.paintTitle(); } return; }
+    if (!this.stack.length) { this.veil.remove(); if (!this.title) music.duck(false); if (this.title) { const i = ['new', 'settings', 'help', 'testinfo', 'backup'].indexOf(was === 'import' ? 'backup' : was ?? ''); this.focus = i > 0 ? i + (this.hasSave() ? 1 : 0) : 0; this.paintTitle(); } return; }
     this.render();
   }
   private close() { this.stack = []; this.veil.remove(); music.duck(false); }
   private act(a: string) {
     switch (a) {
       case 'resume': return this.close();
-      case 'settings': case 'help': case 'confirm': return this.go(a);
+      case 'settings': case 'help': case 'confirm': case 'report': case 'backup': case 'import': case 'testinfo': this.imp = null; return this.go(a);
+      case 'copyrep': case 'copysave': {
+        const ta = this.veil.querySelector<HTMLTextAreaElement>(a === 'copyrep' ? '.ptext.rep' : '.ptext.save');
+        if (a === 'copysave' && ta) { ta.value = exportSave(); ta.hidden = false; }
+        if (ta) void copyText(ta.value, ta).then(ok => this.note(ok ? '已複製，可以貼上了' : '請手動全選（Ctrl+A）後複製（Ctrl+C）'));
+        return;
+      }
+      case 'dlsave': { const d = new Date(); downloadText(`契獸邊境存檔-${d.getMonth() + 1}月${d.getDate()}日.txt`, exportSave()); return this.note('已下載（沒看到檔案的話，改用「複製存檔文字」）'); }
+      case 'readimp': {
+        const r = importSave(this.veil.querySelector<HTMLTextAreaElement>('.ptext.imp')?.value ?? '');
+        if (r.err) return this.note(r.err);
+        this.imp = r.keys!; this.impDay = r.day; return this.render();
+      }
+      case 'doimp': { if (!this.imp) return; try { applySave(this.imp); } catch { return this.note('寫入失敗（瀏覽器空間不足或被封鎖）'); } location.reload(); return; }
       case 'back': return this.back();
       case 'ui:100': case 'ui:125': case 'ui:150': settings.ui = +a.slice(3); saveSettings(); return this.render();
       case 'res:0.75': case 'res:1': case 'res:1.25': settings.res = +a.slice(4); saveSettings(); return this.render();
@@ -148,6 +167,9 @@ export class GameMenu {
       case 'newskip': return this.newGame(true);
     }
   }
+  private imp: Record<string, string> | null = null; private impDay?: number;
+  /** a short line under the buttons of the current page */
+  private note(t: string) { const n = this.veil.querySelector('.pnote'); if (n) n.textContent = t; }
   private render() {
     const p = this.top, d = this.deps;
     let h = '';
@@ -155,8 +177,37 @@ export class GameMenu {
       const why = d?.quitBlock() ?? '';
       h = `<div class="pmenu"><h2>暫停</h2><div class="sub">第 ${d?.day() ?? 1} 天 · ${clock(d?.hour() ?? 7)}　遊戲時間已停止</div>
         <button class="pbtn" data-act="resume">繼續</button><button class="pbtn" data-act="help">按鍵說明</button><button class="pbtn" data-act="settings">設定</button>
+        <button class="pbtn" data-act="report">回報問題</button><button class="pbtn" data-act="backup">存檔備份</button>
         <button class="pbtn danger" data-act="quit" ${why ? 'disabled' : ''}>存檔並回標題</button>${why ? `<div class="sub" style="margin:6px 0 0">${why}</div>` : ''}
-        <div class="foot">Esc 繼續</div></div>`;
+        <div class="foot">Esc 繼續<span class="pver">${BUILD}</span></div></div>`;
+    } else if (p === 'report') {
+      if (d && !this.title && !d.quitBlock()) d.save();
+      const txt = reportText(this.title ? undefined : { day: d?.day() ?? 1, hour: d?.hour() ?? 7, info: d?.info?.() });
+      h = `<div class="pmenu wide"><h2>回報問題</h2><div class="sub">先在最上面寫發生什麼事，再按「複製」，整段貼給邀你測試的人。<br>卡關或怪怪的存檔也可以到「存檔備份」複製存檔一起給。</div>
+        <textarea class="ptext rep" rows="13" spellcheck="false">${esc(txt)}</textarea>
+        <button class="pbtn" data-act="copyrep">複製</button><button class="pbtn small" data-act="back">返回</button><div class="pnote"></div><div class="foot">Esc 返回</div></div>`;
+    } else if (p === 'backup') {
+      if (d && !this.title && !d.quitBlock()) d.save();
+      h = `<div class="pmenu"><h2>存檔備份</h2><div class="sub">存檔只放在這個瀏覽器裡。換電腦、換瀏覽器或清除瀏覽資料前，先備份。<br>目前：${saveSummary()}</div>
+        <button class="pbtn" data-act="copysave">複製存檔文字</button><button class="pbtn" data-act="dlsave">下載存檔檔案</button>
+        <textarea class="ptext save" rows="4" readonly hidden></textarea>
+        <hr><button class="pbtn" data-act="import">匯入存檔</button><button class="pbtn small" data-act="back">返回</button><div class="pnote"></div><div class="foot">Esc 返回</div></div>`;
+    } else if (p === 'import') {
+      h = this.imp ? `<div class="pmenu"><h2>匯入存檔</h2><div class="sub">讀到存檔：第 ${this.impDay ?? '?'} 天。<br>匯入會<b>覆蓋這個瀏覽器目前的存檔</b>，之後回到標題畫面。</div>
+        <button class="pbtn" data-act="back">取消</button><button class="pbtn danger" data-act="doimp">覆蓋並載入</button><div class="pnote"></div><div class="foot">Esc 取消</div></div>`
+      : `<div class="pmenu"><h2>匯入存檔</h2><div class="sub">把「BFSAVE1:」開頭的存檔文字整段貼在下面，或選存檔檔案。</div>
+        <textarea class="ptext imp" rows="6" spellcheck="false" placeholder="BFSAVE1:..."></textarea>
+        <label class="pbtn small pfile">選存檔檔案…<input type="file" accept=".txt,text/plain" hidden></label>
+        <button class="pbtn" data-act="readimp">讀取</button><button class="pbtn small" data-act="back">返回</button><div class="pnote"></div><div class="foot">Esc 返回</div></div>`;
+    } else if (p === 'testinfo') {
+      h = `<div class="pmenu wide"><h2>測試說明</h2><div class="sub">謝謝幫忙試玩！這是開發中的版本（${BUILD}）</div><div class="keyhelp testinfo">
+        <section><h3>內容範圍</h3><div>目前只有<b>第 1 章</b>：探索小島、和契獸締約、蓋營地、守夜襲，點亮五座遺跡後守住首領夜就完成。之後的章節還沒做。</div></section>
+        <section><h3>操作</h3><div>${k('W')}${k('A')}${k('S')}${k('D')} 移動、拖曳滑鼠轉視角、${k('F')} 互動、${k('Z')} 挑戰或攻擊、${k('C')} 締約。畫面上方的目標框會一步步帶你玩前 3 天。<br>其他按鍵隨時按 ${k('F1', ' wide')} 看。</div></section>
+        <section><h3>卡卡的或畫面怪怪的</h3><div>${k('Esc', ' wide')} → 設定 → <b>算圖比例</b> 改 0.75，最順。<br>畫面破圖或全黑：按 ${k('F9', ' wide')} 開相容畫面。</div></section>
+        <section><h3>遇到問題</h3><div>${k('Esc', ' wide')} → <b>回報問題</b>，寫一下發生什麼事，按複製後整段傳給邀你的人。會附上版本、進度和錯誤訊息。</div></section>
+        <section><h3>存檔</h3><div>自動存在這個瀏覽器裡。換電腦前到 ${k('Esc', ' wide')} → <b>存檔備份</b> 複製存檔文字，到新電腦的標題畫面「存檔備份 → 匯入存檔」貼上。</div></section>
+        <section><h3>想告訴我們的</h3><div>哪裡不知道要做什麼、哪裡太難或太無聊、哪隻契獸最喜歡，都很有幫助。</div></section>
+        </div><hr><button class="pbtn small" data-act="back">知道了</button><div class="foot">Esc 返回</div></div>`;
     } else if (p === 'settings') {
       const sl = (id: keyof typeof settings, name: string) => `<div class="prow"><label for="s_${id}">${name}</label><input id="s_${id}" class="pslider" type="range" min="0" max="100" step="1" value="${settings[id]}" data-k="${id}" style="--v:${settings[id]}"><output>${settings[id]}</output></div>`;
       h = `<div class="pmenu"><h2>設定</h2><div class="sub">存在這台電腦上，開新遊戲也會保留</div>
@@ -193,6 +244,11 @@ export class GameMenu {
       const v = +s.value; (settings as unknown as Record<string, number>)[s.dataset.k!] = v; s.style.setProperty('--v', String(v)); s.nextElementSibling!.textContent = String(v); saveSettings();
     }));
     this.veil.querySelector<HTMLInputElement>('.ptoggle input')?.addEventListener('change', () => safeGfx.toggle());
+    this.veil.querySelector<HTMLInputElement>('.pfile input')?.addEventListener('change', async ev => {
+      const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
+      const ta = this.veil.querySelector<HTMLTextAreaElement>('.ptext.imp'); if (ta) ta.value = await f.text();
+      this.act('readimp');
+    });
     this.paintFocus(this.veil);
   }
 
@@ -205,7 +261,11 @@ export class GameMenu {
     this.ts.innerHTML = `<div><img class="logo" src="${logoUrl}" alt="契獸邊境 碎空群島"><div class="press">按任意鍵或點一下開始</div></div>`;
     document.body.appendChild(this.ts);
   }
-  private press() { this.pressed = true; ac(); music.play('title', 1.5); this.focus = 0; this.paintTitle(); }
+  private press() {
+    this.pressed = true; ac(); music.play('title', 1.5); this.focus = 0; this.paintTitle();
+    // the very first visit: the tester notes come up once
+    if (!settings.seenTest) { settings.seenTest = true; saveSettings(); this.go('testinfo'); }
+  }
   private paintTitle() {
     const save = this.hasSave(); let info = '';
     if (save) try {
@@ -214,7 +274,8 @@ export class GameMenu {
     } catch { /* no info */ }
     this.ts.innerHTML = `<div><img class="logo" src="${logoUrl}" alt="契獸邊境 碎空群島"><div class="opts">
       ${save ? `<button class="pbtn" data-act="continue">繼續</button>${info}` : ''}
-      <button class="pbtn" data-act="new">新遊戲</button><button class="pbtn" data-act="settings">設定</button><button class="pbtn" data-act="help">按鍵說明</button></div></div>`;
+      <button class="pbtn" data-act="new">新遊戲</button><button class="pbtn" data-act="settings">設定</button><button class="pbtn" data-act="help">按鍵說明</button>
+      <button class="pbtn small" data-act="testinfo">測試說明</button><button class="pbtn small" data-act="backup">存檔備份</button></div></div><div class="tver">${BUILD}</div>`;
     // the logo already dropped in once
     (this.ts.querySelector('.logo') as HTMLElement).style.animation = 'none';
     this.ts.querySelectorAll<HTMLCanvasElement>('.save canvas').forEach(cv => { try { drawSprite(cv, cv.dataset.sp!, cv.dataset.sh === '1', 0); } catch { /* no sprite */ } });

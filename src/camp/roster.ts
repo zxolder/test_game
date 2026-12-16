@@ -20,7 +20,7 @@ type Col = 'out' | 'stay' | 'away';
 const COLS: [Col, string][] = [['out', '出營'], ['stay', '留守'], ['away', '派駐']];
 
 /** test-only controls show with ?dev in the address */
-const DEV = /[?&]dev\b/.test(location.search);
+import { DEV } from '../core/playtest';
 export class Roster {
   private el = document.createElement('div');
   private drag: Member | null = null;
