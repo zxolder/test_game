@@ -139,7 +139,7 @@ export class Landmarks {
     // activation
     if (t.id === 'light') { if (h.loot('rimdust') < 3) return h.toast('歐拉：「要 3 個碎空晶屑（碎空之緣的晶刺叢採得到）。」', '#ffd27a'); h.spendLoot('rimdust', 3); }
     else if (t.id === 'mill') { if (h.wood() < 10) return h.toast('修風車要 10 木材', '#ffd27a'); h.spendWood(10); }
-    else if (t.id === 'shrine') { if (h.hour() >= 18 || h.hour() < 6) return h.toast('古樹祠只在白天接受供品', '#ffd27a'); const d = h.hasDish(); if (!d) return h.toast('要供一道料理（背包裡沒有）', '#ffd27a'); h.spendLoot(d, 1); }
+    else if (t.id === 'shrine') { if (h.hour() >= 18 || h.hour() < 6) return h.toast('古樹祠只在白天接受供品', '#ffd27a'); const d = h.hasDish(); if (!d) return h.toast('背包裡沒有料理', '#ffd27a'); h.spendLoot(d, 1); }
     else if (t.id === 'dock') { return h.toast('先打倒佔據碼頭的泡泡蛙', '#ffd27a'); }
     else if (t.id === 'circle') { const ok = (h.hour() >= 6 && h.hour() < 17) || (weather.now === 'fog' && h.hour() < 18); if (!ok) return h.toast('石圈要在 17:00 前，或濃霧天的白天才有反應', '#ffd27a'); if (!h.lightOut()) return h.toast('要帶光屬性的契獸出營來', '#ffd27a'); h.learn('glownoodle'); }
     else if (t.id === 'rod') { if (weather.now !== 'storm') return h.toast('要等雷雨天才引得下雷', '#ffd27a'); }

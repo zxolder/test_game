@@ -28,7 +28,7 @@ export class Roster {
   private pick: Member | null = null;
   card?: BeastCard;
   /** 防守配置 tab: the posts and their card (set by the camp) */
-  defs?: { posts(): { id: string; name: string; kind: 'melee' | 'high'; member?: Member; hero?: boolean }[]; card: PostCard; open(): boolean; foeEls(): Element[] };
+  defs?: { posts(): { id: string; name: string; kind: 'melee' | 'high'; member?: Member; hero?: boolean }[]; card: PostCard; open(): boolean; foeEls(): Element[]; plan?(): string };
   private tab: 'team' | 'def' = 'team';
   openTab(t: 'team' | 'def') { this.tab = t; if (!this.open) this.toggle(); else this.render(); }
 
@@ -60,7 +60,7 @@ export class Roster {
       if (ml) {
         const m = this.battle.party.find(o => o.seed === +ml.dataset.meal!); if (!m) return;
         const opts = [undefined, ...DISHES.filter(d => (this.camp.bag.loot[dishId(d.id)] ?? 0) > 0 || d.id === m.meal).map(d => d.id)];
-        if (opts.length < 2) { this.camp.toast('背包裡沒有料理（營火可以做）', '#ffd27a'); return; }
+        if (opts.length < 2) { this.camp.toast('背包裡沒有料理', '#ffd27a'); return; }
         m.meal = opts[(opts.indexOf(m.meal) + 1) % opts.length]; this.battle.save(); this.render(); return;
       }
       const un = t.closest('[data-unjob]') as HTMLElement | null;
@@ -98,7 +98,7 @@ export class Roster {
     if (!this.camp.inCamp) return this.camp.toast('在營地裡才能調整出營名單，野外只能查看', '#ffd27a');
     const out = this.battle.party.filter(o => !o.stay).length;
     const full = to === 'out' ? out >= this.camp.outMax() : this.battle.party.filter(o => o.stay).length >= this.camp.stayMax();
-    if (full) { this.pick = m; this.render(); return this.camp.toast(`${to === 'out' ? '出營' : '留守'}已滿：在另一邊點「互換」選一隻跟牠交換（也可以直接把牠拖到那隻身上）`, '#ffd27a'); }
+    if (full) { this.pick = m; this.render(); return this.camp.toast(`${to === 'out' ? '出營' : '留守'}已滿：點另一邊的「互換」`, '#ffd27a'); }
     if (to === 'stay' && out <= 1) return this.camp.toast('至少要帶 1 隻出營', '#ff8a7a');
     m.stay = to === 'stay'; if (!m.stay) m.job = undefined; this.pick = null; this.battle.save(); this.battle.renderParty(); this.render();
   }
@@ -149,7 +149,7 @@ export class Roster {
     const foes = [...new Set(this.defs?.foeEls() ?? [])].map(e => `<b style="color:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`).join('、');
     const placed = (m: Member) => posts.some(p => p.member === m) || !!subs.where(m.seed);
     const free = party.filter(m => m.stay && !m.away && !placed(m));
-    return `<div class="defcfg"><div class="dhead"><small>${foes ? `今晚預告：${foes} 屬性的敵人` : '站點倒下時先上替補 1，再上替補 2；每隻每晚只上一次'}</small>${bare ? `<b class="warn">⚠ ${bare} 個位置沒有替補</b>` : ''}</div>
+    return `<div class="defcfg"><div class="dhead"><small>${this.defs?.plan?.() ? `今晚 ${this.defs.plan()}` : foes ? `今晚預告：${foes} 屬性的敵人` : '站點倒下時先上替補 1，再上替補 2；每隻每晚只上一次'}</small>${bare ? `<b class="warn">⚠ ${bare} 個位置沒有替補</b>` : ''}</div>
       <table class="dtab"><colgroup><col style="width:150px"><col><col><col></colgroup><tr><th>位置</th><th>站點</th><th>替補 1</th><th>替補 2</th></tr>${teamRow}${locked ? '<tr><td colspan="4" class="lock">防守點第 2 天開放</td></tr>' : rows}</table>
       <div class="dfree"><b>沒有位置的留守契獸</b>${free.map(m => { const el = ELEMENT_INFO[spById(m.sp).element]; return `<span class="dcell">${m.nick ?? m.c.name} <span class="el" style="--c:${el.color}">${el.name}</span></span>`; }).join('') || '<small>全部都有位置了</small>'}<small>派駐中的不列入</small></div></div>`;
   }

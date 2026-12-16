@@ -64,17 +64,17 @@ export class Beacons {
 
   private openPicker() {
     const nd = this.explore.nearNode;
-    if (!nd) { if (this.explore.nearAny) this.ui.toast('只有豐饒點（發光的大資源點，小地圖上插旗子）才能派駐', '#ffd27a'); return; }
+    if (!nd) { if (this.explore.nearAny) this.ui.toast('只有豐饒點能派駐', '#ffd27a'); return; }
     if (this.ui.isNight()) return this.ui.toast('天黑了，契獸不肯出門', '#ff8a7a');
     if (!this.max()) return this.ui.toast('先蓋契獸小屋，才有留守的契獸可以派駐', '#ff8a7a');
-    if (this.list.length >= this.max()) return this.ui.toast(`信標最多 ${this.max()} 支（升級契獸小屋可以多插）`, '#ff8a7a');
+    if (this.list.length >= this.max()) return this.ui.toast('信標滿了', '#ff8a7a');
     const list = this.candidates();
-    if (!list.length) return this.ui.toast('沒有留守的契獸可以派（在 Tab 總覽把契獸設成留守）', '#ff8a7a');
+    if (!list.length) return this.ui.toast('沒有留守的契獸', '#ff8a7a');
     this.pending = { type: nd.type, amount: nd.amount, x: nd.x, z: nd.z };
-    this.menu.innerHTML = `<h3>派駐到${RES_INFO[nd.type].name}豐饒點</h3><p>從營地派一隻留守的契獸走過來（不佔出營名額）。每 45 秒採 ${nd.amount} 個，最多存 6 次；每 3 次多得 1 個${itemDef(RICH_ITEM[nd.type]).name}。採滿會自己背回營地。</p>` +
+    this.menu.innerHTML = `<h3 title="${RES_INFO[nd.type].name}豐饒點：派一隻留守的契獸走過來（不佔出營名額）。每 45 秒採 ${nd.amount} 個，最多存 6 次；每 3 次多得 1 個${itemDef(RICH_ITEM[nd.type]).name}。採滿會自己背回營地">派誰來採？</h3>` +
       list.map((m, i) => {
         const fits = FIT[nd.type].includes(spById(m.sp).element);
-        return `<div class="opt"><kbd>${i + 1}</kbd>${m.c.name} Lv${m.lv}${fits ? ' <small style="color:#9ff0a0">屬性相合 ×1.5</small>' : ''}</div>`;
+        return `<div class="opt"><kbd>${i + 1}</kbd>${m.c.name} Lv${m.lv}${fits ? ' <small style="color:#9ff0a0" title="屬性相合：採集 ×1.5">×1.5</small>' : ''}</div>`;
       }).join('') + `<p>信標 ${this.list.length} / ${this.max()} · <kbd>V</kbd> 取消</p>`;
     document.body.appendChild(this.menu);
   }

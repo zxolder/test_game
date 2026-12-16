@@ -184,7 +184,7 @@ export class Shino {
     if (!this.fighting) return;
     this.fighting = false; this.girl = false;
     if (o === 'win') { this.s.hair = true; this.s.st = 6; this.s.fail = undefined; this.save(); this.king = null; this.camp.bag.addLoot('rot_core', 1); setTimeout(() => this.story.play('c1_shino_end'), 900); }
-    else { this.clearFoes(); this.s.fail = this.camp.day; this.save(); this.camp.toast('蕈音回到了石圈。明天黃昏 17:00 前再來（沒有懲罰）', '#bff0c8'); }
+    else { this.clearFoes(); this.s.fail = this.camp.day; this.save(); this.camp.toast('蕈音回到了石圈。明天黃昏前再來', '#bff0c8'); }
   }
   private join() {
     const out = this.battle.party.filter(m => !m.stay), lv = out.length ? Math.round(out.reduce((a, m) => a + m.lv, 0) / out.length) : 1;

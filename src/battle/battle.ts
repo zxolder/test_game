@@ -296,7 +296,7 @@ export class Battle {
     for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember({ ...d, apt: d.apt ?? (store.get('bf.party', null) ? oldAptitude(d.seed) : aptitude(d.seed)), log: d.log ?? { day: 0, place: '', ko: 0, out: 0, boss: 0 } }, player.p);
     addEventListener('keydown', e => {
       if (e.code === 'Space') e.preventDefault();
-      if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else if (this.tutCalm?.()) { if (this.nearestWild(6)) this.toast('先去燈塔找歐拉（往金色光柱走），之後教學會教你怎麼戰鬥', '#ffd27a'); } else if (this.tutLock?.() && !this.nearestWild(6)) this.toast('先找頭上有金色箭頭的那隻小契獸', '#ffd27a'); else this.challenge(); }
+      if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else if (this.tutCalm?.()) { if (this.nearestWild(6)) this.toast('先去燈塔找歐拉', '#ffd27a'); } else if (this.tutLock?.() && !this.nearestWild(6)) this.toast('先找頭上有金色箭頭的那隻小契獸', '#ffd27a'); else this.challenge(); }
       if (e.code === 'KeyC') { if (this.active) this.contract(); else this.adoptNear(); }
       if (e.code === 'KeyX' && this.active) this.finish('flee');
     });
@@ -394,7 +394,7 @@ export class Battle {
     if (!w.trial && this.hold?.()) return;
     // only beasts actually with you can fight: if none is up, don't start a fight you lose on the spot
     const ready = (m: Member) => m.hp > 0 && !m.away && (!m.stay || (this.posting && !!m.post));
-    if (!this.party.some(ready)) { if (this.cool < 0) { this.cool = 4; this.toast('身邊沒有能戰鬥的契獸（倒下或都留在營地），先回營地休息', '#ff8a7a'); } return; }
+    if (!this.party.some(ready)) { if (this.cool < 0) { this.cool = 4; this.toast('身邊沒有能戰鬥的契獸', '#ff8a7a'); } return; }
     const p = this.player.p, q = w.c.root.position;
     this.center.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
     // the inner ring (near camp) sends at most 2 at once
@@ -616,7 +616,7 @@ export class Battle {
       // 越試越難: it gets angry, attack +15% per failure (up to +45%), and the next try is 10% harder
       u.fails = (u.fails ?? 0) + 1; u.atk0 ??= u.atk; u.atk = u.atk0 * (1 + 0.15 * Math.min(3, u.fails));
       this.float(u, u.fails <= 3 ? `生氣了！攻擊 +${15 * Math.min(3, u.fails)}%` : '氣炸了！', '#ff7a5a', true);
-      u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} ${kept ? `沒吃${f.name}（惜物：供品留著）` : `吃掉了${f.name}`}，但掙脫了契約（成功率 ${Math.round(chance * 100)}%）`, '#ff8a7a');
+      u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 掙脫了契約${kept ? '・供品留著' : ''}`, '#ff8a7a');
     }
   }
 
@@ -632,7 +632,7 @@ export class Battle {
     if (this.sling > 0 || this.hero.down > 0 || this.outcome) return;
     const p = this.player.p; let t: Unit | undefined, bd = 6;
     for (const u of this.units) if (u.side === 1 && u.alive) { const d = u.c.root.position.distanceTo(p); if (d < bd) { bd = d; t = u; } }
-    if (!t) return this.toast('太遠了（投石射程 6 公尺）', '#ffd27a');
+    if (!t) return this.toast('太遠了', '#ffd27a');
     // 焰劍斬: within 2 m it is a sword swing instead (hero attack x1.2; 焰劍旋斬 makes every 3rd one a 2.5 m sweep x1.5)
     if (perk('slash') && bd < 2 + t.c.height * 0.25) return this.swing(t);
     this.sling = 1.2; sfx('throw'); this.heroAct?.('throw');
@@ -753,14 +753,14 @@ export class Battle {
   private adoptNear() {
     const p = this.player.p;
     const w = this.wild.list.find(o => o.tame && o.c.root.position.distanceTo(p) < 3); if (!w) return;
-    if (this.party.length >= this.outMax() + this.stayMax()) return this.toast('小屋住滿了，先放生一隻（契獸總覽）', '#ff8a7a');
+    if (this.party.length >= this.outMax() + this.stayMax()) return this.toast('小屋住滿了', '#ff8a7a');
     this.wild.release(w);
     const stay = this.party.filter(o => !o.stay).length >= this.outMax();
     w.c.root.rotation.z = 0;
     this.addMember({ sp: w.c.species.id, lv: w.c.level, xp: 0, seed: this.freeSeed(w.c.seed), apt: w.apt ?? aptitude(w.c.seed), shiny: w.c.shiny, hp: Math.round(statsOf(w.c.species, w.c.level).max * 0.6), stay, log: this.newLog(w.c.root.position) }, w.c.root.position, w.c);
     this.onFresh?.(this.party[this.party.length - 1]);
     sfx('bindOk'); this.ring(w.c.root.position, '#ffe7a0', 1.6);
-    this.toast(`${w.c.name} 願意跟著你！${stay ? '（出營名額滿了，先回小屋留守）' : '加入隊伍'}`, '#ffe7a0');
+    this.toast(`${w.c.name} 願意跟著你！${stay ? '先回營地留守' : '加入隊伍'}`, '#ffe7a0');
     this.renderParty(); this.save();
   }
   /** Leave a cleared 霧蝕獸 in the world as a calm beast you can contract (the 5% that stay). */
@@ -816,7 +816,7 @@ export class Battle {
       this.fresh.push(m);
       if (w?.lord) this.onLord?.(w, 'contract');
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
-      this.toast(`締約成功！${u.c.name} ${stay ? '先回營地留守（出營名額滿了）' : '加入隊伍'}`, '#ffe7a0');
+      this.toast(`締約成功！${u.c.name} ${stay ? '先回營地留守' : '加入隊伍'}`, '#ffe7a0');
       this.renderParty(); this.save();
     }
   }
@@ -1335,7 +1335,7 @@ export class Battle {
         if (!u.alive && u.fled && !u.wild.trial && Math.random() < 0.05) {
           // 5% of cleared 霧蝕獸 stay behind: contract them directly
           u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0; u.wild.battle = false; u.wild.raid = false; u.wild.shadow = false; u.wild.tame = true; u.wild.state = 'idle';
-          this.toast(`霧散了，${u.c.name} 沒有逃走，靜靜看著你（走近按 C 締約）`, '#ffe7a0');
+          this.toast(`霧散了，${u.c.name} 沒有逃走：按 C 締約`, '#ffe7a0');
         } else if (!u.alive) { this.wild.release(u.wild); u.c.dispose(); }
         else { u.wild.battle = false; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0; }
       }

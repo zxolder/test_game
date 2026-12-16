@@ -45,7 +45,7 @@ export class WildNight {
 
   private placeTorch() {
     if (this.battle.active) return;
-    if (this.explore.inv.wood < 2) return this.ui.toast('木材不夠（火把要 2 木材）', '#ff8a7a');
+    if (this.explore.inv.wood < 2) return this.ui.toast('木材不夠', '#ff8a7a');
     this.explore.spend('wood', 2);
     if (this.torches.length >= MAX_TORCH) this.drop(this.torches.shift()!);
     const { x, z } = this.player.p, vb = new VoxelBuilder(new Rng(5));
@@ -58,7 +58,7 @@ export class WildNight {
     const l = this.pool.find(o => !this.torches.some(t => t.l === o))!;
     l.position.set(x + 0.6, gy + 1.6, z + 0.3);
     this.torches.push({ g, l, x: x + 0.6, z: z + 0.3, ph: Math.random() * 9, life: isWet() ? 150 : Infinity });
-    this.ui.toast('點起火把：周圍的影獸不敢靠近（木材 -2）', '#ffd27a');
+    this.ui.toast('點起火把，影獸不敢靠近', '#ffd27a');
   }
   private drop(t: Torch) { t.l.intensity = 0; disposeGroup(t.g); }
 
@@ -71,7 +71,7 @@ export class WildNight {
     if (!own && this.explore.inv.crystal < 1) return this.ui.toast('歸巢羽要 1 晶石', '#ff8a7a');
     if (!own) this.explore.spend('crystal', 1);
     this.ui.fadeTo(() => { this.player.p.set(CAMP.x + 0.5, 0, CAMP.z + 2.8); });
-    this.ui.toast(`歸巢羽帶你回到營火旁（${own ? '歸巢羽' : '晶石'} -1）`, '#bfe6ff');
+    this.ui.toast('回到營火旁', '#bfe6ff');
   }
 
   private safe(x: number, z: number) {

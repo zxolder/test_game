@@ -253,7 +253,7 @@ export class Chapter {
       this.host.moveKuri(CAMP.x + 9, CAMP.z - 5.5); // the tent moves beside the storehouse
       return;
     }
-    if (id === 'ola1') { this.s.charms.stone++; this.finish(id); this.host.say('ola', QUESTS.ola1.done); this.camp.toast('得到稀有護符「石心」（在鍛造爐裝備）', '#ffe7a0'); return; }
+    if (id === 'ola1') { this.s.charms.stone++; this.finish(id); this.host.say('ola', QUESTS.ola1.done); this.camp.toast('得到稀有護符「石心」', '#ffe7a0'); return; }
     // the board
     if (id === 'b_wood') { this.explore.spend('wood', 12); this.explore.give('crystal', 2); }
     if (id === 'b_rare') bag.addLoot('honeyberry', 2);
@@ -282,7 +282,7 @@ export class Chapter {
   private tradePick(i: number) {
     const t = TRADES[i]; if (!t) return;
     const used = this.s.trade!.n[t.id] ?? 0; if (used >= t.max) return this.camp.toast('今天這個換完了，明天再來', '#ffd27a');
-    if (t.give.startsWith('loot:')) { const p = this.shardPick(); if (!p) return this.camp.toast('雷晶碎片或碎空晶屑要有 5 個（同一種）', '#ff8a7a'); this.camp.bag.spendLoot(p, 5); }
+    if (t.give.startsWith('loot:')) { const p = this.shardPick(); if (!p) return this.camp.toast('同一種晶屑要有 5 個', '#ff8a7a'); this.camp.bag.spendLoot(p, 5); }
     const lack = tradeCost(t).filter(([r, k]) => this.explore.inv[r] < k);
     if (lack.length) return this.camp.toast(`${lack.map(([r]) => ({ wood: '木材', stone: '石材', berry: '漿果', crystal: '晶石' } as Record<string, string>)[r]).join('、')}不夠`, '#ff8a7a');
     for (const [r, k] of tradeCost(t)) this.explore.spend(r, k);
@@ -560,9 +560,9 @@ export class Chapter {
     const k = this.s.sky!; e.stopImmediatePropagation();
     if (typeof this.skyNear === 'number') {
       k.f.push(this.skyNear); this.camp.toast(`撿起焦黑的羽毛（${k.f.length}/3），還有點燙`, '#ffb070');
-      if (k.f.length >= 3) { k.st = 2; this.camp.toast('委託可以回報：天光之羽（把羽毛帶給歐拉）', '#9ff0a0'); }
+      if (k.f.length >= 3) { k.st = 2; this.camp.toast('委託可以回報：天光之羽', '#9ff0a0'); }
     } else {
-      const x = this.recipeDish(); if (!x) { this.camp.toast('要供一道食譜料理（在營火做）', '#ffd27a'); return; }
+      const x = this.recipeDish(); if (!x) { this.camp.toast('要供一道食譜料理', '#ffd27a'); return; }
       this.camp.bag.takeLoot(dishId(x.id)); k.st = 4;
       this.camp.toast(`供上了${x.name}。光柱裡落下一根發光的羽毛：得到「天光羽」`, '#ffe7a0');
     }
@@ -601,7 +601,7 @@ export class Chapter {
         if (left) { this.battle.wild.release(w); w.c.dispose(); }
         this.seraph = null; this.pillar.visible = false;
         if (this.battle.party.some(m => m.sp === 'seraph')) { k!.got = true; this.s.track = this.s.track.filter(o => o !== 'sky'); this.camp.toast('焰翼天使和你締約了！', '#ffe7a0'); }
-        else if (gone || this.seraphFought) { k!.cd = d + 2; this.camp.toast(`焰翼天使飛回雲端，天光羽暗了下來（第 ${d + 2} 天會重新發光）`, '#ffb070'); }
+        else if (gone || this.seraphFought) { k!.cd = d + 2; this.camp.toast('焰翼天使飛回雲端，天光羽暗了下來', '#ffb070'); }
         this.save();
       }
     }
@@ -638,6 +638,6 @@ export class Chapter {
       <div class="charms">${icon('star', 32)}${this.s.charms.stone || this.battle.party.some(m => m.rare === 'stone') ? icon('stone', 32) : ''}${this.s.heartMade ? icon('heart', 32) : ''}</div>
       <button>繼續（自由模式）</button></div>`;
     document.body.appendChild(el);
-    el.querySelector('button')!.addEventListener('click', () => { el.remove(); this.camp.freeMode = true; this.camp.toast('自由模式：可以繼續探索、補委託和圖鑑（不再加星屑）', '#ffe7a0'); });
+    el.querySelector('button')!.addEventListener('click', () => { el.remove(); this.camp.freeMode = true; this.camp.toast('自由模式：可以繼續探索', '#ffe7a0'); });
   }
 }

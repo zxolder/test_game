@@ -106,13 +106,13 @@ export class Placement {
     }
     if (!this.ok) return this.ui.toast(this.why, '#ff8a7a');
     const strong = this.d.addFence(a.x, a.z, this.dir); this.paintBar();
-    this.ui.toast(`柵欄 +1 段（木材 -${LAYOUT.segWood}、石材 -${LAYOUT.segStone}${strong ? '、紋石 -1，耐久 ×2' : ''}）`, '#ffe7a0');
+    this.ui.toast(`柵欄 +1${strong ? '・耐久 ×2' : ''}`, '#ffe7a0');
   }
   private cancel() {
     if (this.tab === 'post') { if (this.held) { this.held = null; this.clearGhost(); this.paintBar(); } return; }
     const h = this.hover; if (!h || 'kind' in h) return;
     const back = this.d.removeFence(h); this.paintBar();
-    this.ui.toast(back ? `拆掉一段柵欄（木材 +${LAYOUT.segWood}、石材 +${LAYOUT.segStone}）` : '拆掉一段柵欄', '#c8c8c8');
+    this.ui.toast('拆掉一段柵欄', '#c8c8c8');
   }
 
   update() {

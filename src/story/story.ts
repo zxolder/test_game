@@ -153,6 +153,8 @@ export class Story {
   private npcs: Npc[] = [];
   private prompt = document.createElement('div');
   private goalEl = document.createElement('div');
+  /** set by the world: true while the tutorial still runs (its line already says what to do) */
+  hideGoal?: () => boolean;
   private near: Npc | null = null;
   private checkT = 0; private goalT = 0; private queue: string[] = []; private event = '';
   private bellSpots: { x: number; z: number }[] = [];
@@ -220,7 +222,7 @@ export class Story {
     }
     const goal = this.s.goal === GOAL_BOSS && this.camp.day < 4 ? '5 座遺跡都亮了：第 4 天起的夜晚，森冠巨龜會來' : this.s.goal;
     const html = `<small>目標</small> ${goal.replace('{lit}', `${this.ruins?.count ?? 0}`)}`;
-    this.goalEl.style.display = this.s.goal ? '' : 'none'; if (this.goalEl.innerHTML !== html) this.goalEl.innerHTML = html;
+    this.goalEl.style.display = this.s.goal && !this.hideGoal?.() ? '' : 'none'; if (this.goalEl.innerHTML !== html) this.goalEl.innerHTML = html;
   }
 
   /** an NPC's unseen talk scene whose trigger holds (`near_<npc>` counted as true: for marks seen from afar) */
@@ -276,7 +278,7 @@ export class Story {
       if (k === 'goal') { this.s.goal = v; this.save(); this.paintGoal(); this.camp.toast(`新目標：${v}`, '#ffe7a0'); }
       else if (k === 'flag') this.setFlag(v);
       else if (k === 'kuri_join') this.setFlag('kuri');
-      else if (k === 'unlock') { this.setFlag(v); this.camp.toast('營地可以蓋漿果田了（按 B 開營地建設，選漿果田再點地面放）', '#9ff0a0'); }
+      else if (k === 'unlock') { this.setFlag(v); this.camp.toast('可以蓋漿果田了：B → 漿果田', '#9ff0a0'); }
       else if (k === 'quest') { this.s.quests[v] = 'on'; this.save(); const q = QUESTS[v]; this.camp.toast(`委託：${q.name}`, '#ffd27a'); this.say(q.npc, q.take); }
       else if (k === 'later') { const [id, sec] = v.split(':'); setTimeout(() => this.queue.push(id), +sec * 1000); }
       else if (k === 'starter') this.chooseStarter();

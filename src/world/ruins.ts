@@ -93,9 +93,9 @@ export class Ruins {
     const h = this.hook; if (!h) return this.light(s);
     if (this.run || h.battle.active) return;
     const why = this.gate?.(); if (why) return this.ui.toast(why, '#ffd27a');
-    if (!this.open) return this.ui.toast('島心正在充能：今天已經點亮過一座遺跡，明天早上再來挑戰（光柱轉白就可以了）', '#ffd27a');
+    if (!this.open) return this.ui.toast('今天點過了，明天再來', '#ffd27a');
     this.run = { s, wave: 0, foes: [] };
-    this.ui.toast(`${s.name}的試煉：霧蝕獸 2 波，最後是守護者。中途不能回血，輸了可以再來`, '#ffe7a0');
+    this.ui.toast('試煉開始：2 波＋守護者', '#ffe7a0');
     this.wave();
   }
   /** next wave next to you; the trial ends when the guardian falls */

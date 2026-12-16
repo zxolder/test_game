@@ -248,12 +248,12 @@ export class BuildPanel {
           s.state === 'up' ? `<div class="slot"><b>${s.name}</b>${s.who}</div>`
           : s.state === 'build' ? `<div class="slot"><b>${s.name}</b>可以蓋 ${resHTML(p.platCost, inv, true)}<button class="wbtn gold" data-act="plat" ${short(p.platCost, inv) ? 'disabled' : ''}>蓋高台 <kbd>U</kbd></button></div>`
           : `<div class="slot off"><b>${s.name}</b>${s.need}</div>`).join('');
-        body = `<div class="place"><p>近戰點 4 個，遠程高台由瞭望塔決定（Lv1／2／3 ＝ 1／2／3 座，第 2、3 座要蓋）。移動、拆除都免費；站在點旁按 G 派留守契獸。</p>
+        body = `<div class="place"><p title="遠程高台座數＝瞭望塔等級（第 2、3 座要蓋）；移動、拆除都免費；站在點旁按 G 派留守契獸">近戰 ${p.melee.length}・高台 ${p.high.filter(s => s.state === 'up').length}/3　移動免費</p>
           <div class="slots">${slots}</div>${why ? `<p class="why">${esc(why)}</p>` : ''}
           <div class="go"><button class="wbtn gold" data-act="place" ${why ? 'disabled' : ''}>進入擺放：移動防守點 <kbd>Enter</kbd></button></div></div>`;
       } else {
         const f = p.fence;
-        body = `<div class="place"><p>已擺 <b>${f.used}</b> / ${f.max} 段 · 每段 木材 ${f.wood}、石材 1 · 每段耐久 ${f.hp}，被打垮會整段消失（圍牆工坊 ${f.wallLv ? `Lv${f.wallLv}` : '未蓋'}）</p>
+        body = `<div class="place"><p title="被打垮會整段消失；段數由圍牆工坊決定（${f.wallLv ? `Lv${f.wallLv}` : '未蓋'}）">柵欄 <b>${f.used}</b>/${f.max}・每段 木${f.wood} 石1・耐久 ${f.hp}</p>
           <div class="meter">${Array.from({ length: f.max }, (_, k) => `<i class="${k < f.used ? '' : 'off'}"></i>`).join('')}</div>
           ${f.next ? `<p>${f.next}</p>` : ''}${why ? `<p class="why">${esc(why)}</p>` : ''}
           <div class="go"><button class="wbtn gold" data-act="place" ${why ? 'disabled' : ''}>進入擺放：擺柵欄 <kbd>Enter</kbd></button></div></div>`;
@@ -269,11 +269,9 @@ export class BuildPanel {
 export function askNight(yes: (never: boolean) => void) {
   if (document.querySelector('.ncheck')) return;
   const el = Object.assign(document.createElement('div'), { className: 'ncheck' });
-  el.innerHTML = `<b>現在入夜？</b><p>夜襲馬上開始，防守點和柵欄會鎖住，天亮才能再動。</p>
-    <div class="acts"><button class="wbtn" data-no>再等等 <kbd>Esc</kbd></button><button class="wbtn gold" data-yes>入夜 <kbd>N</kbd></button></div>
-    <label><input type="checkbox"> 不再詢問</label>`;
-  const box = el.querySelector('input')!;
-  const done = (ok: boolean) => { el.remove(); removeEventListener('keydown', key, { capture: true }); if (ok) yes(box.checked); };
+  el.innerHTML = `<b>現在入夜？</b>
+    <div class="acts"><button class="wbtn" data-no>再等等 <kbd>Esc</kbd></button><button class="wbtn gold" data-yes>入夜 <kbd>N</kbd></button></div>`;
+  const done = (ok: boolean) => { el.remove(); removeEventListener('keydown', key, { capture: true }); if (ok) yes(false); };
   const key = (e: KeyboardEvent) => {
     if (e.code === 'Escape') done(false); else if ((e.code === 'KeyN' || e.code === 'Enter') && !e.repeat) done(true); else return;
     e.stopImmediatePropagation(); e.preventDefault();

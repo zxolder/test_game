@@ -1535,3 +1535,8 @@ body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius
 .tver { position: fixed; right: 12px; bottom: 10px; font-size: 12px; color: rgba(255,240,210,.6); text-shadow: 0 1px 0 #000; pointer-events: none; }
 .testinfo section div { line-height: 1.7; font-size: 13px; }
 .testinfo b { color: var(--gold); }
+
+/* 介面文字精簡: berry icon in the clock's feed line */
+.berryi { display: inline-block; width: .8em; height: .8em; border-radius: 50%; vertical-align: -.05em; background: radial-gradient(circle at 35% 30%, #ff9a9a 0 18%, #d23a4a 40%, #8a1a2a 100%); box-shadow: .35em -.25em 0 -.22em #5fae4a; }
+.berryi.honey { background: radial-gradient(circle at 35% 30%, #fff1a0 0 18%, #f0b02a 45%, #a06a10 100%); }
+.banner .bwarn { color: #ffb07a; font-style: normal; font-weight: 700; }

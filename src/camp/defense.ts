@@ -188,7 +188,7 @@ export class Defense {
       if (e.code === 'KeyG') this.cycle();
       if (e.code === 'KeyZ') this.throwStone();
       if (e.code === 'KeyF' && !e.repeat && this.near && !this.card.open && !this.placing && !document.querySelector('.bldcard, .bpanel, .menu, .dlg')) {
-        if ((this.openDay?.() ?? 9) < POST_DAY) this.ui.toast('防守點第 2 天開放（第 1 夜靠你和出營隊伍）', '#ffd27a'); else this.card.show(this.near.id);
+        if ((this.openDay?.() ?? 9) < POST_DAY) this.ui.toast('防守點第 2 天開放', '#ffd27a'); else this.card.show(this.near.id);
       }
     });
   }
@@ -207,7 +207,7 @@ export class Defense {
   }
   private cycle() {
     const s = this.near; if (!s || this.battle.active || this.placing) return;
-    if ((this.openDay?.() ?? 9) < POST_DAY) return this.ui.toast('防守點第 2 天開放（第 1 夜靠你和出營隊伍）', '#ffd27a');
+    if ((this.openDay?.() ?? 9) < POST_DAY) return this.ui.toast('防守點第 2 天開放', '#ffd27a');
     // next beast staying at camp that is not already guarding another post (wraps to "empty")
     const party = this.battle.party, i = s.member ? party.indexOf(s.member) : -1;
     const ok = (m: Member) => m.stay && !m.away && !this.slots.some(o => o !== s && o.member === m);
@@ -217,7 +217,7 @@ export class Defense {
     const fits = (m: Member) => ok(m) && (s.kind !== 'high' || BASE[m.sp].range > 2);
     if (s.kind === 'high' && !party.some(fits) && !s.member) {
       const any = [...new Set(party.filter(m => BASE[m.sp].range > 2).map(m => m.c.name))];
-      return this.ui.toast(`沒有可以上高台的留守遠程契獸${any.length ? `（隊裡的遠程：${any.join('、')}，要設成留守）` : `（遠程的物種：${SPECIES.filter(x => BASE[x.id]?.range > 2 && !x.partner).map(x => x.name).join('、')}）`}`, '#ffd27a');
+      return this.ui.toast(`沒有留守的遠程契獸${any.length ? `：${any.join('、')}要設成留守` : ''}`, '#ffd27a');
     }
     const next = party.slice(i + 1).find(fits);
     if (!next && s.kind === 'melee' && WAR.every(perk)) {
@@ -229,7 +229,7 @@ export class Defense {
       const ranged = BASE[next.sp].range > 2;
       const fit = s.kind === 'high' ? (ranged ? '遠程站高台，射程 +30%' : '近戰站在高台上打不到下面的敵人') : (ranged ? '遠程守近戰點會被近身圍攻' : '近戰：10 公尺內有敵人就衝過去打');
       this.ui.toast(`${next.c.name} 守${s.name}：${fit}`, ranged === (s.kind === 'high') ? '#bfe6ff' : '#ffd27a');
-    } else if (!party.some(m => m.stay)) this.ui.toast('防守點只能放留守的契獸（到契獸小屋把契獸設成留守）', '#ffd27a');
+    } else if (!party.some(m => m.stay)) this.ui.toast('防守點只能放留守的契獸', '#ffd27a');
     else this.ui.toast(`${s.name}空出來了`, '#c8c8c8');
   }
   /** Set by the camp: the current day (posts and fences open on day 3). */
@@ -416,6 +416,7 @@ export class Defense {
 
   // ------------------------------------------------------------------ night
   /** Pick tonight's directions so the player can prepare. */
+  planShort = '';
   planNight(day: number, wallLv: number, bossNight = false) {
     this.planDay = day;
     // more waves as the days pass; from the second wave on, two directions can come at once
@@ -445,6 +446,8 @@ export class Defense {
     const chip = (e: Element) => `<b class="elc" style="--c:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</b>`;
     const waveTxt = this.plan.map((w, i) => `${i + 1}.${(w as { chief?: boolean }).chief ? '四面' : w.flank ? '？' : w.dirs.map(d => d.name).join('+')}${fog || w.flank ? '' : ' ' + w.els.map(chip).join('')}`).join(' ');
     const flank = this.plan.some(w => w.flank);
+    // 介面文字精簡: the clock line only says waves and main direction; the full forecast lives on the 防守配置 tab
+    this.planShort = `${bossNight ? '首領夜・' : ''}${waves} 波・${fog ? '大概' : ''}${main.name}`;
     return `${bossNight ? '首領夜！森冠巨龜會出現，' : ''}主攻：${main.name}${flank ? '，可能有側襲' : ''}。${waves} 波：${waveTxt}${fog ? '（濃霧：只看得出大概哪半邊，也看不清屬性）' : ''}`;
   }
   /** Which way tonight's sub-boss comes (the watchtower beast spots it). */
@@ -571,7 +574,7 @@ export class Defense {
       this.battle.renderParty();
     }
   }
-  private downMsg(m: Member, key: string) { if (this.time - (this.swapAt.get(key) ?? -99) < 20) this.ui.toast(`${m.c.name} 倒下了，抬回營火休息（這個位置 20 秒內不能再換人）`, '#ff8a7a'); }
+  private downMsg(m: Member, key: string) { if (this.time - (this.swapAt.get(key) ?? -99) < 20) this.ui.toast(`${m.c.name} 倒下了，抬回營火休息`, '#ff8a7a'); }
 
   /** @param team a kill by the hero or the hero's party: XP goes to the whole party like a daytime fight */
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member, team = false, skill = false) {
@@ -597,7 +600,7 @@ export class Defense {
       // the fog blows away and the little beast underneath runs off; 5% stay and can be contracted directly
       f.alive = false; f.bar.remove(); f.c.unfog(); if (by?.log) by.log.ko++;
       if (f.boss) setTimeout(() => this.removeFoe(f), 900);
-      else if (Math.random() < 0.05) { this.battle.leaveTame(f.c); this.ui.toast(`霧散了，${f.c.name} 沒有逃走（走近按 C 締約）`, '#ffe7a0'); }
+      else if (Math.random() < 0.05) { this.battle.leaveTame(f.c); this.ui.toast(`霧散了，${f.c.name} 沒有逃走：按 C 締約`, '#ffe7a0'); }
       else this.fleeing.push({ f, t: 1.6 });
       if (f.boss) { this.chiefDown = true; this.explore.give('crystal', 12); this.onBoss?.(); }
       // night kills: a post beast's blow → XP to that beast; the hero's party → everyone in it (daytime rule)
@@ -626,7 +629,7 @@ export class Defense {
     if (!this.active || this.battle.active || this.sling > 0 || this.battle.hero.down > 0) return;
     const p = this.player.p; let best: Foe | null = null, bd = 6;
     for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
-    if (!best) { if (!auto) this.ui.toast('太遠了（投石射程 6 公尺）', '#ffd27a'); return; }
+    if (!best) { if (!auto) this.ui.toast('太遠了', '#ffd27a'); return; }
     // 焰劍斬 at night too: within 2 m it is a sword swing (same rules as the day fight)
     if (perk('slash') && bd < 2 + best.c.height * 0.25) return this.swing(best);
     if (auto) return;
@@ -701,7 +704,8 @@ export class Defense {
     }
     const n = this.near;
     if (n) {
-      const lines = [`<b>${n.name}</b>`, `<small>${n.kind === 'high' ? '適合遠程：射程 +30%，近戰敵人打不到' : `偵測 ${det()} 公尺：先打離營火最近的，清完走回來（回點時回血）`}</small>`, `<kbd>G</kbd> 派留守契獸：${n.hero ? '主角（站在點上自動揮劍）' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}（換下一隻）` : '空'}`, `<kbd>F</kbd> 防守點卡：替補 ${subs.count(n.id)} / 2${this.active ? '（只能查看）' : ''}`]
+      // 介面文字精簡 #3: name, then one line of keys (the range ring and the AI explain themselves)
+      const lines = [`<b>${n.name}</b>`, `<kbd>G</kbd> 派駐：${n.hero ? '主角' : n.member ? `${n.member.c.name}${bowlHTML(n.member)}` : '空'}　<kbd>F</kbd> 替補 ${subs.count(n.id)}/2`]
       const v = new THREE.Vector3(n.x, n.y + 2.2, n.z).project(cam);
       this.prompt.style.display = '';
       this.prompt.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
@@ -897,7 +901,7 @@ export class Defense {
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
         for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + (this.planDay === 1 ? 1 : 2)) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
-        if (w.flank) { sfx('horn'); this.ui.toast(`號角！側襲 10 秒後從${w.dirs[0].name}過來（小地圖）`, '#ffb45a'); [...document.querySelectorAll('.toast')].pop()?.insertAdjacentHTML('afterbegin', `<img src="${iconURL('horn', 2)}" alt="" style="vertical-align:middle;margin-right:6px;image-rendering:pixelated">`); }
+        if (w.flank) { sfx('horn'); this.ui.toast(`號角！側襲從${w.dirs[0].name}過來`, '#ffb45a'); [...document.querySelectorAll('.toast')].pop()?.insertAdjacentHTML('afterbegin', `<img src="${iconURL('horn', 2)}" alt="" style="vertical-align:middle;margin-right:6px;image-rendering:pixelated">`); }
         if (chief) { this.queue.push({ dir: w.dirs[0], lv: 8, t: 3, boss: true }); this.onChief?.(); }
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，四面八方都有敵人！' : w.flank ? `側襲！${w.n} 隻從${w.dirs[0].name}繞過來，快帶隊過去` : `${w.n} 隻從${w.dirs.map(d => d.name).join('和')}過來了`);
         this.waveT = 10;
@@ -1011,7 +1015,7 @@ export class Defense {
           if (fence.hp < this.fenceMax * (fence.strong ? 2 : 1) * 0.5 && (fence as { look?: string }).look === 'ok') this.buildFenceMesh(fence);
           if (fence.hp <= 0) { // knocked down: the whole segment is gone (rebuild it by day)
             if (fence.g) disposeGroup(fence.g); this.fences.splice(this.fences.indexOf(fence), 1); this.lost.push(fence); this.redrawFences();
-            this.ui.toast(`${dirName(angOf(fence.x, fence.z))}的柵欄被打垮了（整段消失，白天要重蓋）`, '#ff8a7a'); this.saveLayout(); } }
+            this.ui.toast(`${dirName(angOf(fence.x, fence.z))}的柵欄被打垮了`, '#ff8a7a'); this.saveLayout(); } }
         continue;
       }
       pos.x = nx; pos.z = nz;

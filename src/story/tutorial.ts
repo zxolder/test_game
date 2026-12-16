@@ -35,15 +35,15 @@ export class Tutorial {
       { id: 'move', day: 1, text: () => `${K('W')}${K('A')}${K('S')}${K('D')} 移動，拖曳滑鼠或 ${K('E')} 轉視角。往金色光柱走，去找燈塔的歐拉`, done: () => c.story.seen('c1_ola_meet') },
       { id: 'fight', day: 1, enter: t => t.spawnFoe(), text: () => this.hint || `附近有一隻落單的小契獸。靠近牠按 ${K('Z')} 挑戰`, done: t => t.foeGone() },
       { id: 'gather', day: 1, enter: t => { t.got = { wood: 0, stone: 0 }; t.last = { wood: explore.inv.wood, stone: explore.inv.stone }; },
-        text: () => `走到樹或石頭旁按 ${K('F')} 採集：木材 ${Math.min(3, this.got.wood)}/3、石材 ${Math.min(3, this.got.stone)}/3（紅色果叢可以採漿果，等一下締約要用）`, done: t => t.got.wood >= 3 && t.got.stone >= 3 },
-      { id: 'tame', day: 1, enter: t => { t.spawnFoe(); camp.toast('又一隻小契獸出現了（頭上有金色箭頭），這次把牠收為夥伴', '#ffe7a0'); if (explore.inv.berry < 1) explore.give('berry', 1); t.partyN = battle.party.length; },
+        text: () => `按 ${K('F')} 採集　木材 ${Math.min(3, this.got.wood)}/3　石材 ${Math.min(3, this.got.stone)}/3`, done: t => t.got.wood >= 3 && t.got.stone >= 3 },
+      { id: 'tame', day: 1, enter: t => { t.spawnFoe(); camp.toast('又一隻小契獸出現了，這次把牠收為夥伴', '#ffe7a0'); if (explore.inv.berry < 1) explore.give('berry', 1); t.partyN = battle.party.length; },
         text: () => battle.active ? ((battle.foeLow() ?? 1) < 0.4 ? `牠快撐不住了！按 ${K('C')} 締約（要 1 個漿果，畫面會顯示成功率）` : '先把牠打到血量 40% 以下') : `又出現一隻小契獸（頭上有金色箭頭），按 ${K('Z')} 挑戰，這次把牠收為夥伴（締約要餵牠 1 顆漿果，背包裡已經有了）`,
         done: t => battle.party.length > t.partyN || (t.foeGone() && !battle.active && t.respawn()) },
-      { id: 'ruin', day: 1, text: () => `去點亮金色箭頭指的遺跡（白色光柱，小地圖金圈；靠近按 ${K('F')} 挑戰試煉）`, done: () => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length > 0; } catch { return false; } } },
+      { id: 'ruin', day: 1, text: () => `去白色光柱的遺跡，按 ${K('F')} 挑戰`, done: () => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length > 0; } catch { return false; } } },
       { id: 'crest', day: 1, text: () => `拿到紋章點了！按 ${K('K')} 打開紋章盤，點一格`, done: () => q('.crest') },
-      { id: 'storage', day: 1, text: () => `帶著木材和石材回營地蓋倉庫：按 ${K('B')} → 倉庫 → 建造，再點地面放`, done: () => (camp.lv.storage ?? 0) > 0 },
+      { id: 'storage', day: 1, text: () => `回營地蓋倉庫：${K('B')} → 倉庫`, done: () => (camp.lv.storage ?? 0) > 0 },
       { id: 'dusk', day: 1, text: () => camp.hour >= 16 ? '天快黑了，回營火邊' : '自由探索：採集、締約、蓋建築。天黑前（16:00 後）回營火', done: () => camp.inCamp && camp.hour >= 17.5,
-        card: ['第 1 夜：夜襲', '小地圖邊緣的紅色箭頭＝今晚敵人來的方向', '第 1 夜由你帶著出營隊伍迎擊，靠近敵人就會開打', '主角倒下 10 秒後會在營火旁醒來'] },
+        card: ['第 1 夜', '今晚敵人從紅箭頭來，帶隊伍去迎擊。'] },
       { id: 'roster', day: 2, text: () => `按 ${K('Tab')} 看隊伍：出營、留守，留守的契獸可以派去工作`, done: () => q('.roster') },
       { id: 'house', day: 2, text: () => `舊屋可以修了：按 ${K('B')} → 舊屋 → 修復`, done: () => (camp.lv.house ?? 0) > 0 || camp.day >= 3 },
       { id: 'posts', day: 2, text: () => `按 ${K('B')}，切到「防守點」或「柵欄」分頁，佈置今晚的防線`, done: () => !!camp.placement?.open || q('.placebar') },
@@ -63,13 +63,15 @@ export class Tutorial {
     battle.tameCue = () => !this.s.on || this.cur?.id === 'tame' || this.s.done.includes('tame');
   }
   get on() { return this.s.on; }
+  /** steps still to go (the chapter goal row stays hidden meanwhile: 介面文字精簡 #7) */
+  get showing() { return this.s.on && !!this.cur; }
   /** a new step: shown big in the middle of the screen first, then it settles into the goal box (which glows a while) */
   private pop() {
     if (!this.cur) return;
     const day = this.steps.filter(x => x.day === this.cur!.day), n = day.indexOf(this.cur) + 1;
     document.querySelector('.tutpop')?.remove();
     const el = Object.assign(document.createElement('div'), { className: 'tutpop' });
-    el.innerHTML = `<small>教學 ${n} / ${day.length}</small><div>${this.cur.text()}</div><i>之後寫在左上角的目標框</i>`;
+    el.innerHTML = `<small>教學 ${n} / ${day.length}</small><div>${this.cur.text()}</div>`;
     document.body.appendChild(el); setTimeout(() => el.remove(), 5200);
     document.body.classList.add('tutnew'); clearTimeout(this.newT); this.newT = window.setTimeout(() => document.body.classList.remove('tutnew'), 9000);
   }
@@ -138,7 +140,7 @@ export class Tutorial {
     // wandered off (> 40 m) while the fight / contract step waits: the beast comes back near the hero
     if (this.locked && !this.foe!.battle && !battle.active && this.foe!.c.root.position.distanceTo(this.c.player.p) > 40) {
       const at = this.spot(); this.foe!.c.root.position.set(at.x, this.foe!.c.root.position.y, at.z); this.foe!.tx = at.x; this.foe!.tz = at.z;
-      camp.toast('教學的小契獸跑到你附近了（頭上有金色箭頭）', '#ffe7a0');
+      camp.toast('教學的小契獸跑到你附近了', '#ffe7a0');
     }
     // the contract step needs a berry in hand: one spent elsewhere (cooking, a failed try) is given back
     if (this.cur?.id === 'tame' && explore.inv.berry < 1 && (battle.active || this.locked)) explore.give('berry', 1);
