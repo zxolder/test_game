@@ -5,6 +5,7 @@ import { weather, type Weather } from './weather';
 import * as THREE from 'three';
 import { Stage, U } from '../core/stage';
 import { lightBudget } from '../core/lightBudget';
+import { fpsFrame, onQuality } from '../core/quality';
 import { Battle } from '../battle/battle';
 import { Camp, diaryPages } from '../camp/camp';
 import { tipHold, tipHeld, tipOnce, seenTips } from '../camp/tips';
@@ -125,7 +126,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   camp.defense.onChief = () => story.fire('chief'); camp.onClear = () => story.fire('boss_down');
   battle.isNight = () => camp.hour >= 19 || camp.hour < 6;
   const stam = Object.assign(document.createElement('div'), { className: 'stamina' }); stam.innerHTML = '<i></i>'; document.body.appendChild(stam);
-  terrain.update(player.p.x, player.p.z);
+  onQuality(Q => terrain.setGrass(Q.grass));
+  terrain.prime(player.p.x, player.p.z);
 
   // pollen that drifts around the player
   const POLLEN = 420, pollenPos = new Float32Array(POLLEN * 3), seeds: number[][] = [];
@@ -201,13 +203,14 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   function frame() {
     // paused (title or a menu page): all game time stops, only the camera keeps drawing
     const real = Math.min(0.05, clock.getDelta()), rdt = (menu.paused ? 0 : real) * (slowT > 0 ? 0.5 : 1), dt = story.dialog.open || tipHeld() || battle.paused || dexOpen() || !!document.querySelector(PAUSE_WIN) ? 0 : rdt; slowT -= real; time += dt; U.uTime.value = time;
-    tune(real);
+    tune(real); fpsFrame(!menu.paused && !document.hidden);
     // keyboard camera turn: E one way, Shift+E the other (Q is the dodge)
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);
     player.update(dt, time, keys, cam.yaw);
     const p = player.p;
     U.uPlayer.value.copy(p); U.uSink.value.set(sunkEast() ? 1 : 0, sunkWest() ? 1 : 0);
     chunkT -= dt; if (chunkT < 0) { chunkT = 0.25; terrain.update(p.x, p.z); }
+    terrain.tick(3); // chunks and grass still being built: a few ms a frame, so walking never hitches
     wild.update(dt, time, p);
     house.update(dt, p);
     // knocked out at night: lie on the ground by the fire until the countdown ends

@@ -18,7 +18,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
   const CENTER = new THREE.Vector3(6, 0, 6);
   const terrain = new Terrain(scene);
   terrain.clearings.push({ x: CENTER.x, z: CENTER.z, r: 4.2 });
-  terrain.update(CENTER.x, CENTER.z);
+  terrain.prime(CENTER.x, CENTER.z);
 
   const state = { species: 0, level: 1, mode: 'single' as Mode, shiny: false, walk: false, seed: 1 };
   let shown: { c: Creature; label: HTMLDivElement }[] = [];

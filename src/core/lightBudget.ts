@@ -10,6 +10,8 @@ import { safeGfxScan } from './safeGfx';
  * constant count also stops the shader recompiling whenever a light appears.
  */
 export const MAX_POINT = 8;
+/** how many the current quality level allows (quality.ts: 高 8, 中/低 4) */
+export const pointCap = { v: 4 };
 const all: THREE.PointLight[] = [];
 let scanT = 0;
 const wp = new THREE.Vector3();
@@ -32,5 +34,5 @@ export function lightBudget(scene: THREE.Scene, focus: THREE.Vector3, dt: number
     return { l, s: l.intensity > 0.01 ? d : 1e9 + d }; // lit ones first, then dark fillers keep the count steady
   }).sort((a, b) => a.s - b.s);
   for (const l of all) l.visible = false;
-  for (let i = 0; i < Math.min(MAX_POINT, ranked.length); i++) ranked[i].l.visible = true;
+  for (let i = 0; i < Math.min(pointCap.v, MAX_POINT, ranked.length); i++) ranked[i].l.visible = true;
 }

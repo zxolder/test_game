@@ -16,7 +16,7 @@ export function startGallery(stage: Stage, hud: HTMLElement) {
   const CENTER = new THREE.Vector3(6, 0, 6);
   const terrain = new Terrain(scene);
   terrain.clearings.push({ x: CENTER.x, z: CENTER.z, r: 9 });
-  terrain.update(CENTER.x, CENTER.z);
+  terrain.prime(CENTER.x, CENTER.z);
 
   const state = { b: 0, lv: 2, style: 0, mode: 'single' as Mode };
   let groups: THREE.Group[] = [], lights: { l: THREE.PointLight; p: number; ph: number }[] = [];

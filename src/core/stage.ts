@@ -3,6 +3,8 @@ import { onSettings, renderRatio, settings } from './settings';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import * as THREE from 'three';
 import { initSafeGfx, safeGfx } from './safeGfx';
+import { onQuality } from './quality';
+import { pointCap } from './lightBudget';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -132,7 +134,7 @@ export function createStage(container: HTMLElement): Stage {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe0b0, 3.4);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 90 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
@@ -194,6 +196,12 @@ export function createStage(container: HTMLElement): Stage {
     tilt.uniforms.uRes.value.set(innerWidth, innerHeight); setFxaa(); grabOut();
   };
   addEventListener('resize', fit); onSettings(fit); fit();
+  // 畫質: shadow map size, point lights, depth of field and bloom (grass density is the terrain's)
+  let dof = true;
+  onQuality(Q => {
+    if (sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); (sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null; }
+    pointCap.v = Q.points; bloom.enabled = Q.bloom; dof = Q.dof; fit();
+  });
 
   const cc = new THREE.Color();
   const tmp = new THREE.Vector3(), skyU = (sky.material as THREE.ShaderMaterial).uniforms;
@@ -250,6 +258,7 @@ export function createStage(container: HTMLElement): Stage {
       if (combine.enabled) { renderer.getClearColor(cc); const ca = renderer.getClearAlpha(); renderer.setRenderTarget(fxRT); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(fxScene, camera); renderer.setRenderTarget(null); renderer.setClearColor(cc, ca); }
       combine.uniforms.tFx.value = fxRT.texture; const P = hitPass.uniforms; P.uChroma.value = post.chroma; P.uZoom.value = post.zoom; P.uFlash.value = post.flash; P.uDesat.value = post.desat; P.uRed.value = post.red; P.uC.value.set(post.cx, post.cy);
       hitPass.enabled = !safeGfx.on && post.chroma + post.zoom + post.flash + post.desat + post.red > 0.001;
+      tilt.enabled = dof && tilt.uniforms.uStrength.value > 0.01;
       composer.render();
     },
     setTiltStrength(s) { tilt.uniforms.uStrength.value = s; },

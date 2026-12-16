@@ -16,6 +16,7 @@ import { BiomeId, CAMP, biomeAt, biomeNear, waterAt } from './zones';
 export const CHUNK = 16;
 const PROP_RADIUS = 3;  // chunks of ground + trees kept around the player
 const GRASS_RADIUS = 2; // chunks that also get grass blades (the expensive part); the outer ring is thinner
+const FULL = 11000, THIN = 4500; // blades per chunk near the player / in the outer grass ring
 /** Area around the camp kept clear of trees. */
 const CAMP_CLEAR = (x: number, z: number) => Math.hypot(x - 6, z - 6) < 16;
 
@@ -98,7 +99,33 @@ groundMat.customProgramCacheKey = () => 'ground-sink';
 function dropGrass(g: THREE.Group) { g.children.forEach(m => (m as THREE.InstancedMesh).dispose()); g.removeFromParent(); }
 
 interface Tree { x: number; z: number }
-interface Chunk { key: string; cx: number; cz: number; ground: THREE.Mesh; props: THREE.Group; grass?: THREE.Group; trees: Tree[]; foliage: THREE.Group; water?: THREE.Mesh }
+
+/**
+ * Ground heights of one chunk sampled every 0.125 m (plus 1 m around it), filled once while the chunk is built.
+ * Risers, ground vertices and grass read heights from here instead of running heightAt's noise
+ * ~200 000 times per chunk (that was most of the hitch when a new chunk came into range).
+ */
+class HGrid {
+  static readonly S = 0.125; static readonly M = 8; static readonly N = CHUNK / HGrid.S + 1 + HGrid.M * 2;
+  readonly h = new Float32Array(HGrid.N * HGrid.N);
+  constructor(readonly x0: number, readonly z0: number) {}
+  /** fill one row at a time (the chunk build yields between rows) */
+  *fill(): Generator<void> {
+    const { S, M, N } = HGrid;
+    for (let j = 0; j < N; j++) { for (let i = 0; i < N; i++) this.h[j * N + i] = heightAt(this.x0 + (i - M) * S, this.z0 + (j - M) * S); if ((j & 15) === 15) yield; }
+  }
+  /** height at any point in or near the chunk (exact on the 0.125 m lattice, bilinear between) */
+  at(x: number, z: number) {
+    const { S, M, N } = HGrid;
+    const fx = (x - this.x0) / S + M, fz = (z - this.z0) / S + M;
+    if (fx < 0 || fz < 0 || fx > N - 1 || fz > N - 1) return heightAt(x, z);
+    const i = Math.min(N - 2, Math.floor(fx)), j = Math.min(N - 2, Math.floor(fz)), u = fx - i, v = fz - j, k = j * N + i, h = this.h;
+    return (h[k] * (1 - u) + h[k + 1] * u) * (1 - v) + (h[k + N] * (1 - u) + h[k + N + 1] * u) * v;
+  }
+  /** same as height.ts steepness() */
+  steep(x: number, z: number) { return (Math.abs(this.at(x + 0.375, z) - this.at(x - 0.375, z)) + Math.abs(this.at(x, z + 0.375) - this.at(x, z - 0.375))) / 0.75; }
+}
+interface Chunk { hg: HGrid; key: string; cx: number; cz: number; ground: THREE.Mesh; props: THREE.Group; grass?: THREE.Group; trees: Tree[]; foliage: THREE.Group; water?: THREE.Mesh }
 
 export class Terrain {
   private chunks = new Map<string, Chunk>();
@@ -119,25 +146,33 @@ export class Terrain {
   keyOf(x: number, z: number) { return `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`; }
   loadedChunks() { return [...this.chunks.values()].map(c => ({ cx: c.cx, cz: c.cz, key: c.key })); }
 
+  /** chunk being built a slice at a time (one at a time: build() shares this.crowns) */
+  private job?: { key: string; it: Generator<void, Chunk> };
+  /** grass patch being planted a slice at a time */
+  private grassJob?: { c: Chunk; it: Generator<void, THREE.Group> };
+  private ring = new Map<string, number>();
+  /** Share of the grass drawn (quality setting: 1 normal, lower on weak machines). */
+  private grassScale = 1;
+  setGrass(k: number) { this.grassScale = k; this.fitGrass(); }
+
   update(px: number, pz: number) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
-    const want = new Set<string>(), todo: { c: Chunk; ring: number }[] = [];
-    let built = 0;
+    const want = new Set<string>();
+    let far: { cx: number; cz: number; key: string; d: number } | undefined;
+    this.ring.clear();
     for (let dz = -PROP_RADIUS; dz <= PROP_RADIUS; dz++) for (let dx = -PROP_RADIUS; dx <= PROP_RADIUS; dx++) {
       if (dx * dx + dz * dz > PROP_RADIUS * PROP_RADIUS + 1) continue;
       const cx = pcx + dx, cz = pcz + dz, key = `${cx},${cz}`;
       want.add(key);
-      let c = this.chunks.get(key);
-      const ring = Math.max(Math.abs(dx), Math.abs(dz));
-      if (!c) { if (ring > 1 && built++ > 0) continue; c = this.build(cx, cz); this.chunks.set(key, c); } // far chunks: one per frame
-      const near = ring <= GRASS_RADIUS;
-      // grass is the expensive part: build at most one patch per frame (closest first) so walking never hitches
-      if (near && !c.grass) todo.push({ c, ring });
-      else if (near && ring <= 1 && c.grass?.userData.full === false) todo.push({ c, ring });
-      if (!near && c.grass) { dropGrass(c.grass); c.grass = undefined; }
+      const ring = Math.max(Math.abs(dx), Math.abs(dz)); this.ring.set(key, ring);
+      if (this.chunks.has(key)) continue;
+      // the ground under and right around the player can't wait: build it now (finishing any half-built chunk first)
+      if (ring <= 1) { this.finishJob(); if (!this.chunks.has(key)) this.chunks.set(key, this.runAll(this.build(cx, cz))); }
+      else if (!far || dx * dx + dz * dz < far.d) far = { cx, cz, key, d: dx * dx + dz * dz };
     }
-    todo.sort((a, b) => a.ring - b.ring);
-    if (todo.length) { const t = todo[0], old = t.c.grass; t.c.grass = this.buildGrass(t.c, t.ring <= 1); if (old) dropGrass(old); }
+    // farther chunks are built a few milliseconds per frame (tick), nearest first
+    if (!this.job && far) this.job = { key: far.key, it: this.build(far.cx, far.cz) };
+    if (this.job && !want.has(this.job.key)) { dropColliders(this.job.key); this.job = undefined; } // walked away before it was done
     for (const [key, c] of this.chunks) if (!want.has(key)) {
       this.scene.remove(c.ground); c.ground.geometry.dispose();
       if (c.water) { this.scene.remove(c.water); c.water.geometry.dispose(); }
@@ -145,11 +180,52 @@ export class Terrain {
       dropColliders(key);
       this.chunks.delete(key);
     }
+    if (this.grassJob && !this.chunks.has(this.grassJob.c.key)) this.grassJob = undefined;
+    this.fitGrass();
   }
 
-  private build(cx: number, cz: number): Chunk {
+  /** Grass is planted once per chunk at full density; the outer ring just draws the first part of it (same blades). */
+  private fitGrass() {
+    let next: Chunk | undefined, nr = 9;
+    for (const c of this.chunks.values()) {
+      const ring = this.ring.get(c.key) ?? 9;
+      if (ring > GRASS_RADIUS) { if (c.grass) { dropGrass(c.grass); c.grass = undefined; } continue; }
+      if (!c.grass) { if (ring < nr && this.grassJob?.c !== c) { next = c; nr = ring; } continue; }
+      const m = c.grass.children[0] as THREE.InstancedMesh, n = c.grass.userData.n as number;
+      m.count = Math.round(Math.min(n, ring <= 1 ? n : THIN) * this.grassScale);
+    }
+    // one patch at a time, nearest first; a half-planted patch is kept unless its chunk left the grass range
+    if (next && (!this.grassJob || (this.ring.get(this.grassJob.c.key) ?? 9) > GRASS_RADIUS)) this.grassJob = { c: next, it: this.buildGrass(next) };
+  }
+
+  /** Spend up to `ms` milliseconds on chunks and grass still being built (call once a frame). */
+  tick(ms = 3) {
+    const end = performance.now() + ms;
+    while (performance.now() < end) {
+      if (this.grassJob) {
+        const r = this.grassJob.it.next();
+        if (r.done) { const c = this.grassJob.c; this.grassJob = undefined; if (this.chunks.get(c.key) === c) { if (c.grass) dropGrass(c.grass); c.grass = r.value; this.fitGrass(); } else dropGrass(r.value); }
+        continue;
+      }
+      if (this.job) {
+        const r = this.job.it.next();
+        if (r.done) { this.chunks.set(this.job.key, r.value); this.job = undefined; this.fitGrass(); }
+        continue;
+      }
+      break;
+    }
+  }
+  /** Load everything around a spot right away (start of the game, other views). */
+  prime(px: number, pz: number) {
+    for (let k = 0; k < 400; k++) { this.update(px, pz); if (!this.job && !this.grassJob) return; this.tick(1e4); }
+  }
+  private finishJob() { if (this.job) { const j = this.job; this.job = undefined; this.chunks.set(j.key, this.runAll(j.it)); } }
+  private runAll<T>(it: Generator<void, T>): T { for (;;) { const r = it.next(); if (r.done) return r.value; } }
+
+  private *build(cx: number, cz: number): Generator<void, Chunk> {
     const key = `${cx},${cz}`, x0 = cx * CHUNK, z0 = cz * CHUNK;
     const rng = new Rng(seedOf(cx, cz, 7));
+    const hg = new HGrid(x0, z0), H = (x: number, z: number) => hg.at(x, z); yield* hg.fill();
     // ground
     const g = new THREE.PlaneGeometry(CHUNK, CHUNK, 32, 32); g.rotateX(-Math.PI / 2); g.translate(x0 + CHUNK / 2, 0, z0 + CHUNK / 2);
     const pos = g.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
@@ -180,19 +256,21 @@ export class Terrain {
         pos.setY(i, e < 0 ? Math.max(-60, e * 4 - 1.5 + (vnoise(x, z) - 0.5) * 2) : 0);
       } else {
         // sit under the terrace ledges, so the voxel riser blocks cover the step instead of a sloped triangle
-        pos.setY(i, Math.min(heightAt(x, z), heightAt(x + 0.5, z), heightAt(x - 0.5, z), heightAt(x, z + 0.5), heightAt(x, z - 0.5)));
+        pos.setY(i, Math.min(H(x, z), H(x + 0.5, z), H(x - 0.5, z), H(x, z + 0.5), H(x, z - 0.5)));
         // terrace risers and ledges show bare earth and stone
-        const st = steepness(x, z);
+        const st = hg.steep(x, z);
         if (st > 0.5) c.lerp(new THREE.Color(vnoise(x * 1.7, z * 1.7) > 0.45 ? 0x7a6450 : 0x8a8478), Math.min(1, (st - 0.5) * 1.5));
       }
       cols.set([c.r, c.g, c.b], i * 3);
+      if ((i & 127) === 127) yield;
     }
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); g.computeVertexNormals();
-    const ground = new THREE.Mesh(g, groundMat); ground.receiveShadow = true; this.scene.add(ground);
+    const ground = new THREE.Mesh(g, groundMat); ground.receiveShadow = true;
 
     // props on a jittered 4 m grid
     const vb = new VoxelBuilder(rng), trees: Tree[] = []; this.crowns = [];
     for (let gz = 0; gz < CHUNK; gz += 4) for (let gx = 0; gx < CHUNK; gx += 4) {
+      if (gx === 0) yield;
       const x = x0 + gx + rng.range(0.6, 3.4), z = z0 + gz + rng.range(0.6, 3.4);
       if (CAMP_CLEAR(x, z) || this.cleared(x, z) || inside(x, z) < 2) { rng.next(); continue; }
       const f = forestness(x, z), roll = rng.next(), bi = biomeAt(x, z), w = waterAt(x, z), deco = rng.next();
@@ -231,9 +309,10 @@ export class Terrain {
     // terrace risers and ledges as stacked voxel blocks: grass lip, earth, then stone further down
     const C = 0.25; // art direction: terrain detail at 0.25 m so ledges read as mossy rock, not big boxes
     for (let gz = 0; gz < CHUNK; gz += C) for (let gx = 0; gx < CHUNK; gx += C) {
-      const x = x0 + gx + C / 2, z = z0 + gz + C / 2, hc = heightAt(x, z);
+      if (gx === 0 && (gz / C) % 4 === 0) yield;
+      const x = x0 + gx + C / 2, z = z0 + gz + C / 2, hc = H(x, z);
       if (hc < 0.2) continue;
-      const lo = Math.min(heightAt(x + C, z), heightAt(x - C, z), heightAt(x, z + C), heightAt(x, z - C));
+      const lo = Math.min(H(x + C, z), H(x - C, z), H(x, z + C), H(x, z - C));
       if (hc - lo < 0.22) continue;
       const top = hc, bot = Math.max(0, lo) - 0.1, rb = biomeAt(x, z), bare = rb === 'rim' || rb === 'thunder';
       const lip = rb === 'rim' ? [0x8d93a0, 0x9aa0aa, 0x7c828e] : rb === 'thunder' ? [0x8a7250, 0x9a8258, 0x7a6244] : rb === 'shroom' ? [0x24462f, 0x1f3a28, 0x2d4a34] : rb === 'wind' ? [0x8a9c44, 0x93a748, 0x7f9040] : [0x56803a, 0x4e7636, 0x628a40];
@@ -244,10 +323,12 @@ export class Terrain {
         vb.add(x + rng.range(-0.03, 0.03), y - s / 2, z + rng.range(-0.03, 0.03), C, col, { sy: s, jitter: 0.25 });
       }
     }
+    yield;
+    this.scene.add(ground);
     const props = vb.build(this.scene, { cutout: true });
     const foliage = buildFoliage(this.crowns); this.scene.add(foliage);
     const water = this.buildWater(x0, z0);
-    return { key, cx, cz, ground, props, trees, foliage, water };
+    return { hg, key, cx, cz, ground, props, trees, foliage, water };
   }
 
   private tree(_vb: VoxelBuilder, rng: Rng, tx: number, tz: number, k: number, key: string) {
@@ -353,15 +434,21 @@ export class Terrain {
     return m;
   }
 
-  private buildGrass(ch: Chunk, full = true): THREE.Group {
+  private *buildGrass(ch: Chunk): Generator<void, THREE.Group> {
     const rng = new Rng(seedOf(ch.cx, ch.cz, 99));
     const x0 = ch.cx * CHUNK, z0 = ch.cz * CHUNK, grp = new THREE.Group();
-    const N = full ? 11000 : 4500, mesh = new THREE.InstancedMesh(bladeGeo, grassMat, N);
+    const N = FULL, mesh = new THREE.InstancedMesh(bladeGeo, grassMat, N);
     const d = new THREE.Object3D(), c = new THREE.Color(), cB = new THREE.Color(), cDry = new THREE.Color(0xb0a460);
+    // only the clearings that reach this chunk
+    const near = this.clearings.filter(q => q.x + q.r > x0 && q.x - q.r < x0 + CHUNK && q.z + q.r > z0 && q.z - q.r < z0 + CHUNK);
+    const cleared = (x: number, z: number) => near.some(q => Math.hypot(x - q.x, z - q.z) < q.r);
+    // inside() changes by at most ~1.5 m per metre: a chunk whose centre is > 20 m in from the rim has no edge to check
+    const hg = ch.hg, deep = inside(x0 + CHUNK / 2, z0 + CHUNK / 2) > 20, inIsland = (x: number, z: number, m: number) => deep || inside(x, z) >= m;
     let n = 0;
     for (let tries = 0; n < N && tries < N * 3; tries++) {
+      if ((tries & 511) === 511) yield;
       const x = x0 + rng.next() * CHUNK, z = z0 + rng.next() * CHUNK;
-      if (inHouse(x, z, 0.35) || this.cleared(x, z) || inside(x, z) < 0.4 || steepness(x, z) > 0.7) continue;
+      if (inHouse(x, z, 0.35) || cleared(x, z) || !inIsland(x, z, 0.4) || hg.steep(x, z) > 0.7) continue;
       const L = LOOK[biomeNear(x, z, rng.next())];
       if (rng.next() > L.dens) continue;
       const w = waterAt(x, z), reed = w.shore > 0.45 && w.wet < 0.5;
@@ -370,27 +457,27 @@ export class Terrain {
       const dd = dirtness(x, z); if (dd < 0.31 && rng.next() > (dd - 0.25) / 0.06) continue;
       if (ch.trees.some(t => Math.abs(x - t.x) < 0.6 && Math.abs(z - t.z) < 0.6)) continue;
       const dens = fbm(x * 0.2 + 3, z * 0.2); if (rng.next() > 0.35 + dens) continue;
-      d.position.set(x, Math.max(heightAt(x, z), reed ? -0.3 : -9), z); d.rotation.set(rng.range(-0.15, 0.15), rng.next() * Math.PI, 0);
+      d.position.set(x, Math.max(hg.at(x, z), reed ? -0.3 : -9), z); d.rotation.set(rng.range(-0.15, 0.15), rng.next() * Math.PI, 0);
       const hgt = reed ? rng.range(0.6, 1) : rng.range(0.2, 0.36) * (0.7 + dens * 0.9) * L.hgt; d.scale.set(rng.range(0.8, 1.3), hgt, 1); d.updateMatrix(); mesh.setMatrixAt(n, d.matrix);
       if (reed) c.setHex(rng.pick([0x8aa65a, 0x7a9a4a, 0xa0b468]));
       else { c.setHex(L.ga).lerp(cB.setHex(L.gb), fbm(x * 0.12, z * 0.12 + 9) * 1.2 - 0.1 + rng.range(-0.15, 0.15)); if (rng.next() < 0.06) c.lerp(cDry, 0.6); }
       mesh.setColorAt(n++, c);
     }
-    mesh.count = n; mesh.receiveShadow = true; grp.add(mesh);
+    mesh.count = n; mesh.computeBoundingSphere(); mesh.receiveShadow = true; grp.add(mesh); grp.userData.n = n;
+    yield;
     const FN = 140, heads = new THREE.InstancedMesh(boxGeo, flowerMat, FN);
     let f = 0;
     for (let tries = 0; f < FN && tries < FN * 6; tries++) {
       const x = x0 + rng.next() * CHUNK, z = z0 + rng.next() * CHUNK;
       const L = LOOK[biomeNear(x, z, rng.next())], wind = L === LOOK.wind;
-      if (!L.fl.length || inHouse(x, z, 0.5) || this.cleared(x, z) || inside(x, z) < 0.8 || dirtness(x, z) < 0.33 || vnoise(x * 0.18 + 11, z * 0.18) < (wind ? 0.45 : 0.6) || waterAt(x, z).shore > 0) continue;
+      if (!L.fl.length || inHouse(x, z, 0.5) || cleared(x, z) || !inIsland(x, z, 0.8) || dirtness(x, z) < 0.33 || vnoise(x * 0.18 + 11, z * 0.18) < (wind ? 0.45 : 0.6) || waterAt(x, z).shore > 0) continue;
       const col = L.fl[Math.floor(vnoise(x * 0.3, z * 0.3 + 4) * 7 + rng.next() * 1.6) % L.fl.length];
       const y = rng.range(0.3, 0.6) * (wind ? 1.6 : 1), s = rng.range(0.08, 0.13);
-      d.position.set(x, y + heightAt(x, z), z); d.rotation.set(0, rng.next() * 3, 0); d.scale.set(s, s * 0.8, s); d.updateMatrix(); heads.setMatrixAt(f, d.matrix);
+      d.position.set(x, y + hg.at(x, z), z); d.rotation.set(0, rng.next() * 3, 0); d.scale.set(s, s * 0.8, s); d.updateMatrix(); heads.setMatrixAt(f, d.matrix);
       c.setHex(col).multiplyScalar(rng.range(0.9, 1.15)); heads.setColorAt(f++, c);
     }
     heads.count = f; heads.receiveShadow = true; grp.add(heads);
     this.scene.add(grp);
-    grp.userData.full = full;
     return grp;
   }
 }

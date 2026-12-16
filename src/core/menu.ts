@@ -1,6 +1,7 @@
 // Title screen, Esc pause menu, settings and the F1 key help (music & menu spec v1).
 // One capture listener sees every key first: while the title or a menu page is up it takes all keys, so the game
 // never moves behind it; otherwise Esc opens the pause menu only when no game window is open.
+import { LEVEL_NAME, level, setGfx } from './quality';
 import logoUrl from '../world/art/title-logo.png';
 import { ac } from './sfx';
 import { music } from './music';
@@ -158,6 +159,8 @@ export class GameMenu {
       case 'ui:100': case 'ui:125': case 'ui:150': settings.ui = +a.slice(3); saveSettings(); return this.render();
       case 'res:0.75': case 'res:1': case 'res:1.25': settings.res = +a.slice(4); saveSettings(); return this.render();
       case 'aa:1': case 'aa:0': settings.aa = a === 'aa:1'; saveSettings(); return this.render();
+      case 'gfx:auto': case 'gfx:high': case 'gfx:mid': case 'gfx:low': setGfx(a.slice(4) as 'auto'); return this.render();
+      case 'fps:1': case 'fps:0': settings.showFps = a === 'fps:1'; saveSettings(); return this.render();
       case 'hkeys': case 'htips': case 'hels': this.helpTab = a === 'htips' ? 'tips' : a === 'hels' ? 'els' : 'keys'; this.focus = a === 'htips' ? 1 : a === 'hels' ? 2 : 0; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
@@ -203,7 +206,7 @@ export class GameMenu {
       h = `<div class="pmenu wide"><h2>測試說明</h2><div class="sub">謝謝幫忙試玩！這是開發中的版本（${BUILD}）</div><div class="keyhelp testinfo">
         <section><h3>內容範圍</h3><div>目前只有<b>第 1 章</b>：探索小島、和契獸締約、蓋營地、守夜襲，點亮五座遺跡後守住首領夜就完成。之後的章節還沒做。</div></section>
         <section><h3>操作</h3><div>${k('W')}${k('A')}${k('S')}${k('D')} 移動、拖曳滑鼠轉視角、${k('F')} 互動、${k('Z')} 挑戰或攻擊、${k('C')} 締約。畫面上方的目標框會一步步帶你玩前 3 天。<br>其他按鍵隨時按 ${k('F1', ' wide')} 看。</div></section>
-        <section><h3>卡卡的或畫面怪怪的</h3><div>${k('Esc', ' wide')} → 設定 → <b>算圖比例</b> 改 0.75，最順。<br>畫面破圖或全黑：按 ${k('F9', ' wide')} 開相容畫面。</div></section>
+        <section><h3>卡卡的或畫面怪怪的</h3><div>${k('Esc', ' wide')} → 設定 → <b>算圖比例</b> 改 0.75，最順。<br>或把 <b>畫質</b> 改「低」。<br>畫面破圖或全黑：按 ${k('F9', ' wide')} 開相容畫面。</div></section>
         <section><h3>遇到問題</h3><div>${k('Esc', ' wide')} → <b>回報問題</b>，寫一下發生什麼事，按複製後整段傳給邀你的人。會附上版本、進度和錯誤訊息。</div></section>
         <section><h3>存檔</h3><div>自動存在這個瀏覽器裡。換電腦前到 ${k('Esc', ' wide')} → <b>存檔備份</b> 複製存檔文字，到新電腦的標題畫面「存檔備份 → 匯入存檔」貼上。</div></section>
         <section><h3>想告訴我們的</h3><div>哪裡不知道要做什麼、哪裡太難或太無聊、哪隻契獸最喜歡，都很有幫助。</div></section>
@@ -214,6 +217,8 @@ export class GameMenu {
         ${sl('master', '主音量')}${sl('music', '音樂')}${sl('amb', '環境音')}${sl('sfx', '音效')}
         <hr>${sl('sens', '視角靈敏度')}
         <div class="prow"><label>介面大小</label><span class="pseg">${[100, 125, 150].map(v => `<button class="pbtn small${settings.ui === v ? ' on' : ''}" data-act="ui:${v}">${v}%</button>`).join('')}</span><output></output></div>
+        <div class="prow"><label>畫質</label><span class="pseg">${([['auto', '自動'], ['high', '高'], ['mid', '中'], ['low', '低']] as const).map(([v, n]) => `<button class="pbtn small${(settings.gfx ?? 'auto') === v ? ' on' : ''}" data-act="gfx:${v}">${n}</button>`).join('')}</span><output></output><small>${(settings.gfx ?? 'auto') === 'auto' ? `目前「${LEVEL_NAME[level()]}」，太卡會自動降一級` : '低：草少一半、無景深與光暈，最順'}</small></div>
+        <div class="prow"><label>顯示 FPS</label><span class="pseg"><button class="pbtn small${settings.showFps !== false ? ' on' : ''}" data-act="fps:1">開</button><button class="pbtn small${settings.showFps === false ? ' on' : ''}" data-act="fps:0">關</button></span><output></output></div>
         <div class="prow"><label>算圖比例</label><span class="pseg">${(devicePixelRatio >= 1.2 ? [0.75, 1, 1.25] : [0.75, 1]).map(v => `<button class="pbtn small${(settings.res ?? 1) === v ? ' on' : ''}" data-act="res:${v}">${v}</button>`).join('')}</span><output></output><small>0.75 最順，畫面稍糊</small></div>
         <div class="prow"><label>邊緣平滑</label><span class="pseg"><button class="pbtn small${settings.aa !== false ? ' on' : ''}" data-act="aa:1">開</button><button class="pbtn small${settings.aa === false ? ' on' : ''}" data-act="aa:0">關</button></span><output></output></div>
         <div class="prow"><label>相容畫面</label><label class="ptoggle"><input type="checkbox" ${safeGfx.on ? 'checked' : ''}><span></span></label><output></output><small>同 F9。畫面破圖或全黑時打開；關掉會重新載入。</small></div>

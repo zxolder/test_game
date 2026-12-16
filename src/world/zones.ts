@@ -37,7 +37,15 @@ export function biomeNear(x: number, z: number, h: number): BiomeId {
 }
 
 /** How much of the ground around here is lake valley (0–1), smooth across the border. */
+// remembered on a 0.5 m lattice (nine zone lookups each; the terrain asks for it tens of thousands of times per chunk)
+const lakeMemo = new Map<number, number>();
 export function lakeness(x: number, z: number) {
+  const qx = Math.round(x * 2), qz = Math.round(z * 2), key = (qx + 2048) * 4096 + qz + 2048, m = lakeMemo.get(key);
+  if (m !== undefined) return m;
+  if (lakeMemo.size > 400000) lakeMemo.clear();
+  const v = lakeRaw(qx / 2, qz / 2); lakeMemo.set(key, v); return v;
+}
+function lakeRaw(x: number, z: number) {
   let n = 0;
   for (const [a, b] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [-5, -5], [5, -5], [-5, 5]]) if (biomeAt(x + a, z + b) === 'lake') n++;
   return n / 9;
