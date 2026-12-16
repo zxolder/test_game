@@ -157,7 +157,7 @@ export class BeastCard {
     this.el.innerHTML = `<article class="bcard${this.fresh ? ' new' : ''}">
       <div class="nbanner">新夥伴！</div><button class="x" data-x title="關閉（Esc）">✕</button>
       <div class="bcols"><section class="bleft">
-        <div class="stage" title="拖曳轉動"><canvas width="64" height="64"></canvas>${m.shiny ? '<span class="shiny">✦ 閃光</span>' : ''}<span class="hint">拖曳轉動</span><b class="fallback" style="color:${ELEMENT_INFO[el].color}">${ELEMENT_INFO[el].name}</b></div>
+        <div class="stage" title="拖曳轉動"><canvas width="64" height="64"></canvas>${m.shiny ? '<span class="shiny">✦ 異色</span>' : ''}<span class="hint">拖曳轉動</span><b class="fallback" style="color:${ELEMENT_INFO[el].color}">${ELEMENT_INFO[el].name}</b></div>
         <div><div class="name">${this.renaming ? `<input class="nick" maxlength="8" value="${name}">` : `<b>${name}</b>${bowlHTML(m, 18)}${m.hungry ? `<small class="hungrytx">飢餓 −${m.hungry >= 2 ? 30 : 15}%</small>` : m.feast ? `<small class="feasttx">料理早餐 +${Math.round(m.feast * 100)}%</small>` : ''}<button class="edit" data-rename title="改名">✎</button>`}</div>
           <div class="sub">${m.nick ? `${m.c.name} · ` : ''}<span class="stars" title="${sp.partner ? `夥伴：能力和${RARITY[r].name}一樣，每次進化多一顆星` : RARITY[r].name}">${stars(r)}</span>${sp.partner ? '<small class="ptag">夥伴</small>' : ''}</div></div>
         <div class="sub">${chip(el, ELEMENT_INFO[el].name + '屬性')}<span class="ico role"><i>${role(m.sp)[0]}</i>${role(m.sp)[1]}</span></div>${hasLike(m.sp) ? `<div class="sub">${likeHTML(m.sp)}</div>` : ''}

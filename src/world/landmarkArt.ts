@@ -185,6 +185,8 @@ function lookout(awake: boolean) {
  *  dormant: as before, one sail up and one broken, a fallen sail on the grass. awake: four patched sails turning, door lit, flour sacks. */
 function mill(awake: boolean) {
   const g = new THREE.Group(), rng = new Rng(351), vb = new VoxelBuilder(rng), b = box(vb), s = 0.5;
+  // footing: stone carried 3 m down so the tower meets the slope instead of hanging over it (12/16 使用者回報浮空)
+  for (let y = -2.75; y < 0; y += s) for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) b(a * s, y, c * s, s, 0x7a7266);
   for (let y = s / 2; y < 3.6; y += s) for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
     if (!awake && y > 2.8 && Math.abs(a) + Math.abs(c) === 2 && rng.next() < 0.6) continue;
     if (y < 1.2 && a === 0 && c === -1) continue;                                         // doorway (faces -z, away from the sails)

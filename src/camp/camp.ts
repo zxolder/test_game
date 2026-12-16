@@ -897,7 +897,7 @@ export class Camp {
     })() : party.filter(m => !m.away).map(m => {
       const w = charmList(m);
       const sp = spById(m.sp), el = ELEMENT_INFO[sp.element], r = RARITY[rarOf(m)], st = memberStats(m);
-      return { label: `<b>${m.nick ?? m.c.name}</b> <small class="lv">Lv${m.lv}</small><span class="fchip" style="--c:${el.color}">${el.name}</span><span class="fchip f" style="--c:${r.color}">${r.name}</span>${roleTag(m.sp)}${m.shiny ? '<span class="fshiny">✦閃光</span>' : ''}<span class="fst">生命 ${Math.round(st.max)} · 攻擊 ${Math.round(st.atk)} · 防禦 ${Math.round(st.def)}</span> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span>` +
+      return { label: `<b>${m.nick ?? m.c.name}</b> <small class="lv">Lv${m.lv}</small><span class="fchip" style="--c:${el.color}">${el.name}</span><span class="fchip f" style="--c:${r.color}">${r.name}</span>${roleTag(m.sp)}${m.shiny ? '<span class="fshiny">✦異色</span>' : ''}<span class="fst">生命 ${Math.round(st.max)} · 攻擊 ${Math.round(st.atk)} · 防禦 ${Math.round(st.def)}</span> <span class="cicons">${w.map(k => charmImg(k, 18)).join('')}${m.rare ? rareImg(m.rare, 18) : ''}</span>` +
         `<small>一般護符 ${w.length}/3${w.length ? `：${w.map(k => `${CHARM[k].name}（${CHARM[k].desc}）`).join('、')}` : '（還沒戴）'} · 稀有護符：${m.rare ? rareName(m.rare) : '空'}${m.stay ? ' · 留守' : ' · 出營'}</small>`,
         run: () => { this.forgeFor = m; this.forgeSel = -1; this.menuMsg = ''; } };
     });

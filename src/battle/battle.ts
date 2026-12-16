@@ -791,7 +791,7 @@ export class Battle {
     this.relEl.className = 'menu release';
     // enough to choose by: element, rarity, aptitude grade, shiny, bond, charms, job — the newcomer the same way on top
     const chip = (t: string, c: string, fill = false) => `<span class="rc${fill ? ' f' : ''}" style="--c:${c}">${t}</span>`;
-    const tags = (sp: Species, rar: number, apt: number, shiny: boolean) => chip(ELEMENT_INFO[sp.element].name, ELEMENT_INFO[sp.element].color) + chip(RARITY[rar].name, RARITY[rar].color, true) + `<span class="grade g${gradeOf(apt)}">${gradeOf(apt)}</span>` + roleTag(sp.id) + (shiny ? '<span class="rshiny">✦閃光</span>' : '');
+    const tags = (sp: Species, rar: number, apt: number, shiny: boolean) => chip(ELEMENT_INFO[sp.element].name, ELEMENT_INFO[sp.element].color) + chip(RARITY[rar].name, RARITY[rar].color, true) + `<span class="grade g${gradeOf(apt)}">${gradeOf(apt)}</span>` + roleTag(sp.id) + (shiny ? '<span class="rshiny">✦異色</span>' : '');
     const usp = u.c.species, uapt = u.wild?.apt ?? aptitude(u.c.seed);
     this.relEl.innerHTML = `<h3>契約成功，但小屋住滿了</h3><div class="rnew">新夥伴：<b>${u.c.name}</b> Lv${u.c.level} ${tags(usp, usp.rarity ?? 0, uapt, !!u.c.shiny)}</div><p>出營＋留守最多 ${this.outMax() + this.stayMax()} 隻。選一隻放生（留下 2 個牠的素材），或放棄 ${u.c.name}。</p>` +
       list.map((m, i) => {

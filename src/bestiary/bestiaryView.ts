@@ -45,7 +45,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
       scene.add(c.root);
       const label = document.createElement('div');
       label.className = 'label';
-      label.innerHTML = `<b>${c.name}</b><span>Lv${lv}${shiny ? ' · 閃光' : ''}</span>`;
+      label.innerHTML = `<b>${c.name}</b><span>Lv${lv}${shiny ? ' · 異色' : ''}</span>`;
       labels.appendChild(label);
       shown.push({ c, label });
     };
@@ -90,7 +90,7 @@ export function startBestiary(stage: Stage, hud: HTMLElement) {
       row('比較', ...MODES.map(([m, n]) => btn(n, m === state.mode, () => { state.mode = m; rebuild(); }))),
       row('個體',
         btn('換一隻', false, () => { state.seed = Math.floor(Math.random() * 1e6); rebuild(); }),
-        btn('閃光版', state.shiny, () => { state.shiny = !state.shiny; rebuild(); }),
+        btn('異色版', state.shiny, () => { state.shiny = !state.shiny; rebuild(); }),
         btn(state.walk ? '走路中' : '待機中', state.walk, () => { state.walk = !state.walk; renderPanel(); })),
     );
     const info = document.createElement('div'); info.className = 'info';

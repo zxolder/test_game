@@ -168,7 +168,7 @@ export class Roster {
       const col = this.where(m), hh = hearts(m);
       return `<div class="card" draggable="${!lock && col !== 'away'}" data-seed="${m.seed}">
         <i class="dot" style="background:${el.color}"></i>
-        <div class="main" title="點一下看資料卡"><div class="l1"><b>${m.nick ?? m.c.name}</b>${m.shiny ? '<span class="shiny" title="閃光個體">✦閃光</span>' : ''} <small>Lv${m.lv}</small>${bowlHTML(m)}<button class="dexlink" data-dex="${m.sp}" title="看圖鑑">圖鑑</button></div>
+        <div class="main" title="點一下看資料卡"><div class="l1"><b>${m.nick ?? m.c.name}</b>${m.shiny ? '<span class="shiny" title="異色個體">✦異色</span>' : ''} <small>Lv${m.lv}</small>${bowlHTML(m)}<button class="dexlink" data-dex="${m.sp}" title="看圖鑑">圖鑑</button></div>
           <div class="l2"><span class="el" style="--c:${el.color}">${el.name}</span><span class="el rar" style="--c:${r.color}" title="稀有度">${r.name}</span>${roleTag(m.sp)}<span class="grade g${gradeOf(s.apt)}" title="資質 ${gradeOf(s.apt)}：生命、攻擊、防禦 ×${s.apt.toFixed(3)}">${gradeOf(s.apt)}</span><span class="hearts" title="羈絆：每顆心全能力 +2%">${'♥'.repeat(hh)}${'♡'.repeat(5 - hh)}</span></div>
           <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div><div class="st">${this.status(m)}${col === 'stay' ? this.subTag(m) : ''}${this.feedTags(m)}</div></div>
         <div class="btns">${col === 'away' ? `<button data-recall="${m.seed}" title="收穫全部帶回，牠自己走回營地">叫回</button>` : lock ? '' : `${col === 'stay' ? `<button data-work="${m.seed}">${m.job ? '停工' : '工作'}</button>` : ''}<button data-swap="${m.seed}"${this.pick === m ? ' class="picked"' : ''}>${this.pick === m ? '取消' : this.pick && !!this.pick.stay !== (col === 'stay') ? '互換' : col === 'out' ? '留守' : '出營'}</button>`}</div>
