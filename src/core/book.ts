@@ -63,7 +63,7 @@ export function mountBook() {
   addEventListener('resize', () => { if (book.isConnected) fit(); });
   book.addEventListener('click', e => {
     const t = e.target as HTMLElement;
-    const tab = t.closest('[data-page]') as HTMLElement | null; if (tab) { const p = PAGES.find(o => o.id === tab.dataset.page); if (p) go(p); return; }
+    const tab = t.closest('.tab[data-page]') as HTMLElement | null; if (tab) { const p = PAGES.find(o => o.id === tab.dataset.page); if (p) go(p); return; } // .tab: the book itself carries data-page too
     const tn = t.closest('[data-turn]') as HTMLElement | null; if (tn) return turn(+tn.dataset.turn!);
     if (t.closest('[data-shut]') && cur) pressKey(cur.code);
   });
