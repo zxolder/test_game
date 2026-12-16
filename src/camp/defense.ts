@@ -489,7 +489,7 @@ export class Defense {
         return { sp: m.sp, name: m.nick ?? m.c.name, xp: x?.xp ?? 0, from: up ? 0 : Math.max(0, to - (x?.xp ?? 0) / xpNeed(m.lv, m)), to, lv0: x?.lv ?? m.lv, lv1: m.lv, dmg: this.nst.get(m)?.dmg ?? 0 };
       });
       const lost = !this.chiefDown;
-      setTimeout(() => resultCard({ title: lost ? '營火被撲滅' : '首領夜守住', bad: lost, loot: got, rows }), 1200);
+      setTimeout(() => resultCard({ title: lost ? '營火被撲滅' : '首領夜守住', sub: `第 ${this.planDay} 晚・首領夜`, bad: lost, loot: got, rows }), 1200);
     }
     if (t.ko || t.xp.size) logAdd({ title: `夜襲：擊退 ${t.ko} 隻`, got: [...t.got].map(([k, n]) => `${k} +${n}`), xp: [...t.xp.values()].map(({ cuts, ...x }) => ({ ...x, note: [...cuts].join('、') || undefined })), note: '夜裡擊退敵人時，經驗給出手的防守點契獸；主角帶著的隊伍則全隊都有' });
     this.tally = { ko: 0, got: new Map(), xp: new Map() };

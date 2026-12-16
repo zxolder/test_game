@@ -14,7 +14,7 @@ const PAGES: Page[] = [
   { id: 'crest', cls: 'crest', code: 'KeyK', icon: 'ui_crest', name: '紋章', key: 'K', foot: `<span>${K('拖曳')} 移動盤面</span><span>${K('滾輪')} 縮放</span><span>${K('F')} 點格子</span><span>${K('R')} 重點</span>${QE}<span>${K('K')} 關閉</span><span class="r">金框＝現在可以點的格子</span>` },
   { id: 'dex', cls: 'dex', code: 'KeyL', icon: 'ui_dex', name: '圖鑑', key: 'L', foot: `<span>${K('←→↑↓')} 選擇</span><span>${K('F')} 完整頁</span><span>${K('T')} 相剋表</span>${QE}<span>${K('L')} 關閉</span><span class="r">剪影＝還沒見過・金框「契」＝已締約</span>` },
   { id: 'quest', cls: 'qpanel', code: 'KeyJ', icon: 'ui_quest', name: '委託', key: 'J', foot: `<span>${K('↑↓')} 選擇</span><span>${K('F')} 追蹤／取消</span><span>${K('M')} 地圖上看</span>${QE}<span>${K('J')} 關閉</span><span class="r">綠＝可以回報・黃旗＝追蹤中</span>` },
-  { id: 'log', cls: 'logp', code: 'KeyO', icon: 'ui_log', name: '紀錄', key: 'O', foot: `<span>${K('↑↓')} 選擇</span>${QE}<span>${K('O')} 關閉</span><span class="r">紫＝巢主・藍＝夜襲・綠＝締約・紅＝損失</span>` },
+  { id: 'log', cls: 'logp', code: 'KeyO', icon: 'ui_log', name: '紀錄', key: 'O', foot: `<span>${K('↑↓')} 選擇</span><span>${K('F')} 展開</span>${QE}<span>${K('O')} 關閉</span><span class="r">最近 20 筆</span>` },
 ];
 const pageOf = (n: Node) => n instanceof HTMLElement ? PAGES.find(p => n.classList.contains(p.cls)) : undefined;
 

@@ -1,4 +1,4 @@
-import { logAdd, logIcons, xpCut, type LogXp } from '../core/battleLog';
+import { logAdd, logIcons, logNow, xpCut, type LogXp } from '../core/battleLog';
 import { lmOn } from '../world/landmarks';
 import { subs, subOk, TEAM } from '../camp/subs';
 import { hungerMul, feastMul, bowlHTML } from '../camp/feeding';
@@ -62,7 +62,7 @@ const BEATS: Partial<Record<Element, Element[]>> = {
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 import { lordTitle } from '../world/lordTitle';
-import { collectStart, collectTake, icoRow, icoURL, resultCard, strip, tameStrip, xpBar, type Row } from './result';
+import { collectStart, collectTake, icoURL, resultCard, strip, tameStrip, xpBar, type Row } from './result';
 /** a lord's shown title (腐傘之王 brings its own) */
 const ttl = (w: Wild) => w.title ?? lordTitle(w.lord!);
 /** by the camp fire: beasts get back 1% of max health a second (12/16: was 25%, a full heal in 4 s made sleeping pointless; the hero 2%) */
@@ -252,9 +252,9 @@ export class Battle {
   /** a contract made in this fight (the strip says 締約！ instead) */
   private tamedNow: { sp: string; name: string } | null = null;
   /** big fights get the settlement card; night-raid fights get nothing per fight (the morning report sums them) */
-  private big: '' | 'lord' | 'trial' | 'rot' = ''; private raidFight = false;
+  private big: '' | 'lord' | 'trial' | 'rot' = ''; private raidFight = false; private bigFoe = ''; private foeSp = '';
   /** what the end of the fight shows, built in finish() and shown in cleanup() once the KO slow-mo is over */
-  private pend: { card?: { title: string; rows: Row[] }; strip?: string; bars: { m: Member; from: number; to: number; up: boolean }[] } | null = null;
+  private pend: { card?: { title: string; rows: Row[] }; strip?: number; bars: { m: Member; from: number; to: number; up: boolean }[] } | null = null;
   outcome: '' | 'win' | 'lose' | 'flee' = '';
   private log: string[] = [];
   /** The contractor: same rules day and night. Z throws a stone (or swings, with 焰劍斬), foes within 2 m that have
@@ -426,7 +426,7 @@ export class Battle {
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
     this.active = true; this.outcome = ''; this.vacant = []; for (const u of this.units) if (u.side === 1) dexSee(u.c.species.id); this.log = []; this.koBind = 0; this.unbowed = false; this.st.clear(); this.tamedNow = null; collectStart('battle'); this.pend = null;
-    { const fo = this.units.filter(u => u.side === 1); this.big = fo.some(u => u.wild?.rotKing) ? 'rot' : fo.some(u => u.wild?.trial) ? 'trial' : fo.some(u => u.wild?.lord) ? 'lord' : ''; this.raidFight = fo.some(u => u.wild?.raid || u.wild?.shadow) || !!this.isNight?.(); }
+    { const fo = this.units.filter(u => u.side === 1); this.big = fo.some(u => u.wild?.rotKing) ? 'rot' : fo.some(u => u.wild?.trial) ? 'trial' : fo.some(u => u.wild?.lord) ? 'lord' : ''; this.raidFight = fo.some(u => u.wild?.raid || u.wild?.shadow) || !!this.isNight?.(); const lf = fo.find(u => u.wild?.lord); this.bigFoe = lf ? lordTitle(lf.wild!.lord!) : fo[0]?.c.name ?? ''; this.foeSp = (lf ?? fo[0])?.c.species.id ?? ''; }
     this.onStart?.();
     { const L = this.units.find(u => u.side === 1 && u.wild?.lord); if (L) this.lordWarn(L); }
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
@@ -1335,13 +1335,13 @@ export class Battle {
       const trial = foes.some(f => f.wild?.trial), berries = !trial && Math.random() < 0.3 ? 1 : 0, crystals = trial ? 0 : foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.15 : 0.08)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
       const who = foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || (this.tamedNow ? `締約 ${this.tamedNow.name}` : '（對手全被締約）');
-      logAdd({ title: `勝利：${who}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp, res: 'win', exp: xp, kind: this.big === 'lord' || this.big === 'rot' ? 'lord' : undefined });
+      logAdd({ title: `勝利：${who}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp, res: this.tamedNow && !foes.length ? 'tame' : 'win', exp: xp, sp: this.tamedNow && !foes.length ? this.tamedNow.sp : this.foeSp, kind: this.big === 'lord' || this.big === 'rot' ? 'lord' : undefined });
       // 戰鬥結算 v1: big fights → the card (in cleanup); ordinary ones → the strip + XP bars; night raids → nothing
       if (this.big) this.pend = { card: { title: this.big === 'lord' ? (this.tamedNow && !foes.some(f => f.wild?.lord) ? '巢主締約' : '巢主擊敗') : this.big === 'trial' ? '試煉完成' : '腐傘之王擊敗', rows }, bars: [] };
-      else if (!this.raidFight) this.pend = { strip: xp > 0 ? `<b>+${xp} EXP</b>` : '', bars };
+      else if (!this.raidFight) this.pend = { strip: xp, bars };
       else this.show('勝利', '');
     } else if (outcome === 'lose') {
-      if (!this.raidFight) { const fo = this.units.filter(u => u.side === 1); logAdd({ title: `戰敗：${fo.map(f => `${f.c.name} Lv${f.c.level}`).join('、')}`, got: [], xp: members.map(u => { const st = this.stOf(u.member!); return { name: u.member!.nick ?? u.member!.c.name, lv: u.member!.lv, xp: 0, dmg: st.dmg, taken: st.taken, heal: st.heal }; }), res: 'lose', exp: 0, kind: 'loss' }); }
+      if (!this.raidFight) { const fo = this.units.filter(u => u.side === 1); logAdd({ title: `戰敗：${fo.map(f => `${f.c.name} Lv${f.c.level}`).join('、')}`, got: [], xp: members.map(u => { const st = this.stOf(u.member!); return { name: u.member!.nick ?? u.member!.c.name, lv: u.member!.lv, xp: 0, dmg: st.dmg, taken: st.taken, heal: st.heal }; }), res: 'lose', exp: 0, sp: this.foeSp, kind: 'loss' }); }
       if (this.units.some(u => u.wild?.rotKing)) this.show('撤退了', '蕈音回到了石圈。明天黃昏前再來（沒有懲罰）');
       else this.wipe(this.heroDown);
     } else this.toast('撤退了', '#c9bfae');
@@ -1382,10 +1382,10 @@ export class Battle {
     this.renderParty(); this.save();
     const got = collectTake('battle'), pd = this.pend; this.pend = null;
     if (pd) logIcons(got.map(g => [g.img ?? icoURL(g.id), g.n]));
-    if (pd?.card) resultCard({ title: pd.card.title, loot: got, rows: pd.card.rows });
+    if (pd?.card) resultCard({ title: pd.card.title, sub: `第 ${logNow().day} 天・${this.bigFoe}`, loot: got, rows: pd.card.rows });
     else if (pd) {
       if (this.tamedNow) tameStrip(this.tamedNow.sp, this.tamedNow.name, this.player.p);
-      const html = `${pd.strip ?? ''}${icoRow(got)}`; if (html) strip(html, this.player.p);
+      strip(pd.strip ?? 0, got, this.player.p);
       for (const b of pd.bars) xpBar(b.m.c.root.position, b.m.c.height, b.from, b.to, b.up, b.m.seed);
     }
     this.onEnd?.(lose ? 'lose' : out);

@@ -43,71 +43,84 @@ export function noteDrop(id: string, n: number, img?: string) {
   if (n <= 0) return;
   for (const c of cols.values()) { const g = c.get(id) ?? { id, n: 0, img }; g.n += n; c.set(id, g); }
 }
-export const icoRow = (list: Got[]) => list.map(g => `<span class="rico"><img src="${g.img ?? icoURL(g.id)}" alt="">×${g.n}</span>`).join('');
+export const icoRow = (list: Got[]) => list.map(g => `<span class="lt"><img src="${g.img ?? icoURL(g.id)}" alt=""><b>×${g.n}</b></span>`).join('');
 
 // ---------------------------------------------------------------- layer 1: the strip over the hero
-const q: (() => void)[] = []; let busy = false;
-function next() { const f = q.shift(); busy = !!f; if (f) f(); }
-export function strip(html: string, p: THREE.Vector3, h = 2.4) {
-  q.push(() => {
-    const el = Object.assign(document.createElement('div'), { className: 'rstrip' }); el.innerHTML = html;
-    follow(el, p, h, 2000); setTimeout(next, 2150);
-  });
-  if (!busy) next();
+// art final (mock3): a wooden plate; a newer one pushes the older up (85%, faded) with a small number on it
+const live: { el: HTMLElement; f: { h: number } }[] = [];
+function plate(el: HTMLElement, p: THREE.Vector3, h: number) {
+  for (const o of live) { o.el.classList.add('q2'); o.f.h += 0.55; }
+  follow(el, p, h, 2000); const f = fl[fl.length - 1];
+  if (live.length) el.insertAdjacentHTML('beforeend', `<i class="qn">${live.length + 1}</i>`);
+  const o = { el, f }; live.push(o); setTimeout(() => live.splice(live.indexOf(o), 1), 2000);
+}
+export function strip(xp: number, loot: Got[], p: THREE.Vector3, h = 2.4) {
+  if (!xp && !loot.length) return;
+  const el = Object.assign(document.createElement('div'), { className: 'rfloat' });
+  el.innerHTML = `${xp ? `<span class="xp">+${xp}<small>EXP</small></span>` : ''}${icoRow(loot)}`;
+  plate(el, p, h);
 }
 /** a beast's head portrait (its sprite sheet, front) as a canvas, filled after it is in the page */
-export function avatar(sp: string, cls = 'rav') {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64; cv.className = cls;
-  if (drawSprite(cv, sp, false, 2)) setTimeout(() => drawSprite(cv, sp, false, 2, false, -260), 0);
+export function avatar(sp: string, cls = '') {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; if (cls) cv.className = cls;
+  if (drawSprite(cv, sp, false, 1)) setTimeout(() => drawSprite(cv, sp, false, 1, false, -260), 0);
   return cv;
 }
 export function tameStrip(sp: string, name: string, p: THREE.Vector3) {
-  q.push(() => {
-    const el = Object.assign(document.createElement('div'), { className: 'rstrip tame' });
-    el.append(avatar(sp)); el.insertAdjacentHTML('beforeend', `<b>締約！${name}</b>`);
-    follow(el, p, 2.4, 2000); setTimeout(next, 2150);
-  });
-  if (!busy) next();
+  const el = Object.assign(document.createElement('div'), { className: 'rfloat tame' });
+  el.append(avatar(sp, 'av')); el.insertAdjacentHTML('beforeend', `<span class="tt">締約！</span><b class="nm">${name}</b>`);
+  plate(el, p, 2.4);
 }
 
 /** XP bar over a beast: from → to (0..1); `up` fills it, flashes gold with 「Lv↑」 and pulses its party-panel row */
 export function xpBar(p: THREE.Vector3, h: number, from: number, to: number, up: boolean, seed: number) {
-  const el = Object.assign(document.createElement('div'), { className: 'rxp' }); el.innerHTML = `<i style="width:${from * 100}%"></i>`;
+  const el = Object.assign(document.createElement('div'), { className: 'rxp' }); el.innerHTML = `<div class="b"><i style="width:${from * 100}%"></i></div>`;
   follow(el, p, h + 0.25, up ? 1700 : 1100);
-  const bar = el.firstElementChild as HTMLElement;
+  const bar = el.querySelector('i') as HTMLElement;
   setTimeout(() => { bar.style.width = `${(up ? 1 : to) * 100}%`; }, 60);
   if (up) setTimeout(() => {
-    el.classList.add('up'); el.insertAdjacentHTML('beforeend', '<b>Lv↑</b>'); bar.style.transition = 'none'; bar.style.width = `${to * 100}%`;
+    el.classList.add('up'); el.insertAdjacentHTML('afterbegin', '<span class="lvup">Lv↑</span>'); bar.style.transition = 'none'; bar.style.width = `${to * 100}%`;
     document.querySelectorAll(`.party .pm[data-seed="${seed}"]`).forEach(r => { r.classList.remove('lvup'); void (r as HTMLElement).offsetWidth; r.classList.add('lvup'); });
   }, 700);
 }
 
-// ---------------------------------------------------------------- layer 2: the big settlement card
+// ---------------------------------------------------------------- layer 2: the big settlement card (art final: .book.rcard)
 export interface Row { sp: string; name: string; xp: number; from: number; to: number; lv0: number; lv1: number; dmg: number }
 let open = false;
 export const resultOpen = () => open;
-export function resultCard(o: { title: string; bad?: boolean; loot: Got[]; rows: Row[] }) {
-  document.querySelector('.rcard-wrap')?.remove();
-  const wrap = Object.assign(document.createElement('div'), { className: 'rcard-wrap' });
+export function resultCard(o: { title: string; sub: string; bad?: boolean; loot: Got[]; rows: Row[] }) {
+  document.querySelectorAll('.rveil, .book.rcard').forEach(e => e.remove());
+  const veil = Object.assign(document.createElement('div'), { className: 'bveil rveil' });
+  const card = Object.assign(document.createElement('div'), { className: `book rcard${o.bad ? ' lose' : ''}` });
   const mvp = o.rows.reduce<Row | null>((b, r) => !b || r.dmg > b.dmg ? r : b, null), top = Math.max(1, ...o.rows.map(r => r.dmg));
-  const rank = [...o.rows].sort((a, b) => b.dmg - a.dmg);
-  wrap.innerHTML = `<div class="rcard${o.bad ? ' bad' : ''}"><h2>${o.title}</h2>
-    ${o.loot.length ? `<div class="rloot">${icoRow(o.loot)}</div>` : ''}
-    <div class="rrows">${o.rows.map((r, i) => `<div class="rrow${r === mvp && r.dmg > 0 ? ' mvp' : ''}" data-i="${i}"><span class="rav-slot"></span><b>${r.name}</b>${r === mvp && r.dmg > 0 ? '<em>MVP</em>' : ''}
-      <span class="rx">+${r.xp} EXP</span><span class="rbar"><i style="width:${r.from * 100}%"></i></span>${r.lv1 > r.lv0 ? `<span class="rlv">Lv${r.lv0}→${r.lv1}</span>` : `<span class="rlv dim">Lv${r.lv0}</span>`}</div>`).join('')}</div>
-    ${rank.some(r => r.dmg > 0) ? `<div class="rdmg">${rank.map(r => `<div><span>${r.name}</span><i style="width:${r.dmg / top * 100}%"></i><b>${Math.round(r.dmg)}</b></div>`).join('')}</div>` : ''}
-    <button class="wbtn gold" data-go>繼續</button></div>`;
-  o.rows.forEach((r, i) => wrap.querySelector(`.rrow[data-i="${i}"] .rav-slot`)!.replaceWith(avatar(r.sp)));
-  document.body.appendChild(wrap); open = true; sfx(o.bad ? 'bindFail' : 'levelup');
-  // the bars run from the old value to the new one (a level-up fills, then starts over)
+  const isMvp = (r: Row) => r === mvp && r.dmg > 0;
+  card.innerHTML = `<div class="rhead"><small>${o.sub}</small><div class="rt">${o.title}</div></div>
+    ${o.loot.length ? `<div class="rloot">${o.loot.map(g => `<span class="lt"><img src="${g.img ?? icoURL(g.id)}" alt=""><b>×${g.n}</b></span>`).join('')}</div>` : ''}
+    <div class="rteam">${o.rows.map((r, i) => `<div class="rm${isMvp(r) ? ' mvp' : ''}" data-i="${i}"><div class="av">${isMvp(r) ? '<i class="mv">MVP</i>' : ''}</div>
+      <div class="mid"><div class="t"><b>${r.name}</b>${r.lv1 > r.lv0 ? `<span class="lv">Lv${r.lv0}→<em>${r.lv1}</em></span>` : `<span class="lv0">Lv${r.lv0}</span>`}<span class="gx">+${r.xp}</span></div>
+        <div class="xb"><i class="old" style="width:${(r.lv1 > r.lv0 ? r.from : r.from) * 100}%"></i><i class="new" style="left:${r.from * 100}%;width:0%"></i></div></div>
+      <div class="rdmg"><div class="db"><i style="width:${r.dmg / top * 100}%"></i></div><b>${Math.round(r.dmg).toLocaleString()}</b></div></div>`).join('')}</div>
+    <div class="rft"><span class="wb main"><span class="k">任意鍵</span> 繼續</span></div>`;
+  o.rows.forEach((r, i) => card.querySelector(`.rm[data-i="${i}"] .av`)!.prepend(avatar(r.sp)));
+  const ui = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1.25;
+  card.style.zoom = `${Math.min(ui, (innerWidth - 24) / 560, (innerHeight - 24) / 520)}`;
+  const hadBook = document.body.classList.contains('bookopen');
+  document.body.append(veil, card); document.body.classList.add('bookopen'); open = true; sfx(o.bad ? 'bindFail' : 'levelup');
+  // the bars: this fight's part runs in bright gold after the old part (a level-up fills the old level, then shows the new one)
   setTimeout(() => o.rows.forEach((r, i) => {
-    const bar = wrap.querySelector<HTMLElement>(`.rrow[data-i="${i}"] .rbar i`)!;
-    bar.style.width = `${(r.lv1 > r.lv0 ? 1 : r.to) * 100}%`;
-    if (r.lv1 > r.lv0) setTimeout(() => { bar.style.transition = 'none'; bar.style.width = '0%'; void bar.offsetWidth; bar.style.transition = ''; bar.style.width = `${r.to * 100}%`; bar.parentElement!.parentElement!.classList.add('up'); }, 750);
-  }), 250);
+    const old = card.querySelector<HTMLElement>(`.rm[data-i="${i}"] .xb .old`)!, nu = card.querySelector<HTMLElement>(`.rm[data-i="${i}"] .xb .new`)!;
+    if (r.lv1 > r.lv0) {
+      nu.style.width = `${(1 - r.from) * 100}%`;
+      setTimeout(() => { old.style.transition = nu.style.transition = 'none'; old.style.width = '100%'; nu.style.left = '0%'; nu.style.width = '0%'; void nu.offsetWidth; nu.style.transition = ''; nu.style.width = `${r.to * 100}%`; }, 700);
+    } else nu.style.width = `${Math.max(0, r.to - r.from) * 100}%`;
+  }), 300);
   const t0 = performance.now();
-  const close = () => { if (performance.now() - t0 < 500) return; open = false; wrap.remove(); removeEventListener('keydown', key, true); };
+  const close = () => {
+    if (performance.now() - t0 < 500) return;
+    open = false; veil.remove(); card.remove(); if (!hadBook && !document.querySelector('body > .book:not(.rcard)')) document.body.classList.remove('bookopen');
+    removeEventListener('keydown', key, true);
+  };
   const key = (e: KeyboardEvent) => { if (e.code === 'F1' || e.repeat) return; e.stopImmediatePropagation(); e.preventDefault(); close(); };
   addEventListener('keydown', key, true);
-  wrap.addEventListener('click', close);
+  card.addEventListener('click', close); veil.addEventListener('click', close);
 }
