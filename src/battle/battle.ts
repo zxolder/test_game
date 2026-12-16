@@ -399,6 +399,12 @@ export class Battle {
 
   /** set by the world: true between the waves of a ruin trial (no other fight may start then) */
   hold?: () => boolean;
+  /** set by the world: no wild beast comes at you here (next to a ruin you have not lit yet) */
+  safeAt?: (x: number, z: number) => boolean;
+  /** set by the world: true while the ruin trial's last fight (the guardian) is on */
+  trialFinal?: () => boolean;
+  /** 遺跡試煉: per-member rows summed over the waves, shown as one card after the guardian */
+  private trialAcc = new Map<string, Row>();
   challenge(w = this.nearestWild(6)) {
     if (!w || this.active || this.hero.down > 0) return;
     if (!w.trial && this.hold?.()) return;
@@ -866,7 +872,7 @@ export class Battle {
       // tougher regions: creatures come at you
       if (this.cool < 0) {
         const w = this.nearestWild(3.2);
-        if (w && (w.raid || !this.tutCalm?.()) && (w.raid || w.c.species.gait === 'stomp' || zoneAt(w.c.root.position.x, w.c.root.position.z).tier >= 2)) this.challenge(w);
+        if (w && (w.raid || !this.tutCalm?.()) && (w.raid || !this.safeAt?.(p.x, p.z)) && (w.raid || w.c.species.gait === 'stomp' || zoneAt(w.c.root.position.x, w.c.root.position.z).tier >= 2)) this.challenge(w);
       }
       const near = this.tutCalm?.() ? null : this.nearestWild(6), tame = this.wild.list.find(o => o.tame && o.c.root.position.distanceTo(p) < 3);
       this.hint.style.display = near || tame ? '' : 'none'; this.cTag.style.display = 'none';
@@ -1337,14 +1343,19 @@ export class Battle {
       const who = foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || (this.tamedNow ? `締約 ${this.tamedNow.name}` : '（對手全被締約）');
       logAdd({ title: `勝利：${who}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp, res: this.tamedNow && !foes.length ? 'tame' : 'win', exp: xp, sp: this.tamedNow && !foes.length ? this.tamedNow.sp : this.foeSp, kind: this.big === 'lord' || this.big === 'rot' ? 'lord' : undefined });
       // 戰鬥結算 v1: big fights → the card (in cleanup); ordinary ones → the strip + XP bars; night raids → nothing
-      if (this.big) this.pend = { card: { title: this.big === 'lord' ? (this.tamedNow && !foes.some(f => f.wild?.lord) ? '巢主締約' : '巢主擊敗') : this.big === 'trial' ? '試煉完成' : '腐傘之王擊敗', rows }, bars: [] };
+      if (this.big === 'trial') {
+        // one card for the whole trial (12/16 使用者): add this wave up, show it all after the guardian
+        for (const r of rows) { const o = this.trialAcc.get(r.name); this.trialAcc.set(r.name, o ? { ...r, xp: o.xp + r.xp, from: o.from, lv0: o.lv0, dmg: o.dmg + r.dmg } : r); }
+        if (this.trialFinal?.() ?? true) { this.pend = { card: { title: '試煉完成', rows: [...this.trialAcc.values()] }, bars: [] }; this.trialAcc.clear(); } else this.pend = null;
+      } else if (this.big) this.pend = { card: { title: this.big === 'lord' ? (this.tamedNow && !foes.some(f => f.wild?.lord) ? '巢主締約' : '巢主擊敗') : '腐傘之王擊敗', rows }, bars: [] };
       else if (!this.raidFight) this.pend = { strip: xp, bars };
       else this.show('勝利', '');
     } else if (outcome === 'lose') {
+      this.trialAcc.clear();
       if (!this.raidFight) { const fo = this.units.filter(u => u.side === 1); logAdd({ title: `戰敗：${fo.map(f => `${f.c.name} Lv${f.c.level}`).join('、')}`, got: [], xp: members.map(u => { const st = this.stOf(u.member!); return { name: u.member!.nick ?? u.member!.c.name, lv: u.member!.lv, xp: 0, dmg: st.dmg, taken: st.taken, heal: st.heal, sp: u.member!.sp }; }), res: 'lose', exp: 0, sp: this.foeSp, kind: 'loss' }); }
       if (this.units.some(u => u.wild?.rotKing)) this.show('撤退了', '蕈音回到了石圈。明天黃昏前再來（沒有懲罰）');
       else this.wipe(this.heroDown);
-    } else this.toast('撤退了', '#c9bfae');
+    } else { this.trialAcc.clear(); this.toast('撤退了', '#c9bfae'); }
     this.save();
   }
 
@@ -1376,7 +1387,7 @@ export class Battle {
       for (const m of this.party) { m.hp = Math.round(memberStats(m).max * 0.3); m.c.root.position.set(CAMP.x - 3 + Math.random() * 2, 0, CAMP.z + 1.5); }
     } else for (const m of this.party) if (m.hp <= 0) m.hp = 1;
     for (const u of this.units) if (u.cring) { u.cring.removeFromParent(); u.cring.geometry.dispose(); (u.cring.material as THREE.Material).dispose(); u.cring = undefined; }
-    this.units = []; this.active = false; this.arena.visible = false; this.cool = 6;
+    this.units = []; this.active = false; this.arena.visible = false; this.cool = 10;
     const f = this.fresh.filter(m => this.party.includes(m)); this.fresh = [];
     if (f.length) setTimeout(() => this.onFresh?.(f[f.length - 1]), 300);
     this.renderParty(); this.save();

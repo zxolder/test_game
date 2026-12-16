@@ -86,6 +86,10 @@ export class Ruins {
   get open() { return !this.hook || this.lastDay() < this.hook.day(); }
   private run?: { s: Site; wave: number; foes: Wild[] };
   get trialOn() { return !!this.run; }
+  /** the guardian fight (the trial's last) is on */
+  get trialFinal() { return this.run?.wave === 2; }
+  /** next to a ruin not lit yet: wild beasts leave you alone so you can start the trial */
+  safeAt(x: number, z: number) { return this.sites.some(s => !s.lit && Math.hypot(s.x - x, s.z - z) < 14); }
 
   /** set by the world: why no trial can start yet (歐拉 not met, the tutorial not up to the ruin step), or null */
   gate?: () => string | null;
