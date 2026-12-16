@@ -1,3 +1,4 @@
+import { noteDrop } from '../battle/result';
 import * as THREE from 'three';
 import { lmShards } from './landmarks';
 import type { Battle } from '../battle/battle';
@@ -239,6 +240,7 @@ export class Emblem {
   /** the chapter's base health (100 / 150 / 200 / 250); lit ruins add 6% of it each until the chapter boss falls */
   private chBase() { return 100 + 50 * this.cleared; }
   private shardToast(got: number, half: number, merged: number, other: number, why: string) {
+    noteDrop('shard', got, halfUrl);
     this.toastEl?.remove(); const el = this.toastEl = document.createElement('div'); el.className = 'crestToast shardToast'; document.body.appendChild(el);
     this.toastT = performance.now(); this.toastN = 0;
     const pic = merged > 0 ? `<div class="crestmerge" style="background-image:url(${mergeUrl})"></div>` : `<img class="embhalf" src="${halfUrl}" alt="">`;

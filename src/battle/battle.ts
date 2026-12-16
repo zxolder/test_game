@@ -1,4 +1,4 @@
-import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { logAdd, logIcons, xpCut, type LogXp } from '../core/battleLog';
 import { lmOn } from '../world/landmarks';
 import { subs, subOk, TEAM } from '../camp/subs';
 import { hungerMul, feastMul, bowlHTML } from '../camp/feeding';
@@ -62,6 +62,7 @@ const BEATS: Partial<Record<Element, Element[]>> = {
 };
 export const mult = (a: Element, d: Element) => BEATS[a]?.includes(d) ? 1.5 : BEATS[d]?.includes(a) && !(a === 'light' || a === 'dark') ? 0.7 : 1;
 import { lordTitle } from '../world/lordTitle';
+import { collectStart, collectTake, icoRow, icoURL, resultCard, strip, tameStrip, xpBar, type Row } from './result';
 /** a lord's shown title (腐傘之王 brings its own) */
 const ttl = (w: Wild) => w.title ?? lordTitle(w.lord!);
 /** by the camp fire: beasts get back 1% of max health a second (12/16: was 25%, a full heal in 4 s made sleeping pointless; the hero 2%) */
@@ -245,6 +246,15 @@ export class Battle {
   private cool = 0;
   private lastDir = new THREE.Vector3(0, 0, 1);
   private endT = 0;
+  /** 戰鬥結算: damage dealt / taken / healed per beast this fight */
+  private st = new Map<Member, { dmg: number; taken: number; heal: number }>();
+  private stOf(m: Member) { let o = this.st.get(m); if (!o) this.st.set(m, o = { dmg: 0, taken: 0, heal: 0 }); return o; }
+  /** a contract made in this fight (the strip says 締約！ instead) */
+  private tamedNow: { sp: string; name: string } | null = null;
+  /** big fights get the settlement card; night-raid fights get nothing per fight (the morning report sums them) */
+  private big: '' | 'lord' | 'trial' | 'rot' = ''; private raidFight = false;
+  /** what the end of the fight shows, built in finish() and shown in cleanup() once the KO slow-mo is over */
+  private pend: { card?: { title: string; rows: Row[] }; strip?: string; bars: { m: Member; from: number; to: number; up: boolean }[] } | null = null;
   outcome: '' | 'win' | 'lose' | 'flee' = '';
   private log: string[] = [];
   /** The contractor: same rules day and night. Z throws a stone (or swings, with 焰劍斬), foes within 2 m that have
@@ -415,7 +425,9 @@ export class Battle {
     // everyone is on a night post: they leave it to help rather than let you fight alone
     if (!this.units.length) this.party.forEach(m => { if (m.hp > 0 && !m.away && m.post) this.units.push(this.unit(m.c, 0, m.hp, { member: m })); });
     for (const f of foes) { f.battle = true; this.units.push(this.unit(f.c, 1, -1, { wild: f })); }
-    this.active = true; this.outcome = ''; this.vacant = []; for (const u of this.units) if (u.side === 1) dexSee(u.c.species.id); this.log = []; this.koBind = 0; this.unbowed = false; this.onStart?.();
+    this.active = true; this.outcome = ''; this.vacant = []; for (const u of this.units) if (u.side === 1) dexSee(u.c.species.id); this.log = []; this.koBind = 0; this.unbowed = false; this.st.clear(); this.tamedNow = null; collectStart('battle'); this.pend = null;
+    { const fo = this.units.filter(u => u.side === 1); this.big = fo.some(u => u.wild?.rotKing) ? 'rot' : fo.some(u => u.wild?.trial) ? 'trial' : fo.some(u => u.wild?.lord) ? 'lord' : ''; this.raidFight = fo.some(u => u.wild?.raid || u.wild?.shadow) || !!this.isNight?.(); }
+    this.onStart?.();
     { const L = this.units.find(u => u.side === 1 && u.wild?.lord); if (L) this.lordWarn(L); }
     this.arena.visible = true; this.arena.position.set(this.center.x, Creature.ground ? Creature.ground(this.center.x, this.center.z) : 0, this.center.z); this.arena.scale.set(this.R, 0.7, this.R);
     this.show(`遭遇 ${foes.map(f => f.c.name).join('、')}`, foes.length > 1 ? '群體戰' : zoneAt(q.x, q.z).name);
@@ -816,7 +828,7 @@ export class Battle {
       this.fresh.push(m);
       if (w?.lord) this.onLord?.(w, 'contract');
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
-      this.toast(`締約成功！${u.c.name} ${stay ? '先回營地留守' : '加入隊伍'}`, '#ffe7a0');
+      if (stay) this.toast(`${u.c.name} 先回營地留守`, '#ffe7a0'); this.tamedNow = { sp: u.c.species.id, name: u.c.name };
       this.renderParty(); this.save();
     }
   }
@@ -1130,7 +1142,7 @@ export class Battle {
       if (kind === 'boss') { u.shield = Math.min(u.max * 0.25, u.shield + u.max * 0.08); for (const o of foes) o.slow = 2; } // shield capped at 25% (numbers line)
     } else if (kind === 'heal') {
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
-      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3.5);
+      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3.5, u);
     } else if (kind === 'chain') {
       let prev = u, hitN = 0;
       for (const o of foes.sort((x, y) => at(x).distanceTo(at(t)) - at(y).distanceTo(at(t)))) {
@@ -1150,7 +1162,7 @@ export class Battle {
       const d = this.damage(u, t, u.atk * 2, true); this.heal(u, d * 0.3);
     } else if (kind === 'teamheal') {
       this.ring(at(u), col, 3);
-      for (const a of allies) this.heal(a, u.atk * 1.2);
+      for (const a of allies) this.heal(a, u.atk * 1.2, u);
       this.damage(u, t, u.atk, true);
     } else if (kind === 'slow') {
       this.ring(at(t), col, 1.4); this.damage(u, t, u.atk * 1.5, true); t.slow = 3; this.float(t, '減速', col);
@@ -1168,7 +1180,7 @@ export class Battle {
       this.sparks(at(u), col, 0.4); u.c.root.position.set(p.x - back.x * 0.8, p.y, p.z - back.z * 0.8); u.target = v;
       this.damage(u, v, u.atk * 2.5, true);
     } else if (kind === 'song') {
-      this.ring(at(u), col, 3); for (const a of allies) { a.regen = 5; this.heal(a, a.max * 0.15); } this.float(u, '全隊回復', '#7cff8a');
+      this.ring(at(u), col, 3); for (const a of allies) { a.regen = 5; this.heal(a, a.max * 0.15, u); } this.float(u, '全隊回復', '#7cff8a');
     } else if (kind === 'flamewing') {
       // a sweeping flaming slash around her, and the team is fired up for a while
       this.ring(at(u), col, 2.8);
@@ -1182,7 +1194,7 @@ export class Battle {
     } else if (kind === 'vine') {
       // 藤縛: heal the most hurt ally (×3.0), hit the target ×1.0 and root it for 2 s
       const a = allies.sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
-      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3);
+      this.ring(at(a), col, 1.2); this.heal(a, u.atk * 3, u);
       this.ring(at(t), col, 1.2);
       this.later(0.3, () => { if (!t.alive) return; this.damage(u, t, u.atk, true); if (t.alive) { t.stun = Math.max(t.stun, 2); this.float(t, '定身', col); } });
     } else if (kind === 'cloudchain') {
@@ -1217,6 +1229,7 @@ export class Battle {
     if (t.side === 0) dmg = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_cover') && t.c.root.position.distanceTo(this.player.p) < 5 ? 0.91 : 1) * (perk('n_lamp') && this.isNight?.() ? 0.92 : 1))); // 調和 / 掩護 / 夜燈
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u;
+    if (u.member) this.stOf(u.member).dmg += dmg; if (t.member) this.stOf(t.member).taken += dmg;
     if (t.undying) t.hp = Math.max(1, t.hp);
     if (t.wild?.rotKing && !t.wave && t.hp > 0 && t.hp <= t.max * 0.7) { t.wave = true; this.rotWave(t); }
     if (t.wild?.lord && !t.phase2 && t.hp > 0 && t.hp <= t.max * 0.5) this.lordPhase2(t); t.mana = Math.min(100, t.mana + (t.side === 1 ? hitEnergy(t as Unit & { hitWin?: number; hitE?: number }) : 8 * (t.cm?.energy ?? 1))); sfx(crit ? 'crit' : 'hit');
@@ -1280,8 +1293,9 @@ export class Battle {
       this.toast(`${v.who} 倒下，${m.c.name} 上場`, '#ffe7a0'); this.renderParty();
     }
   }
-  private heal(t: Unit, amt: number) {
+  private heal(t: Unit, amt: number, by: Unit = t) {
     const a = Math.round(Math.min(t.max - t.hp, amt * this.healMul)); if (a <= 0) return;
+    if (by.member) this.stOf(by.member).heal += a;
     t.hp += a; this.float(t, `+${a}`, '#7cff8a');
   }
 
@@ -1296,16 +1310,19 @@ export class Battle {
       const foes = this.units.filter(u => u.side === 1 && !u.alive && u.wild);
       const lines: string[] = [];
       let xpShown = 0;
-      const logXp: LogXp[] = [];
+      const logXp: LogXp[] = [], rows: Row[] = [], bars: { m: Member; from: number; to: number; up: boolean }[] = [];
+      const frac = (m: Member) => m.lv >= MAX_LV ? 1 : m.xp / xpNeed(m.lv, m);
       for (const u of members) {
-        const m = u.member!;
-        if (!u.alive) { logXp.push({ name: m.nick ?? m.c.name, lv: m.lv, xp: 0, note: '倒下了，沒有經驗' }); continue; }
+        const m = u.member!, st = this.stOf(m);
+        if (!u.alive) { logXp.push({ name: m.nick ?? m.c.name, lv: m.lv, xp: 0, note: '倒下了，沒有經驗', dmg: st.dmg, taken: st.taken, heal: st.heal }); rows.push({ sp: m.sp, name: m.nick ?? m.c.name, xp: 0, from: frac(m), to: frac(m), lv0: m.lv, lv1: m.lv, dmg: st.dmg }); continue; }
         const xp = Math.round(foes.reduce((s, f) => s + xpFor(m.lv, f.c.level, f.c.species.rarity ?? 0), 0) * (perk('k_friend') ? 0.7 : 1)); // 萬獸之友: knock-outs give 30% less
-        const cuts = [...new Set(foes.map(f => xpCut(m.lv, f.c.level)).filter(Boolean))], lv0 = m.lv;
+        const cuts = [...new Set(foes.map(f => xpCut(m.lv, f.c.level)).filter(Boolean))], lv0 = m.lv, f0 = frac(m);
         if (perk('k_friend')) cuts.push('萬獸之友 −30%');
         xpShown = Math.max(xpShown, xp);
         lines.push(...grantXp(m, xp));
-        logXp.push({ name: m.nick ?? m.c.name, lv: lv0, xp, up: m.lv > lv0 ? m.lv : undefined, note: cuts.join('、') || undefined });
+        logXp.push({ name: m.nick ?? m.c.name, lv: lv0, xp, up: m.lv > lv0 ? m.lv : undefined, note: cuts.join('、') || undefined, dmg: st.dmg, taken: st.taken, heal: st.heal });
+        rows.push({ sp: m.sp, name: m.nick ?? m.c.name, xp, from: f0, to: frac(m), lv0, lv1: m.lv, dmg: st.dmg });
+        if (xp > 0) bars.push({ m, from: f0, to: frac(m), up: m.lv > lv0 });
       }
       const xp = xpShown;
       if (lines.length) setTimeout(() => sfx('levelup'), 500);
@@ -1317,9 +1334,14 @@ export class Battle {
       for (const f of foes) if (f.wild?.lord) dropLines.push(...(this.onLord?.(f.wild, 'ko') ?? []));
       const trial = foes.some(f => f.wild?.trial), berries = !trial && Math.random() < 0.3 ? 1 : 0, crystals = trial ? 0 : foes.filter(u => Math.random() < (u.c.level >= 5 ? 0.15 : 0.08)).length;
       if (berries) this.explore.give('berry', berries); if (crystals) this.explore.give('crystal', crystals);
-      logAdd({ title: `勝利：${foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || '（對手全被締約）'}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp });
-      this.show('勝利', [`經驗最多 +${xp}`, berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines, ...lines].filter(Boolean).join(' · '));
+      const who = foes.map(f => `${f.c.name} Lv${f.c.level}`).join('、') || (this.tamedNow ? `締約 ${this.tamedNow.name}` : '（對手全被締約）');
+      logAdd({ title: `勝利：${who}`, got: [berries ? `漿果 +${berries}` : '', crystals ? `晶石 +${crystals}` : '', ...dropLines].filter(Boolean), xp: logXp, res: 'win', exp: xp, kind: this.big === 'lord' || this.big === 'rot' ? 'lord' : undefined });
+      // 戰鬥結算 v1: big fights → the card (in cleanup); ordinary ones → the strip + XP bars; night raids → nothing
+      if (this.big) this.pend = { card: { title: this.big === 'lord' ? (this.tamedNow && !foes.some(f => f.wild?.lord) ? '巢主締約' : '巢主擊敗') : this.big === 'trial' ? '試煉完成' : '腐傘之王擊敗', rows }, bars: [] };
+      else if (!this.raidFight) this.pend = { strip: xp > 0 ? `<b>+${xp} EXP</b>` : '', bars };
+      else this.show('勝利', '');
     } else if (outcome === 'lose') {
+      if (!this.raidFight) { const fo = this.units.filter(u => u.side === 1); logAdd({ title: `戰敗：${fo.map(f => `${f.c.name} Lv${f.c.level}`).join('、')}`, got: [], xp: members.map(u => { const st = this.stOf(u.member!); return { name: u.member!.nick ?? u.member!.c.name, lv: u.member!.lv, xp: 0, dmg: st.dmg, taken: st.taken, heal: st.heal }; }), res: 'lose', exp: 0, kind: 'loss' }); }
       if (this.units.some(u => u.wild?.rotKing)) this.show('撤退了', '蕈音回到了石圈。明天黃昏前再來（沒有懲罰）');
       else this.wipe(this.heroDown);
     } else this.toast('撤退了', '#c9bfae');
@@ -1358,6 +1380,14 @@ export class Battle {
     const f = this.fresh.filter(m => this.party.includes(m)); this.fresh = [];
     if (f.length) setTimeout(() => this.onFresh?.(f[f.length - 1]), 300);
     this.renderParty(); this.save();
+    const got = collectTake('battle'), pd = this.pend; this.pend = null;
+    if (pd) logIcons(got.map(g => [g.img ?? icoURL(g.id), g.n]));
+    if (pd?.card) resultCard({ title: pd.card.title, loot: got, rows: pd.card.rows });
+    else if (pd) {
+      if (this.tamedNow) tameStrip(this.tamedNow.sp, this.tamedNow.name, this.player.p);
+      const html = `${pd.strip ?? ''}${icoRow(got)}`; if (html) strip(html, this.player.p);
+      for (const b of pd.bars) xpBar(b.m.c.root.position, b.m.c.height, b.from, b.to, b.up, b.m.seed);
+    }
     this.onEnd?.(lose ? 'lose' : out);
   }
 
@@ -1374,7 +1404,7 @@ export class Battle {
     const h = this.hero;
     this.panel.innerHTML = '<div class="ptitle">隊伍</div>' + `<div class="pm hero ${h.hp <= 0 || h.down > 0 ? 'down' : ''}"><div>主角${this.heroTag?.() ?? ''} <small>${Math.ceil(h.hp)} / ${h.max}</small></div><div class="hp"><i style="width:${(h.hp / h.max) * 100}%"></i></div></div>` + this.party.filter(m => (!m.stay || m.joined || this.units.some(u => u.member === m && u.side === 0)) && !m.away).map(m => {
       const s = memberStats(m), el = ELEMENT_INFO[spById(m.sp).element];
-      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small>${bowlHTML(m)}</div>
+      return `<div class="pm ${m.hp <= 0 ? 'down' : ''}" data-seed="${m.seed}"><div><i style="background:${el.color}"></i>${m.nick ?? m.c.name} <small>Lv${m.lv}</small>${bowlHTML(m)}</div>
         <div class="hp"><i style="width:${Math.max(0, m.hp / s.max) * 100}%"></i></div>
         <div class="xp"><i style="width:${m.lv >= MAX_LV ? 100 : (m.xp / xpNeed(m.lv, m)) * 100}%"></i></div></div>`;
     }).join('');

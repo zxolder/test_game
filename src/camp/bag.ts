@@ -1,3 +1,4 @@
+import { noteDrop } from '../battle/result';
 import { dockPop } from '../core/dock';
 import { addBond, type Battle } from '../battle/battle';
 import { Explore, RES_INFO, Res } from '../world/explore';
@@ -81,7 +82,7 @@ export class Bag {
   /** Add dropped materials; returns how many actually fit. */
   addLoot(id: string, n: number) {
     const have = this.loot[id] ?? 0, got = Math.max(0, Math.min(n, this.cap() - have));
-    this.loot[id] = have + got; this.save(); if (this.open) this.render(); if (got) this.pop();
+    this.loot[id] = have + got; this.save(); if (this.open) this.render(); if (got) this.pop(); noteDrop(id, got);
     return got;
   }
   spendLoot(id: string, n: number) { this.loot[id] = Math.max(0, (this.loot[id] ?? 0) - n); this.save(); if (this.open) this.render(); }

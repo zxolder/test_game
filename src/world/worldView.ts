@@ -1,3 +1,4 @@
+import { resultCam } from '../battle/result';
 import { mountDock } from '../core/dock';
 import { mountBook } from '../core/book';
 import { weather, type Weather } from './weather';
@@ -35,7 +36,7 @@ import { inside } from './island';
 import { CAMP } from './zones';
 import { closeDex, dexOpen, openDex } from '../camp/dexView';
 /** windows that stop game time while open (building card/menus, B panel, overview, bag, crest board, quests, log) */
-const PAUSE_WIN = '.bldcard, .menu, .bpanel, .roster, .bag, .crest, .qpanel, .logp, .bcard-wrap';
+const PAUSE_WIN = '.rcard-wrap, .bldcard, .menu, .bpanel, .roster, .bag, .crest, .qpanel, .logp, .bcard-wrap';
 import { logClock, mountQuickbar, toggleLog } from '../core/battleLog';
 import { SINK_R } from './sink';
 import { toast } from '../core/toast';
@@ -63,7 +64,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const player = new Player(scene);
   const wild = new Wildlife(scene, terrain);
   const explore = new Explore(scene, terrain, wild);
-  const battle = new Battle(scene, wild, explore, player); battle.cam = camera; battle.mfx.cam = camera;
+  const battle = new Battle(scene, wild, explore, player); battle.cam = camera; battle.mfx.cam = camera; resultCam(camera);
   battle.onStart = () => tipHold('battle');
   const hinted = new Set(seenTips()); // first-time battle hints, checked every frame so kept in memory
   battle.onHint = k => { if (tipHeld() || hinted.has('b_' + k) || document.body.classList.contains('talking')) return; hinted.add('b_' + k); tipOnce('b_' + k, 'side'); }; // first fight: a short card that stops time until read

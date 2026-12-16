@@ -1,3 +1,4 @@
+import { noteDrop } from '../battle/result';
 import { drawFlankMark } from '../camp/fenceArt';
 import { drawRaidWarn, drawRaidFoe } from '../camp/raidArt';
 import { sunk, sunkEast, sunkWest, SINK_R } from './sink';
@@ -294,7 +295,7 @@ export class Explore {
 
   /** Most of one resource you can carry (the storehouse sets it). */
   cap: () => number = () => 999;
-  give(r: Res, n: number) { this.inv[r] = Math.min(Math.max(this.cap(), this.inv[r]), this.inv[r] + n); store.set('bf.inv', this.inv); this.renderInv(r); }
+  give(r: Res, n: number) { noteDrop(r, Math.min(n, Math.max(0, Math.max(this.cap(), this.inv[r]) - this.inv[r]))); this.inv[r] = Math.min(Math.max(this.cap(), this.inv[r]), this.inv[r] + n); store.set('bf.inv', this.inv); this.renderInv(r); }
   spend(r: Res, n: number) { this.inv[r] -= n; store.set('bf.inv', this.inv); this.renderInv(); }
 
   private renderInv(flash?: Res) {

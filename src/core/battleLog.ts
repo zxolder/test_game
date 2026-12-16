@@ -1,21 +1,29 @@
 /** 紀錄 (O): what each fight gave — drops and every beast's XP, with the low-level XP cut marked. Last 60 entries in bf.log. */
-export interface LogXp { name: string; lv: number; xp: number; up?: number; note?: string }
-export interface LogEntry { day: number; at: string; title: string; got: string[]; xp: LogXp[]; note?: string; /** 手冊第二批 colour band; guessed from the title for old entries */ kind?: Kind }
+export interface LogXp { name: string; lv: number; xp: number; up?: number; note?: string; /** 戰鬥結算 v1: this fight's damage dealt / taken / healed */ dmg?: number; taken?: number; heal?: number }
+export interface LogEntry { day: number; at: string; title: string; got: string[]; xp: LogXp[]; note?: string; /** 手冊第二批 colour band; guessed from the title for old entries */ kind?: Kind; /** fights: result and the best XP */ res?: 'win' | 'lose'; exp?: number; /** the loot as icons [image url, count] */ ico?: [string, number][] }
 type Kind = 'day' | 'lord' | 'night' | 'contract' | 'loss' | 'event';
 
 import { dockPop } from './dock';
 import { iconURL } from '../camp/icons';
 
-const KEY = 'bf.log', MAX = 60;
+const KEY = 'bf.log', MAX = 60, FIGHTS = 20;
 let when = () => ({ day: 1, at: '' });
 /** the camp tells the log what day and time it is */
 export function logClock(f: () => { day: number; at: string }) { when = f; }
 function read(): LogEntry[] { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]'); } catch { return []; } }
 export function logAdd(e: Omit<LogEntry, 'day' | 'at'>) {
   const a = read(); a.unshift({ ...when(), ...e }); a.length = Math.min(a.length, MAX);
+  // 戰鬥結算 v1: the last 20 fights are kept (other entries keep the old limit)
+  let n = 0; for (let i = 0; i < a.length; i++) if (a[i].res && ++n > FIGHTS) a.splice(i--, 1);
   try { localStorage.setItem(KEY, JSON.stringify(a)); } catch { /* ignore */ }
   if (el.isConnected) render();
   btnPop();
+}
+/** the newest fight's loot icons (known only once the fight's drops are all in) */
+export function logIcons(ico: [string, number][]) {
+  const a = read(); if (!a[0]?.res || !ico.length) return;
+  a[0].ico = ico; try { localStorage.setItem(KEY, JSON.stringify(a)); } catch { /* ignore */ }
+  if (el.isConnected) render();
 }
 /** XP cut for a foe below your level (xpFor in battle.ts): text for the log, '' when none */
 export function xpCut(mine: number, foeLv: number) {
@@ -40,14 +48,17 @@ function render() {
   a.forEach((e, i) => {
     const b = `第 ${e.day} 天${night(e) ? '・夜' : ''}`; if (b !== band) { band = b; list += `<div class="lday">${b}</div>`; }
     const k = kindOf(e), ups = e.xp.filter(x => x.up).map(x => `${esc(x.name)} 升到 Lv${x.up}`), sum = [...e.got.map(esc), ...ups].join('・') || (e.xp.length ? `+${Math.max(...e.xp.map(x => x.xp))} exp` : '');
-    list += `<div class="lr ${CLS[k]} ${i === sel ? 'sel' : ''} ${!e.got.length && !ups.length && k === 'day' ? 'dim' : ''}" data-s="${i}"><img src="${iconURL(ICON[k], 2)}" alt=""><div><b>${esc(e.title.replace(/^勝利：/, ''))}</b><small>${sum}</small></div><em>${e.at}</em></div>`;
+    // fights (戰鬥結算 v1): one line — foe, result, EXP, loot icons; the rest only in the detail
+    const fight = e.res ? `<span class="lres ${e.res}">${e.res === 'win' ? '勝' : '敗'}</span>${e.exp ? ` +${e.exp} EXP` : ''} ${(e.ico ?? []).map(([u, n]) => `<span class="rico"><img src="${u}" alt="">×${n}</span>`).join('')}` : '';
+    list += `<div class="lr ${CLS[k]} ${i === sel ? 'sel' : ''} ${!e.res && !e.got.length && !ups.length && k === 'day' ? 'dim' : ''}" data-s="${i}"><img src="${iconURL(ICON[k], 2)}" alt=""><div><b>${esc(e.title.replace(/^(勝利|戰敗)：/, ''))}</b><small>${e.res ? fight : sum}</small></div><em>${e.at}</em></div>`;
   });
   const today = all.filter(e => e.day === (all[0]?.day ?? 0));
   const cnt = (f: F) => all.filter(e => inF(e, f)).length;
   const d = a[sel];
   const detail = d ? `<div class="panel2 detail"><div class="big"><img src="${iconURL(ICON[kindOf(d)], 4)}" alt=""><div><div class="nm" style="font-size:17px">${esc(d.title.replace(/^勝利：/, ''))}</div><span class="chip">第 ${d.day} 天 ${d.at}</span></div></div>
       ${d.got.length ? `<div class="lgot2">${d.got.map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>` : ''}
-      ${d.xp.length ? `<table class="lxp">${d.xp.map(x => `<tr><td>${esc(x.name)}</td><td>Lv${x.lv}${x.up ? ` → <b class="up">Lv${x.up}</b>` : ''}</td><td>+${x.xp}</td></tr>${x.note ? `<tr><td colspan="3" class="cut">${esc(x.note)}</td></tr>` : ''}`).join('')}</table>` : ''}
+      ${d.xp.length ? (d.res ? `<table class="lxp"><tr><th></th><th></th><th>EXP</th><th>傷害</th><th>承受</th><th>治療</th></tr>${d.xp.map(x => `<tr><td>${esc(x.name)}</td><td>Lv${x.lv}${x.up ? ` → <b class="up">Lv${x.up}</b>` : ''}</td><td>+${x.xp}</td><td>${Math.round(x.dmg ?? 0)}</td><td>${Math.round(x.taken ?? 0)}</td><td>${Math.round(x.heal ?? 0)}</td></tr>${x.note ? `<tr><td colspan="6" class="cut">${esc(x.note)}</td></tr>` : ''}`).join('')}</table>`
+        : `<table class="lxp">${d.xp.map(x => `<tr><td>${esc(x.name)}</td><td>Lv${x.lv}${x.up ? ` → <b class="up">Lv${x.up}</b>` : ''}</td><td>+${x.xp}</td></tr>${x.note ? `<tr><td colspan="3" class="cut">${esc(x.note)}</td></tr>` : ''}`).join('')}</table>`) : ''}
       ${d.note ? `<small style="color:#a89878">${esc(d.note)}</small>` : ''}</div>`
     : '<div class="panel2 detail"><p>還沒有紀錄。打贏一場戰鬥後，得到的東西和每隻契獸的經驗會記在這裡。</p></div>';
   el.innerHTML = `<header><h3>戰鬥紀錄</h3><button class="x" data-close>✕</button></header><div class="pg2 lpg">

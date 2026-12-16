@@ -1,4 +1,5 @@
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
+import { collectStart, collectTake, resultCard, type Row } from '../battle/result';
 import { lmOn } from '../world/landmarks';
 import { subs, subOk, TEAM, POST_DAY } from './subs';
 import { PostCard } from './postCard';
@@ -15,7 +16,7 @@ import { HERO, perk } from '../world/heroPerks';
 import { charmMods } from '../battle/charms';
 import { heroHit } from '../world/heroActs';
 const WAR = ['slash', 'drain', 'roll', 'counter', 'whirl'];
-import { hitEnergy, BASE, KIND, Battle, Member, grantXp, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo, lvGap } from '../battle/battle';
+import { hitEnergy, BASE, KIND, Battle, Member, grantXp, xpNeed, MAX_LV, memberStats, mult, spById, statsOf, xpFor, aptitude, stoneAtk, defCut, turnTo, lvGap } from '../battle/battle';
 import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
 import { elMod, weather } from '../world/weather';
@@ -91,6 +92,9 @@ export class Defense {
   rush = false;
   /** tonight has the chapter boss / it has fallen */
   chiefDown = false;
+  /** 戰鬥結算 v1: the boss night's damage dealt / taken per beast */
+  private nst = new Map<Member, { dmg: number; taken: number }>();
+  private nstOf(m: Member) { let o = this.nst.get(m); if (!o) this.nst.set(m, o = { dmg: 0, taken: 0 }); return o; }
   /** the boss night: raiders that reach the fire hit it instead of stealing; at 0 the night is lost */
   fireMax = 100; fireHp = 100; private fireOut = false;
   private fireBar = Object.assign(document.createElement('div'), { className: 'firebar' });
@@ -465,11 +469,11 @@ export class Defense {
   /** A released beast leaves its night post. */
   forget(m: Member) { for (const sl of this.slots) if (sl.member === m) sl.member = undefined; m.post = undefined; m.roam = false; this.savePosts(); }
   start() {
-    subs.used.clear(); this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false;
+    subs.used.clear(); this.active = true; this.wave = -1; this.waveT = 2; this.waveAge = 0; this.rush = false; this.chiefDown = false; this.nst.clear();
     this.fireHp = this.fireMax; this.fireOut = false;
     // charms: an opening shield (roll) and a fresh 苔丘之印 budget for the night
     for (const m of this.battle.party) { const cm = charmMods(m); if (cm.shield) m.shield = Math.max(m.shield ?? 0, memberStats(m).max * cm.shield); (m as Member & { regenUsed?: number }).regenUsed = 0; const nm = m as NightM; nm.nmana = cm.manaStart; nm.ncharge = 0; nm.nslow = nm.nweak = nm.nstun = 0; }
-    if (this.chiefNight) { this.drawFire(); document.body.appendChild(this.fireBar); } else this.fireBar.remove();
+    if (this.chiefNight) { this.drawFire(); document.body.appendChild(this.fireBar); collectStart('night'); } else this.fireBar.remove();
   }
   get left() { return this.foes.filter(f => f.alive).length + this.queue.length; }
   get done() { return this.active && this.wave >= this.plan.length - 1 && this.left === 0; }
@@ -477,6 +481,16 @@ export class Defense {
   /** Dawn: clear whatever is left, broken fences stay broken. */
   morning() {
     const t = this.tally;
+    // 戰鬥結算 v1: the boss night ends with the settlement card, held or lost
+    if (this.chiefNight) {
+      const got = collectTake('night'), frac = (m: Member) => m.lv >= MAX_LV ? 1 : m.xp / xpNeed(m.lv, m);
+      const rows: Row[] = this.battle.party.filter(m => this.nst.has(m) || t.xp.has(String(m.seed))).map(m => {
+        const x = t.xp.get(String(m.seed)), to = frac(m), up = !!x?.up;
+        return { sp: m.sp, name: m.nick ?? m.c.name, xp: x?.xp ?? 0, from: up ? 0 : Math.max(0, to - (x?.xp ?? 0) / xpNeed(m.lv, m)), to, lv0: x?.lv ?? m.lv, lv1: m.lv, dmg: this.nst.get(m)?.dmg ?? 0 };
+      });
+      const lost = !this.chiefDown;
+      setTimeout(() => resultCard({ title: lost ? '營火被撲滅' : '首領夜守住', bad: lost, loot: got, rows }), 1200);
+    }
     if (t.ko || t.xp.size) logAdd({ title: `夜襲：擊退 ${t.ko} 隻`, got: [...t.got].map(([k, n]) => `${k} +${n}`), xp: [...t.xp.values()].map(({ cuts, ...x }) => ({ ...x, note: [...cuts].join('、') || undefined })), note: '夜裡擊退敵人時，經驗給出手的防守點契獸；主角帶著的隊伍則全隊都有' });
     this.tally = { ko: 0, got: new Map(), xp: new Map() };
     this.unbowed = false; this.rush = false; this.fireBar.remove();
@@ -583,7 +597,7 @@ export class Defense {
     // your stone or sword during a wind-up cancels the skill (same as day)
     if (from === '主角' && f.charge && f.charge > 0) { f.charge = 0; f.mana = 0; this.float(f.c.root.position, f.c.height + 0.5, '打斷！', '#9ff0ff'); }
     if (f.shield && f.shield > 0) { const a = Math.min(f.shield, dmg); f.shield -= a; dmg -= a; if (dmg <= 0) { this.float(f.c.root.position, f.c.height, '格擋', '#bfe6ff'); return; } }
-    f.hp -= dmg; f.hit = 1; f.c.flash(); sfx('hit');
+    f.hp -= dmg; f.hit = 1; f.c.flash(); sfx('hit'); if (by && from !== '反彈') this.nstOf(by).dmg += dmg;
     if (f.boss && !f.p2 && f.hp > 0 && f.hp <= f.max * 0.5) this.chiefRage(f); f.mana = Math.min(100, (f.mana ?? 0) + hitEnergy(f as Foe & { hitWin?: number; hitE?: number }));
     if (by && cm && from !== '反彈' && !skill) {
       if (cm.drain && KIND[by.sp] !== 'drain' && by.hp > 0) by.hp = Math.min(memberStats(by).max, by.hp + dmg * cm.drain); // 螢傘之印
@@ -791,7 +805,7 @@ export class Defense {
             if (cm.reflect && !ranged && f.alive) this.hurtFoe(f, dmg * cm.reflect / Math.max(0.2, defCut(f.c.level, f.def)), 'none', '反彈', m); // 崖鉗之印
             let d = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_lamp') ? 0.92 : 1) * (perk('n_cover') && Math.hypot(m.c.root.position.x - this.player.p.x, m.c.root.position.z - this.player.p.z) < 5 ? 0.91 : 1))); // 調和/夜燈/掩護; 守護 shield soaks it first
             if (m.shield) { const a = Math.min(m.shield, d); m.shield -= a; d -= a; if (d <= 0) { this.float(m.c.root.position, m.c.height, '格擋', '#bfe6ff'); return; } }
-            m.hp = Math.max(0, m.hp - d); m.c.act(m.hp > 0 ? 'hurt' : 'down');
+            m.hp = Math.max(0, m.hp - d); m.c.act(m.hp > 0 ? 'hurt' : 'down'); this.nstOf(m).taken += d;
             if (m.hp <= 0 && perk('n_unbowed') && !this.unbowed) { this.unbowed = true; m.hp = memberStats(m).max * 0.2; m.c.stand(); this.float(m.c.root.position, m.c.height + 0.3, '不屈！', '#ffb070'); } // once a night this.float(m.c.root.position, m.c.height, `-${d}`, '#ff8a7a'); this.battle.renderParty();
             if (m.hp <= 0) this.onBeastDown?.(m); // the bench (subs) carries it to the fire and sends someone in
     }
