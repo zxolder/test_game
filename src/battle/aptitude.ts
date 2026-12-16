@@ -15,5 +15,9 @@ export function aptitude(seed: number, boost = 1) {
 }
 /** Grade letter for an aptitude (old saves are cut by the same bounds, never re-rolled). */
 export const gradeOf = (apt: number) => apt < 0.97 ? 'C' : apt < 1.03 ? 'B' : apt < 1.08 ? 'A' : 'S';
+/** 異色 (shiny): at least A, S one time in four (12/16 異色優勢). */
+export function shinyAptitude(seed: number) { const G = GRADES[h01(seed, 2) < 0.25 ? 3 : 2]; return G.lo + (G.hi - G.lo) * h01(seed, 1); }
+/** a shiny below A is lifted to its shiny roll; anything else stays */
+export const shinyFloor = (apt: number, seed: number, shiny: boolean) => shiny && apt < 1.03 ? shinyAptitude(seed) : apt;
 /** Nest lords: A 70% / S 30%. */
 export function lordAptitude(r = Math.random(), k = Math.random()) { const G = GRADES[r < 0.7 ? 2 : 3]; return G.lo + (G.hi - G.lo) * k; }

@@ -5,7 +5,7 @@ import { hungerMul, feastMul, bowlHTML } from '../camp/feeding';
 import * as THREE from 'three';
 import { Creature } from '../creatures/creature';
 import { ELEMENT_INFO, Element, FORM_MULT, RARITY, SPECIES, Species } from '../creatures/species';
-import { dexGot, dexKo, dexSee } from '../dex';
+import { dexGot, dexKo, dexSee, dexShiny } from '../dex';
 import { blocked } from '../world/collision';
 import type { Explore } from '../world/explore';
 import type { Wild, Wildlife } from '../world/wildlife';
@@ -75,7 +75,7 @@ const squash = (g: THREE.Object3D, b: number, h: number) => { const k = Math.min
 import { MissileFx, type Missile } from './missile';
 import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
-import { aptitude, GRADES, gradeOf } from './aptitude';
+import { aptitude, GRADES, gradeOf, shinyFloor } from './aptitude';
 import { heroHit } from '../world/heroActs';
 import { charmMods, rareName, type CharmKind, type CharmMods, type RareCharm } from './charms';
 export type { RareCharm } from './charms';
@@ -333,6 +333,7 @@ export class Battle {
   private addMember(d: MemberData, at: THREE.Vector3, c?: Creature) {
     const sp = spById(d.sp); if (d.apt != null) d.apt = clampApt(d.apt);
     c ??= new Creature(sp, { level: d.lv, seed: d.seed, shiny: d.shiny, form: d.form });
+    if (d.shiny) { dexShiny(d.sp); if (d.apt != null) d.apt = shinyFloor(d.apt, d.seed, true); }
     if (!c.root.parent) { c.root.position.set(at.x + Math.random() * 2 - 1, 0, at.z + 1.5); this.scene.add(c.root); }
     const m: Member = { ...d, c, speed: 0 };
     if (m.hp < 0) m.hp = memberStats(m).max;

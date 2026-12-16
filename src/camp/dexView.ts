@@ -6,7 +6,7 @@ import { BASE, KIND, mult } from '../battle/battle';
 import { TABLE } from '../world/wildlife';
 import { BIOMES, type BiomeId } from '../world/zones';
 import { INGREDIENT, likeHTML } from '../cooking';
-import { dexGotCount, dexKoN, dexState, dexTamedN } from '../dex';
+import { dexGotCount, dexKoN, dexShinyHas, dexState, dexTamedN } from '../dex';
 import { drawSprite, SKILL_TEXT } from './beastCard';
 import { LORE } from './dexLore';
 import { iconURL } from './icons';
@@ -97,7 +97,7 @@ class DexView {
     if (this.page) return this.detail(SPECIES.find(s => s.id === this.page)!);
     const by = (s: Species) => s.rarity ?? 0;
     const cnt = [0, 1, 2, 3].map(r => { const all = WILD.filter(s => by(s) === r); return `<span style="color:${RARITY[r].color}">${RARITY[r].name} <b>${all.filter(s => dexState(s.id) === 2).length}/${all.length}</b></span>`; }).join('');
-    const seen = WILD.filter(s => dexState(s.id) >= 1).length, got = WILD.filter(s => dexState(s.id) === 2).length;
+    const shy = WILD.filter(s => dexShinyHas(s.id)).length, seen = WILD.filter(s => dexState(s.id) >= 1).length, got = WILD.filter(s => dexState(s.id) === 2).length;
     this.list = WILD.filter(s => (!this.fEl || s.element === this.fEl) && (!this.fZone || zonesOf(s.id).includes(this.fZone)))
       .sort((a, b) => by(a) - by(b) || ELS.indexOf(a.element) - ELS.indexOf(b.element));
     this.sel = Math.max(0, Math.min(this.sel, this.list.length - 1));
@@ -105,14 +105,14 @@ class DexView {
     this.el.innerHTML = `<header><h3>圖鑑</h3><button class="x" data-close>✕</button></header><div class="pg2 dpg">
       <div class="sub"><h4>屬性</h4><span data-fel="" class="${this.fEl ? '' : 'on'}">全部<b>${WILD.length}</b></span>${ELS.map(e => `<span data-fel="${e}" class="${this.fEl === e ? 'on' : ''}"><em style="color:${ELEMENT_INFO[e].color};font-style:normal">${ELEMENT_INFO[e].name}</em><b>${n(s => s.element === e)}</b></span>`).join('')}
         <h4 style="margin-top:8px">地區</h4><span data-fz="" class="${this.fZone ? '' : 'on'}">全部地區</span>${(Object.keys(BIOMES) as BiomeId[]).map(z => `<span data-fz="${z}" class="${this.fZone === z ? 'on' : ''}">${BIOMES[z].name}<b>${n(s => zonesOf(s.id).includes(z))}</b></span>`).join('')}</div>
-      <div class="dmid"><div class="res dcnt">${cnt}<span style="margin-left:auto">見過 <b>${seen}</b>・締約 <b>${got}</b> / ${WILD.length}</span></div><div class="dgrid"></div></div>
+      <div class="dmid"><div class="res dcnt">${cnt}<span style="margin-left:auto">見過 <b>${seen}</b>・締約 <b>${got}</b> / ${WILD.length}</span><span class="dshy" title="締約過的異色物種">${shy === WILD.length ? '<em>虹影收藏家</em>' : ''}✦ 異色 <b>${shy}/${WILD.length}</b></span></div><div class="dgrid"></div></div>
       <div class="panel2 detail"></div></div>`;
     const grid = this.el.querySelector('.dgrid')!;
     this.list.forEach((s, i) => {
       const st = dexState(s.id), c = document.createElement('div');
       c.className = `dc s${st}`; c.dataset.sp = s.id; c.dataset.i = String(i); c.style.setProperty('--rc', RARITY[by(s)].color);
       c.append(this.sprite(s, st));
-      c.insertAdjacentHTML('beforeend', `<b>${st ? s.name : '？？？'}</b>${st === 2 ? '<i class="got">契</i>' : ''}`);
+      c.insertAdjacentHTML('beforeend', `<b>${st ? s.name : '？？？'}</b>${st === 2 ? '<i class="got">契</i>' : ''}${st ? `<i class="shy${dexShinyHas(s.id) ? ' on' : ''}" title="${dexShinyHas(s.id) ? '異色締約過' : '異色：還沒締約過'}">✦</i>` : ''}`);
       grid.append(c);
     });
     this.pick(this.sel);
@@ -130,10 +130,12 @@ class DexView {
     const known = dexKoN(s.id) >= 1 || st === 2, next = tasks.find(t => !t[1]);
     box.innerHTML = `<div class="big"><span class="bigc"></span><div><div class="nm">${st ? s.name : '？？？'}</div>${st ? `<span class="chip ${s.element}">${ELEMENT_INFO[s.element].name}</span>` : ''}<span class="chip" style="background:${RARITY[r].color};color:#1b140e">${RARITY[r].name}</span>${known && b ? `<span class="chip">${b.range > 2 ? '遠程' : '近戰'}</span>` : ''}</div></div>
       <p>${st ? LORE[s.id]?.entry ?? '' : HINT[s.id] ?? s.habitat ?? ''}</p>
+      ${st ? `<div class="dshycell${dexShinyHas(s.id) ? ' on' : ''}">${dexShinyHas(s.id) ? '<canvas width="64" height="64"></canvas>' : '<span class="q">?</span>'}<span><b>✦ 異色</b><small>${dexShinyHas(s.id) ? '締約過' : '締約異色個體後亮起'}</small></span></div>` : ''}
       ${st ? `<div class="stat"><span>出沒</span><b>${zonesOf(s.id).map(z => BIOMES[z].name).join('、') || s.habitat || '—'}</b>${known ? `<span>剋</span><b>${beats}</b><span>被剋</span><b>${weak}</b>` : ''}${st === 2 ? `<span>喜好</span><b>${likeHTML(s.id)}</b>` : ''}${ing && known ? `<span>掉落</span><b>${ing.name}</b>` : ''}</div>` : ''}
       <div class="rlv"><span>研究 <b>${lv} / ${tasks.length}</b></span><div class="pips">${tasks.map(t => `<i class="${t[1] ? 'on' : ''}"></i>`).join('')}</div><small>${next ? `下一步：${next[0]}` : '研究完成'}</small></div>
       <div class="btns"><span class="wb main" data-sp="${s.id}"><span class="k">F</span> 完整頁</span><span class="wb" data-chart><span class="k">T</span> 相剋表</span></div>`;
     box.querySelector('.bigc')!.append(this.sprite(s, st));
+    { const cv = box.querySelector<HTMLCanvasElement>('.dshycell canvas'); if (cv) drawSprite(cv, s.id, true, 2); }
   }
   private tasks(s: Species): [string, boolean][] {
     const st = dexState(s.id), ko = dexKoN(s.id);
@@ -167,7 +169,8 @@ class DexView {
     const prog = `<div class="rsch"><b>研究等級 ${lv} / ${tasks.length}</b>${done ? '<span class="stamp">研究完成</span>' : ''}<div class="rtasks">${tasks.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}">${ok ? '✓' : '○'} ${t}</span>`).join('')}</div><small>擊倒 ${ko} · 締約 ${dexTamedN(s.id)}</small></div>`;
     const stars = r >= 3 && st < 2 ? `<div class="sky${skyStars().every(Boolean) ? ' all' : ''}">${skyStars().map(on => `<span class="${on ? 'on' : ''}"><img src="${iconURL(on ? 'star_on' : 'star_off', 2)}" alt="★"></span>`).join('')}<small>每達成一個條件亮一顆，4 顆都亮了就可以去了</small></div>` : '';
     this.el.innerHTML = `<header><button data-back>← 圖鑑</button><h3>${st ? s.name : '？？？'}</h3><button class="x" data-close>✕</button></header>
-      <div class="dpage" style="--rc:${RARITY[r].color}"><div class="dside"><div class="pic"></div>${prog}</div><div class="dbody">${body}${stars}</div></div>`;
+      <div class="dpage" style="--rc:${RARITY[r].color}"><div class="dside"><div class="pic"></div>${prog}${st ? `<div class="dshycell${dexShinyHas(s.id) ? ' on' : ''}">${dexShinyHas(s.id) ? '<canvas width="64" height="64"></canvas>' : '<span class="q">?</span>'}<span><b>✦ 異色</b><small>${dexShinyHas(s.id) ? '締約過' : '締約異色個體後亮起'}</small></span></div>` : ''}</div><div class="dbody">${body}${stars}</div></div>`;
     this.el.querySelector('.pic')!.append(this.sprite(s, st));
+    { const cv = this.el.querySelector<HTMLCanvasElement>('.dshycell canvas'); if (cv) drawSprite(cv, s.id, true, 2); }
   }
 }

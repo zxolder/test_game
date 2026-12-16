@@ -1,6 +1,7 @@
 import { noteDrop } from '../battle/result';
 import * as THREE from 'three';
 import { lmShards } from './landmarks';
+import { dexShinyList } from '../dex';
 import type { Battle } from '../battle/battle';
 import { gradeOf } from '../battle/aptitude';
 import { SPECIES } from '../creatures/species';
@@ -96,7 +97,7 @@ const cost = (c: Cell) => c.cost;
 const img = (u: string) => Object.assign(new Image(), { src: u });
 const ICONS = img(skillUrl), SMALLS = img(smallUrl), EMB = img(emblemUrl), NOTABLE = img(notableUrl), KEYS = img(keyUrl);
 
-interface Seen { sp: string[]; ruins: string[]; lords: number; q: number; boss: number; /** 地標碎片 (AN) */ lm?: number }
+interface Seen { sp: string[]; ruins: string[]; lords: number; q: number; boss: number; /** 地標碎片 (AN) */ lm?: number; /** 異色 species contracted (one 碎片 each) */ shiny?: number }
 interface Save { taken: string[]; seen?: Seen }
 const KEY = 'bf.emblem';
 const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d; } catch { return d; } };
@@ -173,10 +174,11 @@ export class Emblem {
       q: Object.values(ch.q ?? {}).filter(o => o?.s === 'done').length,
       boss: localStorage.getItem('bf.ch1') === '1' ? 1 : 0,
       lm: lmShards(),
+      shiny: dexShinyList().length,
     };
   }
   /** 紋章碎片: one per new species, nest lord (once per nest) and commission; two make one point (spec: hero growth v2) */
-  private shards(t = this.s.seen!) { return t.sp.length + t.lords + t.q + (t.lm ?? 0); }
+  private shards(t = this.s.seen!) { return t.sp.length + t.lords + t.q + (t.lm ?? 0) + (t.shiny ?? 0); }
   private earned(t = this.s.seen!) { return Math.floor(this.shards(t) / 2) + t.ruins.length + t.boss * 2; }
   private spent() { return this.s.taken.reduce((a, id) => a + cost(this.cells.get(id)!), 0); }
   free() { return this.earned() - this.spent(); }
@@ -192,6 +194,7 @@ export class Emblem {
     if (now.lords > was.lords) why.push('巢主');
     if (now.q > was.q) why.push('完成委託');
     if ((now.lm ?? 0) > (was.lm ?? 0)) why.push('啟用地標');
+    if ((now.shiny ?? 0) > (was.shiny ?? 0)) why.push('第一次締約異色');
     if (now.boss > was.boss) why.push('章節首領 +2');
     const n = this.earned(now) - this.earned(was);
     this.s.seen = now; this.save();

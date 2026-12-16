@@ -8,7 +8,7 @@ import { blocked } from './collision';
 import { CHUNK, Terrain } from './terrain';
 import { BiomeId, CAMP, biomeAt, zoneAt } from './zones';
 import { weather, isWet } from './weather';
-import { aptitude } from '../battle/aptitude';
+import { aptitude, shinyFloor } from '../battle/aptitude';
 import { dexSee } from '../dex';
 
 // Wild creatures that roam the loaded chunks. Each chunk decides deterministically who lives there.
@@ -86,7 +86,7 @@ export class Wildlife {
           const c = new Creature(sp, { level, seed: seedOf(cx, cz, j ? 100 + i * 4 + j : i), shiny: rng.next() < 0.03 });
           c.root.position.set(bx, 0, bz); c.root.rotation.y = rng.range(0, 6.28);
           this.scene.add(c.root);
-          const w: Wild = { c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: bx, tz: bz, speed: 0, home: biomeAt(bx, bz), apt: aptitude(c.seed, this.boost(biomeAt(bx, bz))), lead: leader };
+          const w: Wild = { c, chunk: key, state: 'idle', t: rng.range(0.5, 3), tx: bx, tz: bz, speed: 0, home: biomeAt(bx, bz), apt: shinyFloor(aptitude(c.seed, this.boost(biomeAt(bx, bz))), c.seed, c.shiny), lead: leader };
           this.list.push(w); if (!j) leader = w;
         }
       }
@@ -125,10 +125,11 @@ export class Wildlife {
 
   /** A beast placed by the world (nest lords and their kin, frogs by rain puddles). */
   spawnAt(sp: Species, level: number, x: number, z: number, o: Partial<Wild> = {}, fog = false): Wild {
-    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), evolved: !!o.lord, ...(fog ? { fog: FOG_HUE[1] } : {}) });
+    // nest lords can come shiny too (3%, same as the wild)
+    const c = new Creature(sp, { level, seed: Math.floor(Math.random() * 1e6), evolved: !!o.lord, shiny: !!o.lord && !o.rotKing && !fog && Math.random() < 0.03, ...(fog ? { fog: FOG_HUE[1] } : {}) });
     c.root.position.set(x, 0, z); c.root.rotation.y = Math.random() * 6.28; this.scene.add(c.root);
     const home = biomeAt(x, z);
-    const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'idle', t: 1 + Math.random() * 2, tx: x, tz: z, speed: 0, home, apt: aptitude(c.seed, this.boost(home)), ...o };
+    const w: Wild = { c, chunk: this.terrain.keyOf(x, z), state: 'idle', t: 1 + Math.random() * 2, tx: x, tz: z, speed: 0, home, apt: aptitude(c.seed, this.boost(home)), ...o }; w.apt = shinyFloor(w.apt!, c.seed, c.shiny);
     this.list.push(w); return w;
   }
 

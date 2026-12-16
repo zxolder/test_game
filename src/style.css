@@ -1609,3 +1609,14 @@ body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius
 .book .lopen td span { display: inline-block; width: 40px; text-align: right; color: #c9b796; } .book .hb { display: inline-block; vertical-align: middle; width: calc(100% - 46px); height: 8px; background: #2a1f16; border-radius: 2px; overflow: hidden; } .book .hb i { display: block; height: 100%; }
 .book .hb.d i { background: #e0703a; } .book .hb.t i { background: #8a8aa8; } .book .hb.h i { background: #6cd46a; }
 .book .ft .r { margin-left: auto; }
+/* 異色 (12/16): dex shiny cell, badge and collector title */
+.book .pg2 .dc .shy { position: absolute; top: 3px; left: 4px; font: 700 11px/14px serif; color: rgba(90,70,50,.35); font-style: normal; }
+.book .pg2 .dc .shy.on { color: #ff9ad0; text-shadow: 0 0 4px #ffd0ec, 0 0 1px #8a2a6a; }
+.dshy { margin-left: 12px; color: #a0527c; }
+.dshy em { font-style: normal; font-weight: 700; margin-right: 8px; padding: 1px 8px; border-radius: 8px; color: #fff; background: linear-gradient(90deg,#ff7a7a,#ffc860,#7ad87a,#6ab0ff,#b07aff); }
+.dshycell { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 4px 8px; border: 1px dashed rgba(120,80,60,.4); border-radius: 6px; opacity: .6; }
+.dshycell.on { opacity: 1; border-style: solid; border-color: #e08ab8; background: rgba(255,200,230,.18); }
+.dshycell canvas { width: 40px; height: 40px; image-rendering: pixelated; }
+.dshycell .q { width: 40px; text-align: center; font: 700 20px serif; color: rgba(90,70,50,.4); }
+.dshycell b { display: block; color: #a0527c; } .dshycell small { opacity: .75; }
+.gradebox .gshy { margin-left: 3px; color: #ff9ad0; font-weight: 700; text-shadow: 0 0 4px #ffd0ec; }

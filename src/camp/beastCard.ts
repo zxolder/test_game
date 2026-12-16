@@ -164,8 +164,8 @@ export class BeastCard {
         <div><div class="row2"><span class="lv">Lv ${m.lv}</span><span class="small">${m.lv >= MAX_LV ? '已滿級' : `到下一級還差 ${xpn - m.xp}`}</span></div><div class="xpbar"><div style="width:${m.lv >= MAX_LV ? 100 : m.xp / xpn * 100}%"></div></div></div>
         <div class="row2"><span class="tip"><span class="small">羈絆</span> <span class="hrt">${[0, 1, 2, 3, 4].map(i => `<span class="${i < hh ? 'f' : ''}">♥</span>`).join('')}</span>
             <span class="tt"><b style="color:#ff8aa0">每顆心：全能力 +2%</b><br>一起出營、派駐、吃料理都會加羈絆（${(m.bond ?? 0) % heartCost(m.sp)}/${heartCost(m.sp)} 到下一顆）。</span></span>
-          <span class="tip gradebox"><span class="small">資質</span><span class="g g${g}">${g}</span>
-            <span class="tt right">個體資質 <b style="color:#ffe7a0">×${apt.toFixed(3)}</b>（生命、攻擊、防禦）<br>${GRADES.map(x => `${x.g} ${x.lo.toFixed(2)}–${x.hi.toFixed(2)}`).join(' · ')}</span></span></div>
+          <span class="tip gradebox"><span class="small">資質</span><span class="g g${g}">${g}</span>${m.shiny ? '<span class="gshy" title="異色：資質至少 A">✦</span>' : ''}
+            <span class="tt right">個體資質 <b style="color:#ffe7a0">×${apt.toFixed(3)}</b>（生命、攻擊、防禦）${m.shiny ? '<br>✦ 異色：資質至少 A，1/4 機會 S' : ''}<br>${GRADES.map(x => `${x.g} ${x.lo.toFixed(2)}–${x.hi.toFixed(2)}`).join(' · ')}</span></span></div>
       </section><section class="bright">
         <div><h3>能力 <small>滿格 = 同等級最強物種</small></h3><div class="stats">${stats}</div>
           <div class="key"><span style="--k:#e4d6b8">本身</span><span style="--k:#e8b048">護符</span><span style="--k:#ff8aa0">羈絆</span><span style="--k:#ff9a4a">料理</span><span style="color:#8ff08a">下一級 +X</span></div></div>

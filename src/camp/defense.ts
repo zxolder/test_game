@@ -46,6 +46,14 @@ const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CAMP.x + x * r, z: CAMP.z + z * r }; };
 export { angOf, at, vec };
 /** 森冠巨龜's body: about 7 m long, so beasts strike its shell edge, not its centre */
+let haloT: THREE.Texture | undefined;
+/** soft radial glow behind a lit enemy (異色微光) */
+function haloTex() {
+  if (haloT) return haloT;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!, r = g.createRadialGradient(32, 32, 4, 32, 32, 31);
+  r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(0.45, 'rgba(255,220,240,0.45)'); r.addColorStop(1, 'rgba(255,200,230,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return haloT = new THREE.CanvasTexture(cv);
+}
 const bodyR = (f: { boss?: boolean }) => f.boss ? 2.8 : 0;
 const START_R = 40, POST_R = 12, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
 const DETECT = 9.5, /** 燈塔 (AN): +1 m */ det = () => DETECT + (lmOn('light') ? 1 : 0), CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
@@ -62,7 +70,7 @@ export function segDist(f: { x: number; z: number; rot: number }, x: number, z: 
   return Math.hypot(x - (f.x + ux * t), z - (f.z + uz * t));
 }
 export const segEnds = (f: { x: number; z: number; rot: number }) => { const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2; return [{ x: f.x - ux * h, z: f.z - uz * h }, { x: f.x + ux * h, z: f.z + uz * h }]; };
-interface Foe { /** 森冠巨龜 second phase (AK) */ p2?: boolean; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
+interface Foe { /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 /** a beast's night state: energy, skill wind-up and the day's status effects (seconds) */
@@ -743,6 +751,13 @@ export class Defense {
       const p = new THREE.Vector3().lerpVectors(s.a, b, Math.min(1, s.t)); p.y += Math.sin(Math.min(1, s.t) * Math.PI) * 0.6; this.battle.mfx.fly(s.m, p, dt);
       if (s.t >= 1) { s.hit(); this.battle.mfx.done(s.m); this.shots.splice(this.shots.indexOf(s), 1); }
     }
+    // 異色微光 (12/16): a shiny standing on a post lights the enemies within 6 m (ranged hits on them +10%), nights only
+    const shy = this.active ? this.slots.filter(s => s.member?.shiny && s.member.hp > 0).map(s => s.member!.c.root.position) : [];
+    for (const f of this.foes) {
+      const lit = f.alive && shy.some(q => Math.hypot(q.x - f.c.root.position.x, q.z - f.c.root.position.z) < 6);
+      if (lit && !f.halo) { f.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: 0xffb0e0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })); const h = Math.min(f.c.height, 3); f.halo.scale.set(h * 1.5, h * 1.5, 1); f.halo.position.y = h * 0.5; f.halo.renderOrder = -1; f.c.root.add(f.halo); }
+      if (f.halo) f.halo.visible = lit; f.lit = lit;
+    }
     for (const f of this.foes) if (f.alive) {
       f.hit = Math.max(0, f.hit - dt * 4);
       const v = f.c.root.position.clone(); v.y += f.c.height + 0.35; v.project(cam);
@@ -799,7 +814,7 @@ export class Defense {
     if (KIND[m.sp] === 'kiln') { if (this.time - (hm.heatT ?? -99) > 5) hm.heat = 0; hk = 1 + Math.min(0.3, (hm.heat ?? 0) * 0.05); hm.heat = (hm.heat ?? 0) + 1; hm.heatT = this.time; }
     // charms at night too (same rules as day): vs boss/頭目, low-health fury, crits
     const cm = charmMods(m), crit = Math.random() < cm.crit;
-    const el = spById(m.sp).element, raw = st.atk * hk * (0.9 + Math.random() * 0.2) * mul * ((mm.nweak ?? 0) > 0 ? 0.65 : 1) * (t.boss || t.elite ? cm.boss : 1) * (m.hp < st.max * 0.3 ? cm.low : 1) * (crit ? 1.6 : 1), ranged = BASE[m.sp].range > 2;
+    const el = spById(m.sp).element, raw = st.atk * hk * (0.9 + Math.random() * 0.2) * mul * ((mm.nweak ?? 0) > 0 ? 0.65 : 1) * (t.boss || t.elite ? cm.boss : 1) * (m.hp < st.max * 0.3 ? cm.low : 1) * (crit ? 1.6 : 1) * (t.lit && BASE[m.sp].range > 2 ? 1.1 : 1), ranged = BASE[m.sp].range > 2;
     if (crit) this.float(t.c.root.position, t.c.height + 0.3, '暴擊', '#ff9a3a');
     if (!high) turnTo(m.c.root, Math.atan2(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z), 1);
     if (ranged) this.fire(pos, 0.6, this.foeAim(t), el, () => { if (t.alive) this.hurtFoe(t, raw, el, m.c.name, m, team); });
