@@ -272,7 +272,20 @@ export class Camp {
     this.plots.push({ id: 'house', x: HOUSE_DOOR.x, z: HOUSE_DOOR.z, rot: 0, lights: [] });
     this.plots.forEach(p => this.build(p));
     // things that hang under the clock (story goal, raid fire bar, placement bar) start where the clock ends
-    new ResizeObserver(() => { const r = this.clock.getBoundingClientRect(); document.documentElement.style.setProperty('--clockb', `${Math.round(r.bottom)}px`); document.documentElement.style.setProperty('--clockw', `${Math.round(r.width)}px`); }).observe(this.clock);
+    // The CSS divides --clockb by --ui because those panels are zoomed. Browsers disagree on what CSS zoom does to
+    // fixed positions (Safari, older Chrome), so the story goal measures where it really landed and fixes the scale.
+    let zk = 1;
+    const hang = () => {
+      const r = this.clock.getBoundingClientRect(), root = document.documentElement.style, ui = (settings.ui ?? 125) / 100;
+      const set = () => { root.setProperty('--clockb', `${Math.round(r.bottom * zk)}px`); root.setProperty('--clockw', `${Math.round(r.width * zk)}px`); };
+      set();
+      const g = document.querySelector<HTMLElement>('.goal');
+      if (!g || g.style.display === 'none') return;
+      const t = parseFloat(getComputedStyle(g).top), T = g.getBoundingClientRect().top;
+      if (t > 20 && T > 0) { const k = ui / (T / t); if (Math.abs(k - zk) > 0.02) { zk = Math.max(0.5, Math.min(2, k)); set(); } }
+    };
+    new ResizeObserver(hang).observe(this.clock);
+    addEventListener('resize', hang); setInterval(hang, 1000);
     this.clock.className = 'clock'; this.prompt.className = 'prompt'; this.fade.className = 'fade';
     document.body.append(this.clock, this.prompt, this.fade);
     addEventListener('keydown', e => {
