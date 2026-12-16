@@ -306,7 +306,9 @@ export class Battle {
     for (const d of store.get<MemberData[]>('bf.party', START)) this.addMember({ ...d, apt: d.apt ?? (store.get('bf.party', null) ? oldAptitude(d.seed) : aptitude(d.seed)), log: d.log ?? { day: 0, place: '', ko: 0, out: 0, boss: 0 } }, player.p);
     addEventListener('keydown', e => {
       if (e.code === 'Space') e.preventDefault();
-      if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else if (this.tutCalm?.()) { if (this.nearestWild(6)) this.toast('先去燈塔找歐拉', '#ffd27a'); } else if (this.tutLock?.() && !this.nearestWild(6)) this.toast('先找頭上有金色箭頭的那隻小契獸', '#ffd27a'); else this.challenge(); }
+      // 12/16 使用者：Z 攻擊和挑戰同鍵會誤引怪 → Z 只攻擊，挑戰改 G（防守點旁的 G 仍是派駐）
+      if (e.code === 'KeyZ') { if (this.active) this.throwStone(); else if (!e.repeat && !this.isNight?.() && this.nearestWild(6) && !this.postNear?.()) this.toast('按 G 挑戰', '#ffe7a0'); }
+      if (e.code === 'KeyG' && !e.repeat && !this.active && !this.postNear?.()) { if (this.tutCalm?.()) { if (this.nearestWild(6)) this.toast('先去燈塔找歐拉', '#ffd27a'); } else if (this.tutLock?.() && !this.nearestWild(6)) this.toast('先找頭上有金色箭頭的那隻小契獸', '#ffd27a'); else this.challenge(); }
       if (e.code === 'KeyC') { if (this.active) this.contract(); else this.adoptNear(); }
       if (e.code === 'KeyX' && this.active) this.finish('flee');
     });
@@ -402,6 +404,8 @@ export class Battle {
   hold?: () => boolean;
   /** set by the world: no wild beast comes at you here (next to a ruin you have not lit yet) */
   safeAt?: (x: number, z: number) => boolean;
+  /** set by the world: standing at a defence post (G assigns there, not challenges) */
+  postNear?: () => boolean;
   /** set by the world: true while the ruin trial's last fight (the guardian) is on */
   trialFinal?: () => boolean;
   /** 遺跡試煉: per-member rows summed over the waves, shown as one card after the guardian */
@@ -878,7 +882,7 @@ export class Battle {
       const near = this.tutCalm?.() ? null : this.nearestWild(6), tame = this.wild.list.find(o => o.tame && o.c.root.position.distanceTo(p) < 3);
       this.hint.style.display = near || tame ? '' : 'none'; this.cTag.style.display = 'none';
       if (tame) this.hint.innerHTML = `<kbd>C</kbd> 締約 ${tame.c.name} Lv${tame.c.level}（霧散後留下來的，不用打）`;
-      else if (near) this.hint.innerHTML = `<kbd>Z</kbd> 挑戰 ${near.c.name} Lv${near.c.level}`;
+      else if (near) this.hint.innerHTML = `<kbd>G</kbd> 挑戰 ${near.c.name} Lv${near.c.level}`;
       // camp heals, the field slowly regenerates
       const atCamp = Math.hypot(p.x - CAMP.x, p.z - CAMP.z) < 12;
       let changed = false;

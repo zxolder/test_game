@@ -108,7 +108,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   ruins.gate = () => !metOla() ? '先去燈塔找歐拉（金色光柱）問問這座島的事' : tutorial.ruinGate();
   explore.goal = () => !metOla() ? { x: story.olaAt.x, z: story.olaAt.z, cat: 'npc', icon: 'lighthouse', name: '燈塔小屋・歐拉' } : tutorial.mapGoal();
   battle.hold = () => ruins.trialOn;
-  battle.trialFinal = () => ruins.trialFinal; battle.safeAt = (x, z) => ruins.safeAt(x, z);
+  battle.trialFinal = () => ruins.trialFinal; battle.safeAt = (x, z) => ruins.safeAt(x, z); battle.postNear = () => !!camp.defense.nearPost;
   camp.attachHouse(house);
   camp.onNote = t => story.dialog.play([['旁白', t]], [], () => {}, () => {});
   // old house desk: unread diary pages first, otherwise all of them again

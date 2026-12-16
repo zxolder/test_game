@@ -33,7 +33,7 @@ export class Tutorial {
     const { camp, battle, explore } = c;
     this.steps = [
       { id: 'move', day: 1, text: () => `${K('W')}${K('A')}${K('S')}${K('D')} 移動，拖曳滑鼠或 ${K('E')} 轉視角。往金色光柱走，去找燈塔的歐拉`, done: () => c.story.seen('c1_ola_meet') },
-      { id: 'fight', day: 1, enter: t => t.spawnFoe(), text: () => this.hint || `附近有一隻落單的小契獸。靠近牠按 ${K('Z')} 挑戰`, done: t => t.foeGone() },
+      { id: 'fight', day: 1, enter: t => t.spawnFoe(), text: () => this.hint || `附近有一隻落單的小契獸。靠近牠按 ${K('G')} 挑戰`, done: t => t.foeGone() },
       { id: 'gather', day: 1, enter: t => { t.got = { wood: 0, stone: 0 }; t.last = { wood: explore.inv.wood, stone: explore.inv.stone }; },
         text: () => `按 ${K('F')} 採集　木材 ${Math.min(3, this.got.wood)}/3　石材 ${Math.min(3, this.got.stone)}/3`, done: t => t.got.wood >= 3 && t.got.stone >= 3 },
       { id: 'tame', day: 1, enter: t => { t.spawnFoe(); camp.toast('又一隻小契獸出現了，這次把牠收為夥伴', '#ffe7a0'); if (explore.inv.berry < 1) explore.give('berry', 1); t.partyN = battle.party.length; },

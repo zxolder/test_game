@@ -22,7 +22,7 @@ import { sfx } from '../core/sfx';
 import type { Explore, Res } from '../world/explore';
 import { elMod, weather } from '../world/weather';
 import type { Terrain } from '../world/terrain';
-import { addCollider, dropColliders } from '../world/collision';
+import { addCollider, blocked, dropColliders } from '../world/collision';
 import { buildFenceSegment } from './fenceArt';
 import { iconURL } from './icons';
 import { CAMP } from '../world/zones';
@@ -70,7 +70,7 @@ export function segDist(f: { x: number; z: number; rot: number }, x: number, z: 
   return Math.hypot(x - (f.x + ux * t), z - (f.z + uz * t));
 }
 export const segEnds = (f: { x: number; z: number; rot: number }) => { const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2; return [{ x: f.x - ux * h, z: f.z - uz * h }, { x: f.x + ux * h, z: f.z + uz * h }]; };
-interface Foe { /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
+interface Foe { /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; /** which way it steps round a wall */ side?: number; stuck?: number; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 /** a beast's night state: energy, skill wind-up and the day's status effects (seconds) */
@@ -1046,7 +1046,19 @@ export class Defense {
       // walk: to the building first, then on to the fire
       if (f.goal && Math.hypot(f.goal.x - pos.x, f.goal.z - pos.z) < 1.8) f.goal = undefined;
       const gx = f.goal?.x ?? CAMP.x, gz = f.goal?.z ?? CAMP.z, dx = gx - pos.x, dz = gz - pos.z, dl = Math.hypot(dx, dz) || 1;
-      const sw = f.slow && f.slow > 0 ? 0.7 : 1, nx = pos.x + dx / dl * dt * WALK * sw, nz = pos.z + dz / dl * dt * WALK * sw;
+      const sw = f.slow && f.slow > 0 ? 0.7 : 1, step = dt * WALK * sw; let nx = pos.x + dx / dl * step, nz = pos.z + dz / dl * step;
+      // houses and buildings are solid (12/16 使用者：夜襲的敵人會穿過房子): turn aside along the wall, keeping one side so it does not dither
+      const fr = f.boss ? 1.2 : 0.35;
+      if (blocked(nx, nz, 0, fr)) {
+        if (f.goal && Math.hypot(f.goal.x - pos.x, f.goal.z - pos.z) < 5) f.goal = undefined; // reached the building it was going for
+        const a0 = Math.atan2(dz, dx); let ok = false;
+        for (const sd of [f.side ?? (Math.random() < 0.5 ? 1 : -1), -(f.side ?? 1)]) for (const k of [1, 2, 3, 4, 5]) {
+          if (ok) break; const a = a0 + sd * k * 0.5, tx = pos.x + Math.cos(a) * step, tz = pos.z + Math.sin(a) * step;
+          if (!blocked(tx, tz, 0, fr)) { nx = tx; nz = tz; ok = true; f.side = sd; }
+        }
+        // boxed in for 2 s (or spawned inside something): walk on through rather than stand there all night
+        if (!ok) { f.stuck = (f.stuck ?? 0) + dt; if (f.stuck < 2 && !blocked(pos.x, pos.z, 0, fr)) { nx = pos.x; nz = pos.z; } } else f.stuck = 0;
+      } else if (f.side && Math.random() < dt * 0.2) f.side = undefined;
       // no way round: a standing fence on the straight line gets hit until it breaks (ranged raiders still shoot over it above)
       const fence = this.fenceBlock(pos.x, pos.z, nx, nz, f.boss ? 1.4 : 0.6);
       f.c.root.rotation.y = Math.atan2(dx, dz);
