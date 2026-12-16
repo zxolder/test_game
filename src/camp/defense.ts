@@ -96,6 +96,7 @@ export class Defense {
   /** tonight has the chapter boss / it has fallen */
   chiefDown = false;
   private bossSpr?: TurtleSprite;
+  private bossGlow?: THREE.PointLight;
   /** 戰鬥結算 v1: the boss night's damage dealt / taken per beast */
   private nst = new Map<Member, { dmg: number; taken: number }>();
   private nstOf(m: Member) { let o = this.nst.get(m); if (!o) this.nst.set(m, o = { dmg: 0, taken: 0 }); return o; }
@@ -512,7 +513,7 @@ export class Defense {
       // the chapter boss: much bigger, a red glow under it so it stands out from the fogged raiders
       // 12/16 art final: its own 360-grid pixel sprite (corrupt look; purified when it falls), no scaling
       (c as { name: string }).name = '首領 森冠巨龜'; this.bossSpr = new TurtleSprite(c.root, true); c.useSprite(this.bossSpr, TurtleSprite.HEIGHT);
-      const glow = new THREE.PointLight(0xb070ff, 5, 9, 1.6); glow.position.set(0, 3, 0); c.root.add(glow);
+      const glow = new THREE.PointLight(0xb070ff, 5, 9, 1.6); glow.position.set(0, 3, 0); c.root.add(glow); this.bossGlow = glow;
       this.ui.toast('森冠巨龜出現了！', '#ff8a5a');
     } else if (elite) { c.root.scale.multiplyScalar(1.35); (c as { name: string }).name = `頭目 ${c.name}`; }
     const q = at(dir.deg + (boss ? 0 : (Math.random() * 2 - 1) * dir.spread), START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
@@ -619,7 +620,10 @@ export class Defense {
       // the fog blows away and the little beast underneath runs off; 5% stay and can be contracted directly
       f.alive = false; f.bar.remove(); f.c.unfog(); if (by?.log) by.log.ko++;
       // the boss: violet shards burst off, the purified turtle stays a while (it lowers its head to 歐拉 in the script)
-      if (f.boss) { this.bossSpr?.purify(this.scene); setTimeout(() => this.removeFoe(f), 9000); }
+      if (f.boss) { this.bossSpr?.purify(this.scene);
+        // purified: the violet light eases to a warm amber over ~1 s (art review v203)
+        const gl = this.bossGlow; if (gl) { const c0 = gl.color.clone(), c1 = new THREE.Color(0xffc060), t0 = performance.now();
+          const step = () => { const k = Math.min(1, (performance.now() - t0) / 1000); gl.color.copy(c0).lerp(c1, k); gl.intensity = 5 + (2 - 5) * k; if (k < 1) requestAnimationFrame(step); }; step(); } setTimeout(() => this.removeFoe(f), 9000); }
       else if (Math.random() < 0.05) { this.battle.leaveTame(f.c); this.ui.toast(`霧散了，${f.c.name} 沒有逃走：按 C 締約`, '#ffe7a0'); }
       else this.fleeing.push({ f, t: 1.6 });
       if (f.boss) { this.chiefDown = true; this.explore.give('crystal', 12); this.onBoss?.(); }
