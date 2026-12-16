@@ -92,6 +92,13 @@ export class Creature {
   /** has drawn action art for this action (and isn't fogged) */
   hasAct(k: ActKind) { return !this.fog && !!ACTIONS[actKey(this.species.id, this.evolved)]?.act[k]; }
   stand() { this.pix?.stand(); }
+  /** a one-off big sprite (森冠巨龜) instead of the species' own: hides the rest, takes the PixelBeast's place */
+  useSprite(sp: { mesh: THREE.Object3D; flashU: { value: number }; update(time: number, moving: boolean, dt: number): void; play(k: ActKind): boolean; stand(): void; unfog(): void }, height: number) {
+    if (this.pix) { this.pix.mesh.removeFromParent(); }
+    this.pixelHeight = 0; this.pix = sp as unknown as PixelBeast;
+    this.root.children.forEach(o => { if (o !== sp.mesh) o.visible = false; });
+    (this as { height: number }).height = height;
+  }
 
   /** Fixed per beast; also sets its individual aptitude. */
   seed = 1;

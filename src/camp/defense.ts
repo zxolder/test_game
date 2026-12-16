@@ -1,3 +1,4 @@
+import { TurtleSprite } from '../creatures/boss/turtleSprite';
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
 import { collectStart, collectTake, resultCard, type Row } from '../battle/result';
 import { lmOn } from '../world/landmarks';
@@ -44,6 +45,8 @@ const angOf = (x: number, z: number) => ((Math.atan2(x - CAMP.x, -(z - CAMP.z)) 
 const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CAMP.x + x * r, z: CAMP.z + z * r }; };
 export { angOf, at, vec };
+/** 森冠巨龜's body: about 7 m long, so beasts strike its shell edge, not its centre */
+const bodyR = (f: { boss?: boolean }) => f.boss ? 2.8 : 0;
 const START_R = 40, POST_R = 12, HIGH_R = 12.5, FENCE_R = 14.5, BREAK_R = 6, HIGH_Y = 1.25;
 const DETECT = 9.5, /** 燈塔 (AN): +1 m */ det = () => DETECT + (lmOn('light') ? 1 : 0), CHASE = 12, TEAM_R = 8, WALK = 1.25, BEAST_RUN = 3.4;
 
@@ -92,6 +95,7 @@ export class Defense {
   rush = false;
   /** tonight has the chapter boss / it has fallen */
   chiefDown = false;
+  private bossSpr?: TurtleSprite;
   /** 戰鬥結算 v1: the boss night's damage dealt / taken per beast */
   private nst = new Map<Member, { dmg: number; taken: number }>();
   private nstOf(m: Member) { let o = this.nst.get(m); if (!o) this.nst.set(m, o = { dmg: 0, taken: 0 }); return o; }
@@ -506,9 +510,10 @@ export class Defense {
     const c = new Creature(sp, { level: lv, seed: boss ? 4242 : Math.floor(Math.random() * 1e6), fog: boss ? 0 : FOG_HUE[1] });
     if (boss) {
       // the chapter boss: much bigger, a red glow under it so it stands out from the fogged raiders
-      c.root.scale.multiplyScalar(2.6); (c as { name: string }).name = '首領 森冠巨龜';
-      const glow = new THREE.PointLight(0xff5a3a, 6, 7, 1.6); glow.position.set(0, 0.6, 0); c.root.add(glow);
-      this.ui.toast('森冠巨龜出現了！牠比其他敵人大上一圈，身邊有紅光', '#ff8a5a');
+      // 12/16 art final: its own 360-grid pixel sprite (corrupt look; purified when it falls), no scaling
+      (c as { name: string }).name = '首領 森冠巨龜'; this.bossSpr = new TurtleSprite(c.root, true); c.useSprite(this.bossSpr, TurtleSprite.HEIGHT);
+      const glow = new THREE.PointLight(0xb070ff, 5, 9, 1.6); glow.position.set(0, 3, 0); c.root.add(glow);
+      this.ui.toast('森冠巨龜出現了！', '#ff8a5a');
     } else if (elite) { c.root.scale.multiplyScalar(1.35); (c as { name: string }).name = `頭目 ${c.name}`; }
     const q = at(dir.deg + (boss ? 0 : (Math.random() * 2 - 1) * dir.spread), START_R); c.root.position.set(q.x, 0, q.z); this.scene.add(c.root);
     const s0 = statsOf(sp, lv, aptitude(c.seed)), s = boss ? { ...s0, max: s0.max * 5 * (this.bossMul?.() ?? 1), atk: s0.atk * 1.4, def: s0.def * 1.3 } : elite ? { ...s0, max: s0.max * 1.6 } : s0, bar = document.createElement('div');
@@ -521,7 +526,7 @@ export class Defense {
   }
   /** 數值 AK: the chapter boss at half health — attacks 20% faster, two Lv6 raiders from the main attack direction */
   private chiefRage(f: Foe) {
-    f.p2 = true; f.rate *= 1.2;
+    f.p2 = true; f.rate *= 1.2; this.bossSpr?.phase2();
     const cnt = new Map<number, number>(); let best = this.plan[0]?.dirs[0];
     for (const w of this.plan) for (const d of w.dirs) { cnt.set(d.deg, (cnt.get(d.deg) ?? 0) + 1); if (!best || (cnt.get(d.deg) ?? 0) > (cnt.get(best.deg) ?? 0)) best = d; }
     if (best) for (let i = 0; i < 2; i++) this.queue.push({ dir: { ...best, spread: 15 }, lv: 6, t: i ? 1.4 : 0 });
@@ -613,7 +618,8 @@ export class Defense {
       if (th) { this.thieves.splice(this.thieves.indexOf(th), 1); this.ui.recover(th.loot); }
       // the fog blows away and the little beast underneath runs off; 5% stay and can be contracted directly
       f.alive = false; f.bar.remove(); f.c.unfog(); if (by?.log) by.log.ko++;
-      if (f.boss) setTimeout(() => this.removeFoe(f), 900);
+      // the boss: violet shards burst off, the purified turtle stays a while (it lowers its head to 歐拉 in the script)
+      if (f.boss) { this.bossSpr?.purify(this.scene); setTimeout(() => this.removeFoe(f), 9000); }
       else if (Math.random() < 0.05) { this.battle.leaveTame(f.c); this.ui.toast(`霧散了，${f.c.name} 沒有逃走：按 C 締約`, '#ffe7a0'); }
       else this.fleeing.push({ f, t: 1.6 });
       if (f.boss) { this.chiefDown = true; this.explore.give('crystal', 12); this.onBoss?.(); }
@@ -642,10 +648,10 @@ export class Defense {
   private throwStone(auto = false) {
     if (!this.active || this.battle.active || this.sling > 0 || this.battle.hero.down > 0) return;
     const p = this.player.p; let best: Foe | null = null, bd = 6;
-    for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
+    for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p) - bodyR(f); if (d < bd) { bd = d; best = f; } }
     if (!best) { if (!auto) this.ui.toast('太遠了', '#ffd27a'); return; }
     // 焰劍斬 at night too: within 2 m it is a sword swing (same rules as the day fight)
-    if (perk('slash') && bd < 2 + best.c.height * 0.25) return this.swing(best);
+    if (perk('slash') && bd < 2 + Math.min(best.c.height, 3) * 0.25) return this.swing(best);
     if (auto) return;
     this.sling = 1.2; const t = best; sfx('throw'); this.battle.heroAct?.('throw');
     setTimeout(() => { if (t.alive && this.active) this.fire(p, 1.3, this.foeAim(t), 'none', () => { if (t.alive) { this.hurtFoe(t, stoneAtk(t.c.level) * HERO.atk * this.battle.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); if (perk('n_ember')) { t.burn = 3; t.burnT = 1; } } }); }, heroHit('throw') * 1000);
@@ -656,7 +662,7 @@ export class Defense {
   private swing(t: Foe) {
     this.sling = 0.9; this.swings++;
     const p = this.player.p, whirl = perk('whirl') && this.swings % 3 === 0;
-    const hit = whirl ? this.foes.filter(f => f.alive && f.c.root.position.distanceTo(p) < 2.5 + f.c.height * 0.25) : [t];
+    const hit = whirl ? this.foes.filter(f => f.alive && f.c.root.position.distanceTo(p) - bodyR(f) < 2.5 + Math.min(f.c.height, 3) * 0.25) : [t];
     sfx(whirl ? 'crit' : 'throw'); this.battle.onSwing?.(whirl); this.battle.heroAct?.(whirl ? 'whirl' : 'swing');
     setTimeout(() => this.swingHit(whirl, hit), heroHit(whirl ? 'whirl' : 'swing') * 1000);
   }
@@ -678,7 +684,7 @@ export class Defense {
       this.float(m.c.root.position, m.c.height, `守護 +${Math.round(sh)}`, '#bfe6ff'); sfx('charge'); return true;
     }
     const p = this.player.p; let best: Foe | undefined, bd = 10;
-    for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p); if (d < bd) { bd = d; best = f; } }
+    for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p) - bodyR(f); if (d < bd) { bd = d; best = f; } }
     if (!best) return false;
     best.stun = 3 + HERO.cmdPlus; this.float(best.c.root.position, best.c.height, '契約之光', '#ffe7a0'); sfx('charge'); return true;
   }
@@ -736,6 +742,7 @@ export class Defense {
     for (const f of this.foes) if (f.alive) {
       f.hit = Math.max(0, f.hit - dt * 4);
       const v = f.c.root.position.clone(); v.y += f.c.height + 0.35; v.project(cam);
+      if (f.boss && v.z < 1 && Math.abs(v.x) < 1.1) v.y = Math.min(v.y, 0.8); // 8 m body: keep the bar on screen up close
       const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
       f.bar.style.display = vis ? '' : 'none';
       f.bar.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth - 42}px, ${(-v.y * 0.5 + 0.5) * innerHeight - 30}px)`;
@@ -776,7 +783,7 @@ export class Defense {
     const pos = m.c.root.position, st = memberStats(m), mm = m as NightM & { cd?: number };
     if ((mm.nstun ?? 0) > 0 || (mm.ncharge ?? 0) > 0) return; // stunned, or winding up a skill
     mm.cd = (mm.cd ?? 0.5) - dt * (this.battle.rally > 0 ? 1.3 : 1) * ((mm.nslow ?? 0) > 0 ? 0.7 : 1); // 號令 / 減速
-    if (mm.cd > 0 || Math.hypot(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z) > reach) return;
+    if (mm.cd > 0 || Math.hypot(t.c.root.position.x - pos.x, t.c.root.position.z - pos.z) > reach + bodyR(t)) return;
     mm.cd = 1 / st.rate;
     // energy full: the beast's own skill (same as day: +25 a normal hit, +8 when hit, 100 casts)
     const me = m as Member & { nmana?: number };
@@ -931,7 +938,7 @@ export class Defense {
       const m = s.member;
       if (s.kind === 'high') {
         const reach = this.reachOf(m, true); let best: Foe | undefined, bd = reach;
-        for (const f of alive) { const d = dist2(f, m.c.root.position.x, m.c.root.position.z); if (d < bd) { bd = d; best = f; } }
+        for (const f of alive) { const d = dist2(f, m.c.root.position.x, m.c.root.position.z) - bodyR(f); if (d < bd) { bd = d; best = f; } }
         if (best) { m.c.root.rotation.y = Math.atan2(best.c.root.position.x - m.c.root.position.x, best.c.root.position.z - m.c.root.position.z); this.strike(m, best, dt, reach, eff, false, true); }
         continue;
       }
@@ -944,7 +951,7 @@ export class Defense {
       }
       if (s.tgt) {
         const reach = this.reachOf(m, false); m.roam = true;
-        this.walk(m, s.tgt.c.root.position.x, s.tgt.c.root.position.z, dt, reach - 0.2);
+        this.walk(m, s.tgt.c.root.position.x, s.tgt.c.root.position.z, dt, reach - 0.2 + bodyR(s.tgt));
         this.strike(m, s.tgt, dt, reach, eff, false);
       } else if (m.roam) {
         // back to the post, healing 2% a second on the way
@@ -961,7 +968,7 @@ export class Defense {
       if (!t) { let bd = TEAM_R; for (const f of alive) { const d = dist2(f, pp.x, pp.z); if (d < bd) { bd = d; t = f; } } }
       if (t) {
         this.teamTgt.set(m, t); m.roam = true; const reach = this.reachOf(m, false);
-        this.walk(m, t.c.root.position.x, t.c.root.position.z, dt, reach - 0.2);
+        this.walk(m, t.c.root.position.x, t.c.root.position.z, dt, reach - 0.2 + bodyR(t));
         this.strike(m, t, dt, reach, 1, true);
       } else { this.teamTgt.delete(m); m.roam = false; }
     }

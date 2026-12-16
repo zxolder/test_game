@@ -14,7 +14,7 @@ import shinoAtlasUrl from './art/shinoAtlas.png';
 import shinoGlowUrl from './art/shinoGlow.png';
 import shinoActUrl from './art/shinoAction.png';
 import shinoActGlowUrl from './art/shinoActionGlow.png';
-const S = 64, OX = 32, OY = 54; let ZS = 1.3;
+let S = 64, OX = 32, OY = 54; let ZS = 1.3; // let: one big sprite (森冠巨龜) renders on its own grid via renderGrid()
 /* ---------- utils ---------- */
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const hexRgb = h => { if (typeof h === 'string') h = parseInt(h.slice(1), 16); return [(h>>16)&255,(h>>8)&255,h&255]; };
@@ -520,6 +520,14 @@ function renderBeast(spec,yaw,f){
     const behind=q[0]>=0&&q[1]>=0&&q[0]<S&&q[1]<S&&mat[k]>=0&&dep[k]<q[2]-2; return {...F,x:q[0],y:q[1],behind}});
   return {mat,tone:out,fx};
 }
+/** 森冠巨龜 (12/16): render one sprite on a bigger grid (size × size, feet at row oy) without touching the 64 grid every
+ *  other species uses; S/OX/OY are swapped only for this synchronous call */
+export function renderGrid(spec: any, pal: any, yaw: number, f: number, size: number, oy: number) {
+  const s0 = S, ox0 = OX, oy0 = OY; S = size; OX = size >> 1; OY = oy;
+  try { return paint(renderBeast(spec, yaw, f), spec, pal); } finally { S = s0; OX = ox0; OY = oy0; }
+}
+/** SDF helpers for shapes defined outside this file (boss sprites) */
+export const __px = { sdEll, sdRC, smin, noiseBump, vnoise, trot, setMat: (m: number) => { MAT = m; } };
 const FIX={5:[42,20,8],6:[255,252,240],7:[150,78,30],8:[242,150,140],9:[40,22,18]};
 function paint(g,spec,pal,fog=0){const R={};spec.keys.forEach((k,i)=>R[i]=ramp(pal[k]));R[4]=ramp(pal.glow);R[10]=ramp(pal.accent);
   const FX={...FIX,...(spec.eye||{}),...(fog?FOG_EYE:{})};
