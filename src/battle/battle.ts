@@ -1314,13 +1314,13 @@ export class Battle {
       const frac = (m: Member) => m.lv >= MAX_LV ? 1 : m.xp / xpNeed(m.lv, m);
       for (const u of members) {
         const m = u.member!, st = this.stOf(m);
-        if (!u.alive) { logXp.push({ name: m.nick ?? m.c.name, lv: m.lv, xp: 0, note: '倒下了，沒有經驗', dmg: st.dmg, taken: st.taken, heal: st.heal }); rows.push({ sp: m.sp, name: m.nick ?? m.c.name, xp: 0, from: frac(m), to: frac(m), lv0: m.lv, lv1: m.lv, dmg: st.dmg }); continue; }
+        if (!u.alive) { logXp.push({ name: m.nick ?? m.c.name, lv: m.lv, xp: 0, note: '倒下了，沒有經驗', dmg: st.dmg, taken: st.taken, heal: st.heal, sp: m.sp }); rows.push({ sp: m.sp, name: m.nick ?? m.c.name, xp: 0, from: frac(m), to: frac(m), lv0: m.lv, lv1: m.lv, dmg: st.dmg }); continue; }
         const xp = Math.round(foes.reduce((s, f) => s + xpFor(m.lv, f.c.level, f.c.species.rarity ?? 0), 0) * (perk('k_friend') ? 0.7 : 1)); // 萬獸之友: knock-outs give 30% less
         const cuts = [...new Set(foes.map(f => xpCut(m.lv, f.c.level)).filter(Boolean))], lv0 = m.lv, f0 = frac(m);
         if (perk('k_friend')) cuts.push('萬獸之友 −30%');
         xpShown = Math.max(xpShown, xp);
         lines.push(...grantXp(m, xp));
-        logXp.push({ name: m.nick ?? m.c.name, lv: lv0, xp, up: m.lv > lv0 ? m.lv : undefined, note: cuts.join('、') || undefined, dmg: st.dmg, taken: st.taken, heal: st.heal });
+        logXp.push({ name: m.nick ?? m.c.name, lv: lv0, xp, up: m.lv > lv0 ? m.lv : undefined, note: cuts.join('、') || undefined, dmg: st.dmg, taken: st.taken, heal: st.heal, sp: m.sp });
         rows.push({ sp: m.sp, name: m.nick ?? m.c.name, xp, from: f0, to: frac(m), lv0, lv1: m.lv, dmg: st.dmg });
         if (xp > 0) bars.push({ m, from: f0, to: frac(m), up: m.lv > lv0 });
       }
@@ -1341,7 +1341,7 @@ export class Battle {
       else if (!this.raidFight) this.pend = { strip: xp, bars };
       else this.show('勝利', '');
     } else if (outcome === 'lose') {
-      if (!this.raidFight) { const fo = this.units.filter(u => u.side === 1); logAdd({ title: `戰敗：${fo.map(f => `${f.c.name} Lv${f.c.level}`).join('、')}`, got: [], xp: members.map(u => { const st = this.stOf(u.member!); return { name: u.member!.nick ?? u.member!.c.name, lv: u.member!.lv, xp: 0, dmg: st.dmg, taken: st.taken, heal: st.heal }; }), res: 'lose', exp: 0, sp: this.foeSp, kind: 'loss' }); }
+      if (!this.raidFight) { const fo = this.units.filter(u => u.side === 1); logAdd({ title: `戰敗：${fo.map(f => `${f.c.name} Lv${f.c.level}`).join('、')}`, got: [], xp: members.map(u => { const st = this.stOf(u.member!); return { name: u.member!.nick ?? u.member!.c.name, lv: u.member!.lv, xp: 0, dmg: st.dmg, taken: st.taken, heal: st.heal, sp: u.member!.sp }; }), res: 'lose', exp: 0, sp: this.foeSp, kind: 'loss' }); }
       if (this.units.some(u => u.wild?.rotKing)) this.show('撤退了', '蕈音回到了石圈。明天黃昏前再來（沒有懲罰）');
       else this.wipe(this.heroDown);
     } else this.toast('撤退了', '#c9bfae');

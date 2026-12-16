@@ -1544,9 +1544,9 @@ body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius
 
 /* 戰鬥結算 v1 (12/16) — art line final (ui-book/mock3.css) below; glue for the live game here */
 .rlayer { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
-.rlayer > .rfloat, .rlayer > .rxp { position: absolute; left: 0; top: 0; transition: scale .25s, opacity .25s; }
-.rfloat { animation: rfloat 2s ease forwards; }
-.rfloat.q2 { scale: .85; }
+.rlayer > .rfloat, .rlayer > .rxp { position: absolute; left: 0; top: 0; transition: scale .25s; }
+.rfloat { animation: none; }
+.rfloat.q2 { scale: .85; } /* faded to .55 by result.ts (its rise/fade run in JS) */
 .rfloat .qn { color: #f4ead8; }
 @keyframes rfloat { 0% { opacity: 0; margin-top: 8px; } 12% { opacity: 1; margin-top: 0; } 80% { opacity: 1; margin-top: -8px; } 100% { opacity: 0; margin-top: -12px; } }
 .rxp .b i { transition: width .6s ease-out; }
@@ -1569,7 +1569,7 @@ body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius
 .rfloat { position: fixed; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 10px; padding: 4px 14px 4px 10px; background: linear-gradient(180deg, rgba(58,42,28,.92), rgba(36,26,18,.92)); border: 2px solid #8a6a3e; border-radius: 6px; box-shadow: 0 2px 0 #17110c, 0 0 0 1px #17110c; font-family: "Noto Sans TC", sans-serif; color: #f4ead8; white-space: nowrap; }
 .rfloat .xp { font: 900 20px "Noto Serif TC", serif; color: #ffd23a; text-shadow: 0 2px 0 #3a2208; } .rfloat .xp small { font: 700 11px "Noto Sans TC"; margin-left: 2px; color: #e8c070; }
 .rfloat .lt { display: flex; align-items: center; gap: 1px; } .rfloat .lt img { width: 24px; height: 24px; image-rendering: pixelated; } .rfloat .lt b { font-size: 14px; }
-.rfloat.q2 { opacity: .55; transform: translateX(-50%) scale(.85); } .rfloat .qn { position: absolute; right: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #8a6a3e; font: 700 10px/16px sans-serif; text-align: center; font-style: normal; }
+.rfloat.q2 { transform: translateX(-50%) scale(.85); } .rfloat .qn { position: absolute; right: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #8a6a3e; font: 700 10px/16px sans-serif; text-align: center; font-style: normal; }
 .rfloat.tame { border-color: #e8b048; box-shadow: 0 0 14px #e8b04888, 0 2px 0 #17110c; } .rfloat.tame canvas { width: 36px; height: 36px; image-rendering: pixelated; }
 .rfloat .tt { font: 900 18px "Noto Serif TC", serif; color: #9ff0a0; text-shadow: 0 2px 0 #10300c; } .rfloat .nm { font-size: 15px; color: #ffe7a0; }
 .rxp { position: fixed; transform: translateX(-50%); z-index: 45; text-align: center; } .rxp .b { width: 46px; height: 5px; background: #1c140e; border: 1px solid #000; border-radius: 3px; overflow: hidden; } .rxp .b i { display: block; height: 100%; background: #ffd23a; }

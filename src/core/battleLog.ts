@@ -1,5 +1,5 @@
 /** 紀錄 (O): what each fight gave — drops and every beast's XP, with the low-level XP cut marked. Last 60 entries in bf.log. */
-export interface LogXp { name: string; lv: number; xp: number; up?: number; note?: string; /** 戰鬥結算 v1: this fight's damage dealt / taken / healed */ dmg?: number; taken?: number; heal?: number }
+export interface LogXp { name: string; lv: number; xp: number; up?: number; note?: string; /** 戰鬥結算 v1: this fight's damage dealt / taken / healed */ dmg?: number; taken?: number; heal?: number; /** species, for the 24px head in the opened row */ sp?: string }
 export interface LogEntry { day: number; at: string; title: string; got: string[]; xp: LogXp[]; note?: string; /** 手冊第二批 colour band; guessed from the title for old entries */ kind?: Kind; /** fights: result and the best XP */ res?: 'win' | 'lose' | 'tame'; exp?: number; /** the foe's (or the new beast's) species, for its head */ sp?: string; /** the loot as icons [image url, count] */ ico?: [string, number][] }
 type Kind = 'day' | 'lord' | 'night' | 'contract' | 'loss' | 'event';
 
@@ -59,7 +59,7 @@ function render() {
     const det = !isOpen ? '' : e.res
       ? (() => { const m = (f: (x: LogXp) => number) => Math.max(1, ...e.xp.map(f)), md = m(x => x.dmg ?? 0), mt = m(x => x.taken ?? 0), mh = m(x => x.heal ?? 0);
         const bar = (c: string, v: number, mx: number) => `<div class="hb ${c}"><i style="width:${v / mx * 100}%"></i></div><span>${v ? Math.round(v) : '—'}</span>`;
-        return `<div class="lopen"><table><tr><th></th><th>傷害</th><th>承傷</th><th>治療</th></tr>${e.xp.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${bar('d', x.dmg ?? 0, md)}</td><td>${bar('t', x.taken ?? 0, mt)}</td><td>${bar('h', x.heal ?? 0, mh)}</td></tr>`).join('')}</table></div>`; })()
+        return `<div class="lopen"><table><tr><th></th><th>傷害</th><th>承傷</th><th>治療</th></tr>${e.xp.map(x => `<tr><td>${x.sp ? `<canvas width="64" height="64" data-sp="${x.sp}"></canvas>` : ''}<b>${esc(x.name)}</b></td><td>${bar('d', x.dmg ?? 0, md)}</td><td>${bar('t', x.taken ?? 0, mt)}</td><td>${bar('h', x.heal ?? 0, mh)}</td></tr>`).join('')}</table></div>`; })()
       : `<div class="lopen">${e.got.length ? `<div class="lgot2">${e.got.map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>` : ''}${e.xp.length ? `<table>${e.xp.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>Lv${x.lv}${x.up ? ` → Lv${x.up}` : ''}</td><td>+${x.xp}</td></tr>${x.note ? `<tr><td colspan="3" class="cut">${esc(x.note)}</td></tr>` : ''}`).join('')}</table>` : ''}${e.note ? `<small style="color:#a89878">${esc(e.note)}</small>` : ''}</div>`;
     const head = e.sp ? `<canvas width="64" height="64" data-sp="${e.sp}"></canvas>` : `<img src="${iconURL(ICON[k], 2)}" alt="">`;
     return `<div class="lrow ${cls}" data-s="${i}"><em class="tm">${e.day}・${e.at}</em><span class="fo">${head}<b>${esc(e.title.replace(/^(勝利|戰敗)：/, ''))}</b></span><span class="rs ${rs?.[0] ?? ''}">${rs?.[1] ?? ''}</span><span class="ex">${exp === null ? '' : `+${exp}`}</span><span class="lts">${loot}</span><span class="ar">${isOpen ? '▾' : '▸'}</span></div>${det}`;

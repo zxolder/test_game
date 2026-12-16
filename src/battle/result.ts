@@ -12,7 +12,7 @@ export function resultCam(c: THREE.Camera) { cam = c; }
 
 // ---------------------------------------------------------------- DOM that follows a point in the world
 const layer = Object.assign(document.createElement('div'), { className: 'rlayer' });
-const fl: { el: HTMLElement; p: THREE.Vector3; h: number; until: number }[] = [];
+const fl: { el: HTMLElement; p: THREE.Vector3; h: number; until: number; t0: number; fade?: boolean }[] = [];
 const v = new THREE.Vector3();
 function tick() {
   const now = performance.now();
@@ -21,13 +21,21 @@ function tick() {
     if (!cam) continue;
     v.copy(f.p); v.y += f.h; v.project(cam);
     f.el.style.display = v.z < 1 ? '' : 'none';
-    f.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+    // the plate's rise and fade run on the clock here, not a CSS animation (a slow frame left a CSS one stuck at opacity 0)
+    let dy = 0;
+    if (f.fade) {
+      const k = (now - f.t0) / (f.until - f.t0), op = k < 0.12 ? k / 0.12 : k > 0.8 ? (1 - k) / 0.2 : 1;
+      dy = k < 0.12 ? 8 * (1 - k / 0.12) : k > 0.8 ? -12 * (k - 0.8) / 0.2 : 0;
+      f.el.style.opacity = `${Math.max(0, op) * (f.el.classList.contains('q2') ? 0.55 : 1)}`;
+    }
+    f.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight + dy}px) translate(-50%, -100%)`;
   }
   if (fl.length) requestAnimationFrame(tick);
 }
-function follow(el: HTMLElement, p: THREE.Vector3, h: number, ms: number) {
+function follow(el: HTMLElement, p: THREE.Vector3, h: number, ms: number, fade = false) {
   if (!layer.isConnected) document.body.appendChild(layer);
-  layer.appendChild(el); fl.push({ el, p, h, until: performance.now() + ms });
+  if (fade) el.style.opacity = '0';
+  layer.appendChild(el); const now = performance.now(); fl.push({ el, p, h, until: now + ms, t0: now, fade });
   if (fl.length === 1) requestAnimationFrame(tick);
 }
 
@@ -50,7 +58,7 @@ export const icoRow = (list: Got[]) => list.map(g => `<span class="lt"><img src=
 const live: { el: HTMLElement; f: { h: number } }[] = [];
 function plate(el: HTMLElement, p: THREE.Vector3, h: number) {
   for (const o of live) { o.el.classList.add('q2'); o.f.h += 0.55; }
-  follow(el, p, h, 2000); const f = fl[fl.length - 1];
+  follow(el, p, h, 2000, true); const f = fl[fl.length - 1];
   if (live.length) el.insertAdjacentHTML('beforeend', `<i class="qn">${live.length + 1}</i>`);
   const o = { el, f }; live.push(o); setTimeout(() => live.splice(live.indexOf(o), 1), 2000);
 }
