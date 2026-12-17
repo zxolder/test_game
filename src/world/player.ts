@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../core/rng';
 import { blocked, supportAt } from './collision';
+import { WADE_FLOOR } from './waterFx';
 import { heightAt } from './height';
 import { perk } from './heroPerks';
 import { heroAtlas, HW, HH, HOX, HOY, HDIRS, HFR } from './heroSprite';
@@ -219,7 +220,9 @@ export class Player {
       const ml = Math.hypot(mx, mz) || 1; this.hx = mx / ml; this.hz = mz / ml;
       this.walkT += sp * 2.6;
     }
-    const g = Math.max(supportAt(p.x, p.z, p.y), heightAt(p.x, p.z));
+    // 淺水 (12/17): supportAt answers 0 where there is nothing to stand on, which kept the hero walking on the lake
+    // surface; with no real surface underfoot follow the ground, so the lake bed is under the water and the legs are in it
+    const sup = supportAt(p.x, p.z, p.y), bed = Math.max(heightAt(p.x, p.z), WADE_FLOOR), g = sup > 0.001 ? Math.max(sup, bed) : bed;
     const jump = !!keys.Space;
     if (jump && !this.jumpHeld && this.grounded) { this.vy = 7.6; this.grounded = false; }
     this.jumpHeld = jump;
