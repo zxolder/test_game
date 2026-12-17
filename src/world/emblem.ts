@@ -9,6 +9,8 @@ import type { Wildlife } from './wildlife';
 import type { Player } from './player';
 import { CAMP } from './zones';
 import { HERO, perk } from './heroPerks';
+import { CLS, UNLOCK, isCls } from './heroClass';
+import { inShallow } from './wade';
 import { sfx } from '../core/sfx';
 import { dockBadge } from '../core/dock';
 import skillUrl from './art/crest/skill-icons.png';
@@ -77,7 +79,17 @@ const RAD: Record<Kind, number> = { start: 28, small: 16, mix: 16, notable: 21, 
 const PARTNERS = SPECIES.filter(s => s.partner).map(s => s.id);
 /** species that give no shard: the partners, plus the three old starters only on a save that began with them */
 const noCount = () => { const party = read<{ sp: string }[]>('bf.party', []); return new Set(party.some(m => PARTNERS.includes(m.sp)) ? PARTNERS : ['emberfox', 'mossshell', 'dawnwing', ...PARTNERS]); };
-const CMDS: { id: 'rally' | 'guard' | 'light'; cd: number }[] = [{ id: 'rally', cd: 20 }, { id: 'guard', cd: 30 }, { id: 'light', cd: 40 }];
+/** commands 1–3 come from the class (heroClass.ts); the board's 號令/守護/契約之光 cells unlock them for every class */
+const CMDS = () => CLS().cmds;
+const unlocked = (k: number) => perk(UNLOCK[k]);
+/** cells that only mean something for 焰劍士 */
+const BLADE_ONLY = ['slash', 'whirl', 'drain'];
+/** a big cell's name/description for the current class */
+function skillOf(k: string): { name: string; desc: string } {
+  const u = (UNLOCK as readonly string[]).indexOf(k), cl = CLS();
+  if (u >= 0 && cl.id !== 'blade') { const c = cl.cmds[u]; return { name: c.name, desc: `按 ${u + 1}：${c.desc}（冷卻 ${c.cd} 秒）` }; }
+  const s = SKILL[k]; return BLADE_ONLY.includes(k) && cl.id !== 'blade' ? { name: s.name, desc: `${s.desc}<br><small>焰劍士限定，${cl.name}沒有效果</small>` } : s;
+}
 
 function layout() {
   const cells = new Map<string, Cell>();
@@ -95,7 +107,7 @@ function layout() {
 const cost = (c: Cell) => c.cost;
 
 const img = (u: string) => Object.assign(new Image(), { src: u });
-const ICONS = img(skillUrl), SMALLS = img(smallUrl), EMB = img(emblemUrl), NOTABLE = img(notableUrl), KEYS = img(keyUrl);
+const CLSICONS = img(CLS().icons), ICONS = img(skillUrl), SMALLS = img(smallUrl), EMB = img(emblemUrl), NOTABLE = img(notableUrl), KEYS = img(keyUrl);
 
 interface Seen { sp: string[]; ruins: string[]; lords: number; q: number; boss: number; /** 地標碎片 (AN) */ lm?: number; /** 異色 species contracted (one 碎片 each) */ shiny?: number }
 interface Save { taken: string[]; seen?: Seen }
@@ -229,13 +241,13 @@ export class Emblem {
     HERO.teamHp = (P('n_unity') ? 0.1 : 0) + (P('x_bindteam') ? 0.02 : 0);
     HERO.teamAtk = (P('banner') ? 0.1 : 0) + (P('x_hpteam') ? 0.02 : 0);
     HERO.teamRate = P('n_drum') ? 0.1 : 0;
-    HERO.teamHurt = P('n_calm') ? 0.92 : 1;
+    HERO.teamHurt = (P('n_calm') ? 0.92 : 1) * (isCls('mage') ? 0.95 : 1); // 潮識: the whole team +5% defence
     HERO.cdMul = Math.max(0.5, 1 - (P('command') ? 0.25 : 0) - (P('k_marshal') ? 0.5 : 0));
     HERO.cmdPlus = P('n_horn') ? 2 : 0;
     const base = this.chBase() + (this.cleared ? 0 : Math.round(this.chBase() * 0.06) * (this.s.seen?.ruins.length ?? 0)), baseAtk = 10 + 5 * this.cleared;
     HERO.atk = (baseAtk / 10) * (1 + atk) * (P('k_blade') ? 1.4 : 1) * (P('k_marshal') ? 0.7 : 1);
     HERO.dr = Math.min(0.35, 0.15 + dr);
-    const h = this.battle.hero, max = Math.round(base * (1 + hp));
+    const h = this.battle.hero, max = Math.round(base * (1 + hp) * CLS().hp); // 弓手 70%, 法師 85%
     if (first) { const saved = read<number>('bf.herohp', -1); h.max = max; h.hp = saved >= 0 ? Math.min(max, saved) : max; }
     else { const k = h.max > 0 ? h.hp / h.max : 1; h.max = max; if (h.hp > 0) h.hp = Math.max(1, Math.round(max * k)); }
     this.battle.renderParty();
@@ -308,7 +320,7 @@ export class Emblem {
     if (!c) { el.innerHTML = '<p>把滑鼠移到格子上看說明。亮金框的格子可以點。</p>'; return; }
     let n: string, d: string, icon: string;
     if (c.t === 'start') { n = '起點'; d = '紋章盤的中心，一開始就點亮。'; icon = `<img src="${emblemUrl}">`; }
-    else if (c.t === 'big') { n = SKILL[c.k].name; d = SKILL[c.k].desc; icon = this.iconHtml(c); }
+    else if (c.t === 'big') { n = skillOf(c.k).name; d = skillOf(c.k).desc; icon = this.iconHtml(c); }
     else if (c.t === 'notable' || c.t === 'key') { n = c.name!; d = c.desc! + (c.t === 'key' ? '<br><small>傳說格：很強但有代價</small>' : ''); icon = this.iconHtml(c); }
     else if (c.t === 'mix') { n = '混合格'; d = c.desc!; icon = this.iconHtml(c); }
     else { n = SMALL[c.k].name; d = '小格：以基礎值百分比加成。' + (c.k === 'dr' ? '受傷減免最多 35%（內建 15%）。' : ''); icon = this.iconHtml(c); }
@@ -321,7 +333,7 @@ export class Emblem {
   }
   /** icon sheet, index and drawn size for a cell */
   private iconOf(c: Cell): [HTMLImageElement, string, number, number, number] {
-    if (c.t === 'big') return [ICONS, skillUrl, SKILL[c.k].i, 24, 48];
+    if (c.t === 'big') { const u = (UNLOCK as readonly string[]).indexOf(c.k); if (u >= 0 && !isCls('blade')) return [CLSICONS, CLS().icons, CLS().cmds[u].icon, 24, 48]; return [ICONS, skillUrl, SKILL[c.k].i, 24, 48]; }
     if (c.t === 'key') return [KEYS, keyUrl, ARMI[c.a!], 32, 64];
     if (c.t === 'notable') return [NOTABLE, notableUrl, ARMI[c.a!], 16, 32];
     return [SMALLS, smallUrl, SMALL[c.t === 'mix' ? 'mix' : c.k].i, 16, 24];
@@ -380,29 +392,35 @@ export class Emblem {
   private roll() {
     const h = this.battle.hero;
     if (this.busy() || h.down > 0 || h.hp <= 0 || this.cd.roll > 0) return;
-    const fast = perk('roll');
-    if (!this.player.roll(0.18)) return;
+    const fast = perk('roll'), cl = CLS().id, from = this.player.p.clone();
+    // 後躍: 4 m backward, the next arrow ×1.5 / 水遁: 4 m forward in a blink, a slowing puddle left behind
+    if (!this.player.roll(cl === 'mage' ? 0.1 : 0.18, cl === 'blade' ? 3 : 4, cl === 'archer')) return;
+    if (cl === 'archer') HERO.nextShot = 1.5;
+    if (cl === 'mage') HERO.puddles.push({ x: from.x, z: from.z, t: 4 });
     h.roll = fast ? 0.6 : 0.4; h.rollAge = 0; this.cd.roll = this.rollCd();
     if (perk('n_step')) HERO.stepT = 2; // 燃步
     if (perk('k_gust')) HERO.gust = true; // 疾風身法
     this.fxAt(dustUrl, 32, 4, 0.08, 1, false, true, this.player.p.clone()); // dust where the dash starts
   }
+  /** 潮識: standing in water, commands cool down 20% faster */
+  private waterCd() { return isCls('mage') && inShallow(this.player.p.x, this.player.p.z) ? 0.8 : 1; }
   private rollCd() { return (perk('roll') ? 2 : 3) + (perk('k_gust') ? 1 : 0); }
   private parryT = 0;
   private cmd(i: number) {
-    const c = CMDS[i]; if (!perk(c.id) || this.cd[c.id] > 0) return;
+    const c = CMDS()[i]; if (!unlocked(i) || (this.cd[c.id] ?? 0) > 0) return;
     if (!this.battle.command(c.id)) return;
     this.battle.heroAct?.('cast');
-    this.cd[c.id] = c.cd * HERO.cdMul;
+    this.cd[c.id] = c.cd * HERO.cdMul * this.waterCd();
   }
   private renderBar() {
-    const slots = [{ id: 'roll', key: 'Q', on: true, i: 2 }, ...CMDS.map((c, k) => ({ id: c.id, key: `${k + 1}`, on: perk(c.id), i: SKILL[c.id].i }))];
-    this.bar.innerHTML = slots.map(s => `<div class="slot${s.on ? '' : ' off'}" data-id="${s.id}" data-code="${s.key === 'Q' ? 'KeyQ' : 'Digit' + s.key}" title="點一下＝按 ${s.key}">${s.on ? `<i class="ic" style="background:url(${skillUrl}) -${s.i * 48}px 0/720px 48px"></i>` : ''}<b>${s.key}</b><s></s><em></em></div>`).join('');
+    const bl = isCls('blade'), url = bl ? skillUrl : CLS().icons, W = bl ? 720 : 720;
+    const slots = [{ id: 'roll', key: 'Q', on: true, i: bl ? 2 : 1, nm: CLS().q.name }, ...CMDS().map((c, k) => ({ id: c.id, key: `${k + 1}`, on: unlocked(k), i: bl ? SKILL[c.id].i : c.icon, nm: c.name }))];
+    this.bar.innerHTML = slots.map(s => `<div class="slot${s.on ? '' : ' off'}" data-id="${s.id}" data-code="${s.key === 'Q' ? 'KeyQ' : 'Digit' + s.key}" title="${s.nm}（點一下＝按 ${s.key}）">${s.on ? `<i class="ic" style="background:url(${url}) -${s.i * 48}px 0/${W}px 48px"></i>` : ''}<b>${s.key}</b><s></s><em></em></div>`).join('');
     for (const s of slots) this.ready[s.id] = true;
   }
   private tickBar() {
     for (const el of this.bar.querySelectorAll<HTMLElement>('.slot')) {
-      const id = el.dataset.id!, left = this.cd[id], full = id === 'roll' ? this.rollCd() : CMDS.find(c => c.id === id)!.cd * HERO.cdMul;
+      const id = el.dataset.id!, left = this.cd[id], full = id === 'roll' ? this.rollCd() : CMDS().find(c => c.id === id)!.cd * HERO.cdMul * this.waterCd();
       const sh = el.querySelector('s') as HTMLElement, em = el.querySelector('em') as HTMLElement;
       if (left > 0) { sh.style.background = `conic-gradient(transparent ${(1 - left / full) * 360}deg, rgba(10,8,6,.68) 0)`; em.textContent = `${Math.ceil(left)}`; this.ready[id] = false; }
       else if (!this.ready[id]) { this.ready[id] = true; sh.style.background = ''; em.textContent = ''; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
@@ -438,9 +456,10 @@ export class Emblem {
 
   update(dt: number, camera: THREE.Camera) {
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
+    for (const p of HERO.puddles) p.t -= dt; HERO.puddles = HERO.puddles.filter(p => p.t > 0);
     HERO.stepT = Math.max(0, HERO.stepT - dt); this.parryT = Math.max(0, this.parryT - dt);
     this.tickBar();
-    this.bar.style.display = this.battle.active || this.cd.roll > 0 || perk('rally') || perk('guard') || perk('light') ? '' : 'none';
+    this.bar.style.display = this.battle.active || this.cd.roll > 0 || unlocked(0) || unlocked(1) || unlocked(2) ? '' : 'none';
     this.checkT -= dt;
     if (this.checkT <= 0) { this.checkT = 1; this.check(); dockBadge('KeyK', Math.max(0, this.free())); try { localStorage.setItem('bf.herohp', JSON.stringify(Math.round(this.battle.hero.hp))); } catch { /* ignore */ } if (this.win.isConnected) this.head(); }
     // 慧眼: a star over A/S wild beasts within 30 m

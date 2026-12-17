@@ -1,5 +1,7 @@
 import { applyStun, stunFx } from './stun';
 import { Warn, tickWarns } from './telegraph';
+import { CLS, isCls, type CmdId } from '../world/heroClass';
+import { puddleAt, springTrap, inVortex } from '../world/heroGear';
 import { inShallow, WADE_SLOW } from '../world/wade';
 import { logAdd, logIcons, logNow, xpCut, type LogXp } from '../core/battleLog';
 import { lmOn } from '../world/landmarks';
@@ -170,6 +172,17 @@ export const isPartner = (m: { sp: string }) => !!spById(m.sp).partner;
 const SLOTS: [number, number][] = [[-1.2, 1.1], [1.2, 1.1], [0, 2.1], [-2.1, 2.4], [2.1, 2.4]];
 export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 
+/** class passives in a day fight: 契約共鳴 (焰劍士, beasts within 6 m +5%), 潮識 (法師, water beasts +10%),
+ *  獵印 (+20% on a marked foe), 森語安撫 (soothed wild beasts −30%) */
+function classMod(u: Unit, t: Unit, hero: THREE.Vector3) {
+  let k = 1;
+  if (u.side === 0) {
+    if (isCls('blade') && u.c.root.position.distanceTo(hero) < 6) k *= 1.05;
+    if (isCls('mage') && u.el === 'water') k *= 1.1;
+    if ((t.hmark ?? 0) > 0) k *= 1.2;
+  } else if ((u.calm ?? 0) > 0) k *= 0.7;
+  return k;
+}
 interface Unit {
   /** a bench beast running in from the fire (no attacking on the way) */
   runIn?: boolean;
@@ -182,7 +195,9 @@ interface Unit {
   member?: Member; wild?: Wild; bar: HTMLDivElement; dead: number; /** 可締約 gold ring */ cring?: THREE.Mesh; /** nest lord past half health (numbers AF) */ phase2?: boolean; /** failed contract tries this fight, and the attack before it got angry (numbers AI) */ fails?: number; atk0?: number; /** last unit that hit it (KO credit) */ by?: Unit;
   /** status timers (seconds) and shield points */
   /** 主角 v2: chasing the hero (s), the charge's red ring, a lord's slam (cooldown, the circle on the ground) */
-  aggro?: number; warn?: Warn; slamCd?: number; slam?: { w: Warn; t: number; x: number; z: number };
+  aggro?: number; warn?: Warn;
+  /** classes (heroClass.ts): 獵印 / 森語安撫 / 水鏡 seconds left, 安撫's free failure spent, 水彈 slow */
+  hmark?: number; calm?: number; calmUsed?: boolean; mirror?: number; wslow?: number; slamCd?: number; slam?: { w: Warn; t: number; x: number; z: number };
   slow: number; stun: number; stunImm?: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** charm effects (your beasts) and how much 苔丘之印 has healed this fight */ cm?: CharmMods; regenUsed?: number;
   /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number; /** 殘火 burn, 投石標記 (x_mark) seconds */ burn?: number; mark?: number;
@@ -299,7 +314,7 @@ export class Battle {
   private swings = 0;
   private sling = 0;
   readonly mfx: MissileFx;
-  private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number }[] = [];
+  private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number; bolt?: boolean }[] = [];
   /** contract being cast (1 s, broken if you are hit or walk away) */
   /** Set by the world: play a hero action-sheet animation (player.ts HeroAct). */
   heroAct?: (k: 'swing' | 'whirl' | 'throw' | 'hurt' | 'down' | 'cast') => void;
@@ -569,6 +584,8 @@ export class Battle {
     c = Math.max(0.01, Math.min(0.95, c));
     // 越試越難 (numbers AI): −10% per failed try in this fight, never below 5%
     if (u.fails) c = Math.max(0.05, c - u.fails * 0.1);
+    // classes: 契約共鳴 +10% (焰劍士), 森語安撫 +15%
+    c = Math.min(0.95, c + (isCls('blade') ? 0.1 : 0) + ((u.calm ?? 0) > 0 ? 0.15 : 0));
     return c;
   }
   /** rare beasts need at least a campfire dish, legendary ones a recipe dish */
@@ -652,6 +669,8 @@ export class Battle {
       this.bind(u);
     } else {
       sfx('bindFail');
+      // 森語安撫: the first failure while soothed does not make it harder or angrier
+      if ((u.calm ?? 0) > 0 && !u.calmUsed) { u.calmUsed = true; this.float(u, '森語：牠沒有生氣', '#a8f08a', true); this.toast(`${u.c.name} 掙脫了契約${kept ? '・供品留著' : ''}`, '#ff8a7a'); return; }
       // 越試越難: it gets angry, attack +15% per failure (up to +45%), and the next try is 10% harder
       u.fails = (u.fails ?? 0) + 1; u.atk0 ??= u.atk; u.atk = u.atk0 * (1 + 0.15 * Math.min(3, u.fails));
       this.float(u, u.fails <= 3 ? `生氣了！攻擊 +${15 * Math.min(3, u.fails)}%` : '氣炸了！', '#ff7a5a', true);
@@ -671,6 +690,7 @@ export class Battle {
     if (this.sling > 0 || this.hero.down > 0 || this.outcome) return;
     const p = this.player.p; let t: Unit | undefined, bd = 6;
     for (const u of this.units) if (u.side === 1 && u.alive) { const d = u.c.root.position.distanceTo(p); if (d < bd) { bd = d; t = u; } }
+    if (!isCls('blade')) return this.shoot();
     if (!t) return this.toast('太遠了', '#ffd27a');
     // 焰劍斬: within 2 m it is a sword swing instead (hero attack x1.2; 焰劍旋斬 makes every 3rd one a 2.5 m sweep x1.5)
     if (perk('slash') && bd < 2 + t.c.height * 0.25) return this.swing(t);
@@ -683,6 +703,49 @@ export class Battle {
       this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * HERO.atk });
     }, heroHit('throw') * 1000);
     HERO.gust = HERO.gust && false; // a stone spends nothing
+  }
+  /** 弓手 連射 / 法師 水彈 (heroClass.ts): ranged Z, any distance up to the class range */
+  private shoot() {
+    const cl = CLS(), p = this.player.p; let t: Unit | undefined, bd = cl.z.range;
+    for (const u of this.units) if (u.side === 1 && u.alive) { const d = u.c.root.position.distanceTo(p) - u.c.height * 0.25; if (d < bd) { bd = d; t = u; } }
+    if (!t) return this.toast('太遠了', '#ffd27a');
+    this.sling = cl.z.cd; sfx('throw'); this.heroAct?.('throw');
+    const tt = t, mul = cl.z.mul * HERO.nextShot; if (HERO.nextShot > 1) this.floatAt(p, 1.9, '蓄勢！', '#c8f08a'); HERO.nextShot = 1;
+    setTimeout(() => {
+      if (!this.active || this.outcome || !tt.alive) return;
+      const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make(cl.el, a);
+      this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * mul * HERO.atk, bolt: cl.id === 'mage' });
+    }, heroHit('throw') * 1000);
+  }
+  /** commands 1–3 of the 弓手 and 法師 in a day fight */
+  private classCmd(id: CmdId, al: Unit[], fo: Unit[]) {
+    const p = this.player.p, near = (r: number) => fo.filter(u => u.c.root.position.distanceTo(p) < r);
+    if (id === 'hmark') {
+      const t = near(14).sort((a, b) => a.c.root.position.distanceTo(p) - b.c.root.position.distanceTo(p))[0]; if (!t) return false;
+      t.hmark = 8; this.float(t, '獵印', '#ff7a5a', true); this.ring(t.c.root.position, '#ff7a5a', 1.4); sfx('charge'); return true;
+    }
+    if (id === 'trap') {
+      HERO.traps.push({ x: p.x, z: p.z, t: 120 }); while (HERO.traps.length > 2) HERO.traps.shift();
+      this.floatAt(p, 1.7, '藤蔓陷阱', '#8fe07a'); sfx('charge'); return true;
+    }
+    if (id === 'calm') {
+      const ws = near(12).filter(u => u.wild && !u.wild.rotKing); if (!ws.length) { this.toast('12 公尺內沒有野生契獸', '#ffd27a'); return false; }
+      for (const u of ws) { u.calm = 8; u.calmUsed = false; this.float(u, '森語', '#a8f08a', true); }
+      this.ring(p, '#a8f08a', 4); sfx('charge'); return true;
+    }
+    if (id === 'bless') {
+      const hs = al.filter(u => u.c.root.position.distanceTo(p) < 5); if (!hs.length) { this.toast('5 公尺內沒有契獸', '#ffd27a'); return false; }
+      for (const u of hs) { const a = Math.round(u.max * 0.2); u.hp = Math.min(u.max, u.hp + a); if (u.member) u.member.hp = u.hp; this.float(u, `+${a}`, '#7cff8a', true); }
+      this.ring(p, '#7fd0ff', 5); sfx('charge'); return true;
+    }
+    if (id === 'vortex') {
+      const cand = near(14); if (!cand.length) return false;
+      const c = cand.map(u => ({ u, n: cand.filter(o => o.c.root.position.distanceTo(u.c.root.position) < 5).length })).sort((a, b) => b.n - a.n)[0].u.c.root.position;
+      HERO.vortex = { x: c.x, z: c.z, t: 3 }; this.floatAt(c, 1.2, '漩渦', '#7fd0ff'); sfx('charge'); return true;
+    }
+    // mirror: the weakest foe held 3 s (lords 1 s); a contract during it comes with a heart
+    const t = fo.sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (!t) return false;
+    applyStun(t, 3, this.bigU(t)); t.mirror = 3; this.float(t, '水鏡之約', '#9fdcff', true); this.beam(t); sfx('charge'); return true;
   }
   private swing(t: Unit) {
     this.sling = 0.9; this.swings++;
@@ -704,7 +767,7 @@ export class Battle {
   /** A hit from the hero (stone, swing, counter). */
   heroDamage(t: Unit, raw: number, color = '#e8e0c8', how: 'stone' | 'slash' = 'stone', crit = false) {
     if (!t.alive) return;
-    const dmg = Math.max(1, Math.round(raw * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
+    const dmg = Math.max(1, Math.round(raw * ((t.hmark ?? 0) > 0 ? 1.2 : 1) * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
     t.hp -= dmg; t.hit = crit ? 1.4 : 1; t.lagT = 0.5; t.c.flash(); sfx(crit ? 'crit' : 'hit');
     { // 打擊感: the hero's sword cut / sling stone, a push toward the target, crits get the radial blur
       const tp = t.c.root.position, pp = this.player.p, d = Math.hypot(tp.x - pp.x, tp.z - pp.z) || 1; this.tmpDir.set((tp.x - pp.x) / d, 0, (tp.z - pp.z) / d);
@@ -731,11 +794,12 @@ export class Battle {
   }
   /** Commands 1–3 (emblem big nodes). Returns false when there is nothing to use it on. */
   /** Set by the camp: the same commands during the night raid (defense.ts). */
-  nightCommand?: (id: 'rally' | 'guard' | 'light') => boolean;
-  command(id: 'rally' | 'guard' | 'light') {
+  nightCommand?: (id: CmdId) => boolean;
+  command(id: CmdId) {
     if (!this.active) return this.nightCommand?.(id) ?? false;
     if (this.outcome || this.hero.down > 0) return false;
     const al = this.units.filter(u => u.side === 0 && u.alive), fo = this.units.filter(u => u.side === 1 && u.alive);
+    if (id !== 'rally' && id !== 'guard' && id !== 'light') return this.classCmd(id, al, fo);
     if (id === 'rally') { if (!al.length) return false; this.rally = 8 + HERO.cmdPlus; for (const u of al) this.float(u, '號令！', '#ffd23a'); this.ring(this.player.p, '#ffd23a', 2); sfx('charge'); return true; }
     if (id === 'guard') {
       const u = al.sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (!u) return false;
@@ -782,6 +846,7 @@ export class Battle {
       if (k < 1) continue;
       this.mfx.done(s.m); this.stones.splice(this.stones.indexOf(s), 1);
       this.heroDamage(s.to, s.raw);
+      if (s.bolt) s.to.wslow = 2;
       if (perk('n_ember')) s.to.burn = 3;
       if (perk('x_mark')) s.to.mark = 3;
     }
@@ -884,6 +949,7 @@ export class Battle {
       // a full party sends the newcomer home to the den
       const stay = this.party.filter(o => !o.stay).length >= this.outMax();
       const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * (perk('x_fullhp') ? 1 : 0.5)), stay, log: this.newLog(u.c.root.position, w?.lord) }, u.c.root.position, u.c);
+      if ((u.mirror ?? 0) > 0 && m) { m.bond = Math.max(m.bond ?? 0, heartCost(m.sp)); this.toast(`水鏡之約：${m.nick ?? u.c.name} 一入隊就有 1 顆羈絆心`, '#9fdcff'); }
       this.fresh.push(m);
       if (w?.lord) this.onLord?.(w, 'contract');
       if (!stay) this.units.push(this.unit(m.c, 0, m.hp, { member: m }));
@@ -1010,7 +1076,7 @@ export class Battle {
     const cueOk = this.tameCue?.() ?? true;
     const low = foes.find(u => u.hp / u.max <= this.bindAt(u) && !!u.wild && !u.wild.trial && !u.wild.raid && !u.wild.shadow && !u.wild.rotKing && !u.c.fogged);
     this.hint.innerHTML = this.casting ? `締約施法中…（別走動、別被打中）`
-      : `<kbd>Z</kbd> ${perk('slash') ? '投石／近身揮劍' : '投石'}${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
+      : `<kbd>Z</kbd> ${!isCls('blade') ? CLS().z.name : perk('slash') ? '投石／近身揮劍' : '投石'}${this.sling > 0 ? '…' : ''} &nbsp; <kbd>C</kbd> 締約${low ? `（${low.c.name} 可以締約了）` : '（把對手打到 40% 以下）'} · 漿果 ${this.explore.inv.berry} &nbsp; <kbd>X</kbd> 撤退`;
     // can be contracted now: a pulsing 「C 締約」 tag over its head, and the first time a big cue in the middle
     if (low && cueOk && !this.casting && this.cam) {
       const v = low.c.root.position.clone(); v.y += low.c.height + 0.95; v.project(this.cam);
@@ -1038,7 +1104,7 @@ export class Battle {
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
-      u.slow -= dt; u.stun -= dt; if (u.stunImm) u.stunImm -= dt; if (u.aggro) u.aggro -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
+      u.slow -= dt; u.stun -= dt; if (u.stunImm) u.stunImm -= dt; if (u.aggro) u.aggro -= dt; if (u.hmark) u.hmark -= dt; if (u.calm) u.calm -= dt; if (u.mirror) u.mirror -= dt; if (u.wslow) u.wslow -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
       // 殘火: a stone leaves it burning (3 s, a fifth of the hero's stone a second)
       if (u.burn && u.burn > 0) { u.burn -= dt; u.hp -= stoneAtk(u.c.level) * HERO.atk * 0.2 * dt; if (u.hp <= 0) { this.ko(u); continue; } }
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
@@ -1060,7 +1126,12 @@ export class Battle {
         else u.runIn = false;
         this.place(u); continue;
       }
-      const sk = (u.slow > 0 ? 0.7 : 1) * (inShallow(g.position.x, g.position.z) ? WADE_SLOW : 1);
+      if (u.side === 1) {
+        if (springTrap(g.position.x, g.position.z)) { if (applyStun(u, 2, this.bigU(u))) this.float(u, '藤蔓纏住', '#8fe07a', true); }
+        if (inVortex(g.position, this.bigU(u), dt)) u.slow = Math.max(u.slow, 0.2);
+        if (puddleAt(g.position.x, g.position.z)) u.slow = Math.max(u.slow, 0.2);
+      }
+      const sk = (u.slow > 0 ? 0.7 : 1) * ((u.wslow ?? 0) > 0 ? 0.9 : 1) * (inShallow(g.position.x, g.position.z) ? WADE_SLOW : 1);
       // foes go for the beasts, but hit you when you come within 2 m
       // foes go for the beasts; they hit you only when you are within 2 m and nothing of yours is closer
       const hd = g.position.distanceTo(p);
@@ -1072,7 +1143,7 @@ export class Battle {
       if (u.side === 1 && u.stun <= 0 && this.hero.hp > 0 && hd < 2 && (chase || !this.units.some(o => o.side === 0 && o.alive && o.c.root.position.distanceTo(g.position) < hd))) {
         turnTo(g, Math.atan2(p.x - g.position.x, p.z - g.position.z), dt * 8);
         u.cd -= dt * sk;
-        if (u.cd <= 0) { u.cd = 1 / u.rate; u.lunge = 1; this.hurtHero(u.atk * (0.9 + Math.random() * 0.2) * (u.weak > 0 ? u.weakMul ?? 0.65 : 1), g.position, () => this.heroDamage(u, stoneAtk(u.c.level) * 3 * HERO.atk, '#bfe6ff')); }
+        if (u.cd <= 0) { u.cd = 1 / u.rate; u.lunge = 1; this.hurtHero(u.atk * (0.9 + Math.random() * 0.2) * (u.weak > 0 ? u.weakMul ?? 0.65 : 1) * ((u.calm ?? 0) > 0 ? 0.7 : 1), g.position, () => this.heroDamage(u, stoneAtk(u.c.level) * 3 * HERO.atk, '#bfe6ff')); }
         u.speed += (0 - u.speed) * Math.min(1, dt * 8); u.lunge = Math.max(0, u.lunge - dt * 4); u.hit = Math.max(0, u.hit - dt * 3.2);
         squash(g, u.base, u.hit); u.c.update(dt, time, u.speed); this.place(u);
         if (this.outcome) break;
@@ -1289,6 +1360,7 @@ export class Battle {
     const uc = u.cm, crit = Math.random() < (KIND[u.c.species.id] === 'cloudchain' && !u.boss ? 0.2 : 0.12) + (uc?.crit ?? 0); // 雲絮羊: 20% crits
     const m = mult(u.el, t.el);
     if (u.el === 'water' && inShallow(u.c.root.position.x, u.c.root.position.z)) raw *= 1.1; // 淺水: water beasts +10%
+    raw *= classMod(u, t, this.player.p);
     // charms on the attacker: skill power, vs bosses/lords, element edge, low-health fury
     if (uc) raw *= (skill ? uc.skill : 1) * (t.boss || t.wild?.lord || t.wild?.guard === 'seraph' ? uc.boss : 1) * (m > 1 ? uc.el : 1) * (u.hp < u.max * 0.3 ? uc.low : 1);
     let dmg = Math.max(1, Math.round(raw * elMod(u.el) * (crit ? 1.6 : 1) * m * lvGap(u.c.level, t.c.level) * defCut(t.c.level, t.def * (t.guard > 0 ? 1.5 : 1))));

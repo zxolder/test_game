@@ -9,6 +9,7 @@ import { settings, saveSettings } from './settings';
 import { safeGfx } from './safeGfx';
 import { TIPS, seenTips, tipHTML } from '../camp/tips';
 import { drawSprite } from '../camp/beastCard';
+import { CLASSES, pickClass, commitClass, heroCls, type ClassId } from '../world/heroClass';
 import { elTableHTML } from '../camp/dexView';
 import { BUILD, reportText, exportSave, importSave, applySave, saveSummary, copyText, downloadText } from './playtest';
 
@@ -22,7 +23,7 @@ export interface MenuDeps {
   /** one line of live state for 回報問題 (where the hero is, fight / raid) */
   info?(): string;
 }
-type Page = 'pause' | 'settings' | 'help' | 'confirm' | 'tutq' | 'report' | 'backup' | 'import' | 'testinfo';
+type Page = 'pause' | 'settings' | 'help' | 'confirm' | 'tutq' | 'report' | 'backup' | 'import' | 'testinfo' | 'cls';
 /** saves outside the game data: a new game keeps them */
 const KEEP = ['bf.settings', 'bf.safegfx'];
 const WIN = '.dlg, .menu, .qpanel, .crest, .bigmap, .bag, .roster, .bcard-wrap, .rating, .placebar, .bldcard, .bpanel, .ncheck, .offer-wrap, .dex, .logp, .pcard';
@@ -38,7 +39,7 @@ const HELP: [string, [string, string, number?][]][] = [
     [MOUSE + k('E'), '拖曳滑鼠或 E／Shift+E 轉視角，滾輪縮放'], [k('F'), '互動：採集、對話、建築、點亮遺跡'], [k('Q'), '閃躲（攻擊打中前一瞬間閃開＝完美閃躲：慢動作、全隊能量 +10）'],
   ]],
   ['戰鬥', [
-    [k('Z'), '投石（點了焰劍斬：2 公尺內改揮劍）'], [k('C'), '締約（戰鬥外是收養）'], [k('X'), '逃跑'],
+    [k('Z'), CLASSES[heroCls()].id === 'blade' ? '投石（點了焰劍斬：2 公尺內改揮劍）' : `${CLASSES[heroCls()].z.name}：${CLASSES[heroCls()].z.desc}`], [k('C'), '締約（戰鬥外是收養）'], [k('X'), '逃跑'],
     [k('1') + k('2') + k('3'), '紋章指令（點亮紋章盤大格才有）'], [k('G'), '戰鬥外：向附近野生契獸挑戰（防守點旁是派駐）'],
   ]],
   ['探索', [
@@ -164,8 +165,9 @@ export class GameMenu {
       case 'hkeys': case 'htips': case 'hels': this.helpTab = a === 'htips' ? 'tips' : a === 'hels' ? 'els' : 'keys'; this.focus = a === 'htips' ? 1 : a === 'hels' ? 2 : 0; return this.render();
       case 'quit': { const why = this.deps?.quitBlock() ?? ''; if (why) return; this.deps?.save(); location.reload(); return; }
       case 'continue': return this.enterGame();
-      case 'new': return this.hasSave() ? this.go('confirm') : this.go('tutq');
-      case 'wipe': return this.go('tutq');
+      case 'new': return this.hasSave() ? this.go('confirm') : this.go('cls');
+      case 'wipe': return this.go('cls');
+      case 'cls:blade': case 'cls:archer': case 'cls:mage': pickClass(a.slice(4) as ClassId); return this.go('tutq');
       case 'newtut': return this.newGame(false);
       case 'newskip': return this.newGame(true);
     }
@@ -239,6 +241,10 @@ export class GameMenu {
     } else if (p === 'tutq') {
       h = `<div class="pmenu"><h2>新手教學</h2><div class="sub">教學會寫在畫面上方的目標框，一步一步帶你玩<span style="white-space:nowrap">前 3 天</span>。<br>跳過的話，只有第一次做某件事時會跳小卡。</div>
         <button class="pbtn" data-act="newtut">跟著教學開始</button><button class="pbtn" data-act="newskip">跳過教學</button><button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回</div></div>`;
+    } else if (p === 'cls') {
+      const card = (c: typeof CLASSES.blade) => `<button class="pbtn clscard" data-act="cls:${c.id}"><b>${c.name}</b><small>${c.line}</small><span class="clsic">${[0, 1, 2, 3, 4, 5].map(i => `<i style="background:url(${c.icons}) -${i * 36}px 0/${c.id === 'blade' ? 216 : 540}px 36px" title="${['Z ' + c.z.name, 'Q ' + c.q.name, ...c.cmds.map((m, k) => `${k + 1} ${m.name}`), '被動 ' + c.passive.name][i]}"></i>`).join('')}</span></button>`;
+      h = `<div class="pmenu wide"><h2>選擇契約師</h2><div class="sub">三位都是契約師，只有戰鬥方式和技能不同</div>
+        ${card(CLASSES.blade)}${card(CLASSES.archer)}${card(CLASSES.mage)}<button class="pbtn small" data-act="back">返回</button><div class="foot">Esc 返回</div></div>`;
     } else if (p === 'confirm') {
       h = `<div class="pmenu"><h2>新遊戲</h2><div class="sub">會覆蓋現有存檔（設定會保留）</div>
         <button class="pbtn" data-act="back">取消</button><button class="pbtn danger" data-act="wipe">覆蓋並開始</button><div class="foot">Esc 取消</div></div>`;
@@ -296,6 +302,7 @@ export class GameMenu {
   }
   private newGame(skipTut = false) {
     try { for (const key of Object.keys(localStorage)) if (key.startsWith('bf.') && !KEEP.includes(key)) localStorage.removeItem(key); sessionStorage.setItem('bf.notitle', '1'); localStorage.setItem('bf.tut', JSON.stringify({ on: !skipTut, done: [] })); } catch { /* ignore */ }
+    commitClass();
     location.reload();
   }
 }

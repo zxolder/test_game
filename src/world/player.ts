@@ -4,6 +4,8 @@ import { blocked, supportAt } from './collision';
 import { WADE_FLOOR } from './waterFx';
 import { heightAt } from './height';
 import { inShallow, WADE_SLOW } from './wade';
+import { zoneAt } from './zones';
+import { isCls } from './heroClass';
 import { perk } from './heroPerks';
 import { heroAtlas, HW, HH, HOX, HOY, HDIRS, HFR } from './heroSprite';
 const HPX = .023; // same pixel density as the beasts (art direction)
@@ -112,6 +114,7 @@ export class Player {
   winded = false;
   /** 主角 v2: 淺水 does not slow you (法師 passive) */
   waterWalk = false;
+  private rollDist = 3;
   vy = 0; face = 1; walkT = 0; moving = false; running = false;
   readonly sprite: THREE.Mesh;
   private sheet = makeHeroSheet();
@@ -141,9 +144,11 @@ export class Player {
   standUp() { if (this.act?.k === 'down') this.act = undefined; }
 
   /** Dash 3 m along the way you are heading, fast then slowing. */
-  roll(len = 0.18) {
+  /** dist m along the facing (back: the other way: 後躍) */
+  roll(len = 0.18, dist = 3, back = false) {
     if (this.rollT > 0) return false;
-    this.rollT = this.rollLen = len; this.ghostAt = 0;
+    this.rollT = this.rollLen = len; this.ghostAt = 0; this.rollDist = dist;
+    if (back) { this.hx = -this.hx; this.hz = -this.hz; }
     for (const g of this.ghosts) g.t = 0;
     // speed lines behind, fading over 0.3 s
     const pos = this.lines.geometry.attributes.position as THREE.BufferAttribute, sx = -this.hz, sz = this.hx;
@@ -204,14 +209,14 @@ export class Player {
     if (this.rollT > 0) {
       // dodging: 3 m in a straight line, no steering, fast then slow (ease-out)
       const k0 = 1 - this.rollT / this.rollLen; this.rollT = Math.max(0, this.rollT - dt);
-      const ease = (k: number) => 1 - (1 - k) * (1 - k), v = 3 * (ease(1 - this.rollT / this.rollLen) - ease(k0));
+      const ease = (k: number) => 1 - (1 - k) * (1 - k), v = this.rollDist * (ease(1 - this.rollT / this.rollLen) - ease(k0));
       const can = (x: number, z: number) => !blocked(x, z, p.y) && heightAt(x, z) <= p.y + 0.6;
       if (can(p.x + this.hx * v, p.z)) p.x += this.hx * v;
       if (can(p.x, p.z + this.hz * v)) p.z += this.hz * v;
     } else if (len) {
       ix /= len; iz /= len;
       // 淺水 −20% (法師 「潮識」 ignores it: waterWalk)
-      const sp = (this.running ? 5.6 : 3.2) * dt * (!this.waterWalk && inShallow(p.x, p.z) ? WADE_SLOW : 1);
+      const sp = (this.running ? 5.6 : 3.2) * dt * (!this.waterWalk && inShallow(p.x, p.z) ? WADE_SLOW : 1) * (isCls('archer') && ['moss', 'shroom'].includes(zoneAt(p.x, p.z).biome) ? 1.15 : 1); // 森之子
       const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
       const mx = (ix * cy + iz * sy) * sp, mz = (-ix * sy + iz * cy) * sp;
       // stuck inside something (e.g. a building went up on top of you): let the player walk out

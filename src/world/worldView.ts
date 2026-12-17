@@ -1,3 +1,5 @@
+import { gearInit, gearUpdate } from './heroGear';
+import { isCls } from './heroClass';
 import { BEAST_FLOOR } from './waterFx';
 import { resultCam } from '../battle/result';
 import { mountDock } from '../core/dock';
@@ -63,7 +65,9 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   const terrain = new Terrain(scene);
   dustMotes(scene);
   const house = buildHouse(scene);
-  const player = new Player(scene);
+  const player = new Player(scene); gearInit(scene); player.waterWalk = isCls('mage');
+  // 弓手 / 法師 placeholder look until their sheets are drawn: a tint over the 焰劍士 sprite
+  if (!isCls('blade')) { const mt = player.sprite.material as THREE.MeshLambertMaterial; mt.color?.set(isCls('archer') ? 0xa8e8a0 : 0xa8d4ff); }
   const wild = new Wildlife(scene, terrain);
   const explore = new Explore(scene, terrain, wild);
   const battle = new Battle(scene, wild, explore, player); battle.cam = camera; battle.mfx.cam = camera; resultCam(camera);
@@ -213,7 +217,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
     tune(real); fpsFrame(!menu.paused && !document.hidden);
     // keyboard camera turn: E one way, Shift+E the other (Q is the dodge)
     if (keys.KeyE) cam.yawT += dt * 1.6 * (keys.ShiftLeft || keys.ShiftRight ? 1 : -1);
-    player.update(dt, time, keys, cam.yaw);
+    player.update(dt, time, keys, cam.yaw); gearUpdate(dt, time);
     const p = player.p;
     U.uPlayer.value.copy(p); U.uSink.value.set(sunkEast() ? 1 : 0, sunkWest() ? 1 : 0);
     chunkT -= dt; if (chunkT < 0) { chunkT = 0.25; terrain.update(p.x, p.z); }
