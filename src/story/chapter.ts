@@ -33,6 +33,8 @@ import type { LordEvent } from '../world/nests';
 import { QUESTS, type NpcId } from './ch1Script';
 import iconsUrl from './art/ch1-icons.png';
 import shardUrl from './art/shard.png';
+import featherUrl from './art/feather.png';
+import featherGlowUrl from './art/feather_glow.png';
 import shardGlowUrl from './art/shard_glow.png';
 import eggUrl from './art/egg.png';
 import eggGlowUrl from './art/egg_glow.png';
@@ -88,6 +90,24 @@ function glowSprite(url: string, glow: string, w: number, h: number) {
   g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex(url), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide })));
   const gm = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex(glow), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   gm.position.z = 0.01; g.add(gm); g.userData.glow = gm.material;
+  return g;
+}
+/** 天光之羽「焦黑的羽毛」(art line 12/17): a charred feather with smouldering edges and embers drifting up.
+ *  userData.tick(t, dawn) animates the embers (more and brighter at dawn). */
+export function featherSprite() {
+  const g = glowSprite(featherUrl, featherGlowUrl, 36 * 0.028, 36 * 0.028), N = 14, P = new Float32Array(N * 3), C = new Float32Array(N * 3);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.06, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  pts.frustumCulled = false; g.add(pts);
+  const seed = Array.from({ length: N }, () => [Math.random(), Math.random() * 2 - 1, Math.random() * 2 - 1, 0.5 + Math.random()]);
+  g.userData.tick = (t: number, dawn: boolean) => {
+    for (let i = 0; i < N; i++) {
+      const [ph, sx, sz, sp] = seed[i], k = (t * 0.45 * sp + ph) % 1, on = dawn || i % 3 === 0;
+      P[i * 3] = sx * 0.3 + Math.sin(t * 2 + i) * 0.05 * k; P[i * 3 + 1] = -0.1 + k * (dawn ? 1.3 : 0.8); P[i * 3 + 2] = sz * 0.1;
+      const f = on ? (1 - k) * (dawn ? 1 : 0.6) : 0; C[i * 3] = f; C[i * 3 + 1] = f * (0.35 + 0.4 * (1 - k)); C[i * 3 + 2] = f * 0.12;
+    }
+    geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
+  };
   return g;
 }
 
@@ -522,7 +542,7 @@ export class Chapter {
   }
 
   // ---------------------------------------------------------------- 天光之羽 → 焰翼天使 (spec 新物種、稀有度與相剋 v1)
-  private feathers = FEATHERS.map(() => glowSprite(shardUrl, shardGlowUrl, 24 * 0.025, 24 * 0.025));
+  private feathers = FEATHERS.map(() => featherSprite());
   private pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 40, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   private skyPrompt = document.createElement('div');
   private skyNear: number | 'altar' | null = null;
@@ -575,9 +595,10 @@ export class Chapter {
     // feathers on the rim: faint by day, bright at dawn
     this.feathers.forEach((g, i) => {
       const f = FEATHERS[i], on = k?.st === 1 && !k.f.includes(i); g.visible = on; if (!on) return;
-      const y = heightAt(f.x, f.z) + 0.4 + Math.sin(this.t * 2 + i) * 0.06;
+      const y = heightAt(f.x, f.z) + 0.75 + Math.sin(this.t * 2 + i) * 0.08;
       g.position.set(f.x, y, f.z); g.lookAt(cam.position.x, y, cam.position.z);
-      (g.userData.glow as THREE.MeshBasicMaterial).opacity = dawn ? 0.7 + Math.sin(this.t * 4) * 0.3 : 0.12;
+      (g.userData.glow as THREE.MeshBasicMaterial).opacity = dawn ? 0.85 + Math.sin(this.t * 4) * 0.15 : 0.35 + Math.sin(this.t * 3 + i) * 0.15; // embers smoulder by day, blaze at dawn
+      g.userData.tick(this.t, dawn);
       if (Math.hypot(p.x - f.x, p.z - f.z) < 2.2) this.skyNear = i;
     });
     const eye = this.ruins.sites.find(r => r.name === '碎空之眼');

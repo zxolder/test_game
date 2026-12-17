@@ -23,6 +23,7 @@ import type { Terrain } from '../world/terrain';
 import type { Wild, Wildlife } from '../world/wildlife';
 import { CAMP, biomeAt, zoneAt } from '../world/zones';
 import { Nests } from '../world/nests';
+import { RainFx, tickPuddles } from '../world/rainFx';
 import { Lightning, Puddles, WEATHER, rollWeather, weather, isWet, type Weather } from '../world/weather';
 import { sfx } from '../core/sfx';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
@@ -251,7 +252,7 @@ export class Camp {
   damaged: string[] = [];
   private thieves: { w: Wild; loot: Loot; t: number; tag: HTMLDivElement }[] = [];
   nests: Nests;
-  private puddles: Puddles;
+  private puddles: Puddles; private rain: RainFx;
   private lightning = new Lightning(() => sfx('thunder'));
   private shade = 0;
   /** placeholder rain: falling streaks over the screen */
@@ -353,7 +354,7 @@ export class Camp {
     battle.onDrops = (list, lords) => loot(list, false, lords, true);
     // nest lords (巢主) and the weather
     this.nests = new Nests(stage.scene, wild, terrain); this.nests.day = () => this.day;
-    this.puddles = new Puddles(stage.scene); this.puddles.set(this.day);
+    this.puddles = new Puddles(stage.scene); this.puddles.set(this.day); this.rain = new RainFx(stage.scene);
     wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
     battle.onLord = (w, how) => {
       this.nests.down(w, how);
@@ -988,7 +989,8 @@ export class Camp {
     this.nests.update(pp0, dt);
     this.stage.setWeather(Math.min(0.9, this.shade + (this.nests.inside ? 0.55 : 0)), weather.now === 'fog' && !this.nests.inside ? 2 : 1);
     this.lightning.update(dt);
-    this.rainEl.className = `rainfx ${isWet() && !this.menuEl.isConnected && !this.nests.inside ? weather.now : ''}`;
+    // 3D rain and splashes (art line 12/17); the old screen streaks stay off
+    this.rain.update(dt, pp0, isWet() && !this.menuEl.isConnected && !this.nests.inside, weather.now === 'storm'); tickPuddles(time, isWet());
     // frogs sit beside the rain puddles
     for (const pd of this.puddles.list) if (!pd.frog && Math.hypot(pd.x - pp0.x, pd.z - pp0.z) < 40) {
       pd.frog = true; this.wild.spawnAt(SPECIES.find(s => s.id === 'bubblefrog')!, zoneAt(pd.x, pd.z).lv[0], pd.x + 2, pd.z + 1);
