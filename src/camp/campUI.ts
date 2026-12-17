@@ -18,6 +18,8 @@ export interface BInfo {
   cost?: Cost; repair?: Cost; repairNote?: string;
   work?: string; workHint?: string;
   fn?: { label: string; key: string };
+  /** a second action on the card (營火 at dusk: H 加柴) */
+  extra?: { label: string; key: string; run: () => void };
   /** can be picked up and put somewhere else around the fire */
   move?: boolean;
 }
@@ -86,6 +88,7 @@ export class BuildCard {
       const c = e.code; let used = true;
       if (c === 'Escape') this.close();
       else if (c === 'KeyU') this.act('main');
+      else if (this.host.info(this.id).extra && c === `Key${this.host.info(this.id).extra!.key}`) this.act('extra');
       else if (c === 'KeyM' && this.host.info(this.id).move) { this.close(); this.host.move(this.id); }
       else if (c === 'KeyF') { if (this.host.info(this.id).fn && !this.host.info(this.id).repairNote && this.host.info(this.id).state !== 'hurt') this.act('fn'); else this.close(); }
       else used = false;
@@ -99,6 +102,7 @@ export class BuildCard {
     const i = this.host.info(this.id);
     if (a === 'fn') { if (i.state === 'hurt') { this.msg = '受損了，先修理'; return this.render(); } this.close(); return this.host.func(this.id); }
     if (a === 'x') return this.close();
+    if (a === 'extra') { i.extra?.run(); return this.render(); }
     if (a === 'move') { this.close(); return this.host.move(this.id); }
     if (a !== 'main') return;
     if (i.state === 'hurt') {
@@ -137,6 +141,7 @@ export class BuildCard {
         : `<button class="wbtn" disabled>${esc(i.lock ?? '還沒開放')}</button>`;
     }
     const mvBtn = i.move && i.fn?.label !== '移動' ? `<button class="wbtn" data-act="move">移動 <kbd>M</kbd></button>` : '';
+    const exBtn = i.extra ? `<button class="wbtn" data-act="extra">${i.extra.label} <kbd>${i.extra.key}</kbd></button>` : '';
     const fnBtn = i.fn ? `<button class="wbtn" data-act="fn" ${i.state === 'hurt' ? 'disabled' : ''}>${i.fn.label} <kbd>${i.fn.key}</kbd></button>` : '';
     const foot = [i.state === 'ok' || i.state === 'hurt' ? `U ${i.state === 'hurt' ? '修理' : i.lv ? '升級' : i.id === 'house' ? '修復' : '建造'}` : '', i.fn ? `F ${i.fn.label}` : '', mvBtn ? 'M 移動' : '', '<kbd>Esc</kbd> 關閉'].filter(Boolean).join(' · ');
     const html = `${t < this.doneLv ? `<div class="done">${this.doneText}</div>` : ''}
@@ -146,7 +151,7 @@ export class BuildCard {
       ${tags ? `<div class="tags">${tags}</div>` : ''}
       <table><tr><th></th><th>現在</th><th></th><th>${i.nextLv ? `Lv${i.nextLv}` : '—'}</th></tr>${rows}</table>
       ${cost ? `<div class="cost">${cost}</div>` : ''}
-      <div class="acts">${mvBtn}${fnBtn}${main}</div>${this.msg ? `<div class="msg">${esc(this.msg)}</div>` : ''}
+      <div class="acts">${mvBtn}${fnBtn}${exBtn}${main}</div>${this.msg ? `<div class="msg">${esc(this.msg)}</div>` : ''}
       <div class="foot">${foot}</div>`;
     if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
   }

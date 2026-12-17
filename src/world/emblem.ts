@@ -208,7 +208,8 @@ export class Emblem {
     if (now.lords > was.lords) why.push('巢主');
     if (now.q > was.q) why.push('完成委託');
     if ((now.lm ?? 0) > (was.lm ?? 0)) why.push('啟用地標');
-    if ((now.shiny ?? 0) > (was.shiny ?? 0)) why.push('第一次締約異色');
+    // 12/17 使用者：第二次異色也跳「第一次」— it is once per species, so name the species
+    if ((now.shiny ?? 0) > (was.shiny ?? 0)) why.push(`異色${dexShinyList().slice(was.shiny ?? 0).map(id => SPECIES.find(s => s.id === id)?.name ?? id).join('、')}（這個物種第一次）`);
     if (now.boss > was.boss) why.push('章節首領 +2');
     const n = this.earned(now) - this.earned(was);
     this.s.seen = now; this.save();

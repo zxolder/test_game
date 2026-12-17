@@ -301,8 +301,8 @@ export class Camp {
         if (Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24) return this.toast('回營地才能開營地建設', '#ffd27a');
         this.bldCard.close(); this.menuEl.remove(); const f = this.panelFocus; this.panelFocus = ''; this.panel.toggle(f || undefined);
       }
-      // 營火燒柴 (12/17): from dusk, F at the fire burns one wood (+3 m light, up to 17 m); the fire card stays on B
-      if (e.code === 'KeyF' && !e.repeat && this.near?.id === 'campfire' && (this.hour >= 16 || this.isNight) && !this.defense.nearPost && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) { this.addWood(); return; }
+      // 營火燒柴 (12/17): from dusk, H at the fire burns one wood (+3 m light, up to 17 m); F still opens the fire card (料理) — 12/17 使用者：料理不見了
+      if (e.code === 'KeyH' && !e.repeat && this.near?.id === 'campfire' && (this.hour >= 16 || this.isNight) && !this.defense.nearPost && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) { this.addWood(); return; }
       if (e.code === 'KeyF' && !e.repeat && this.near && !this.defense.nearPost && !this.defense.card.open && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) {
         let seen = true; try { seen = localStorage.getItem('bf.house.note') === '1'; } catch { /* ignore */ }
         if (this.near.id === 'house' && (this.lv.house ?? 0) < 1 && !seen) this.readNote(); else this.bldCard.show(this.near.id);
@@ -555,6 +555,8 @@ export class Camp {
     i.move = MOVABLE.includes(id) && lv > 0;
     if (id === 'tower') { if (lv > 0) i.fn = { label: '移動', key: 'F' }; }
     else if (id === 'house') i.fn = lv > 0 ? { label: '進屋', key: 'F' } : { label: '看字條', key: 'F' };
+    if (id === 'campfire' && lv > 0 && (this.hour >= 16 || this.isNight)) i.extra = { label: `加柴（木 1）· 光 ${Math.round(this.fireR)}m`, key: 'H', run: () => this.addWood() };
+    if (id === 'tower' || id === 'house') { /* set above */ }
     else if (lv > 0) i.fn = id === 'campfire' ? { label: '料理', key: 'F' } : id === 'forge' ? { label: '打護符', key: 'F' } : id === 'den' ? { label: '契獸總覽', key: 'F' } : undefined;
     return i;
   }
@@ -1105,7 +1107,7 @@ export class Camp {
       const i = this.binfo(p.id), isNear = best === p && !ui && !this.quiet;
       const mark = i.state === 'hurt' ? 'hurt' : this.upNow(i) ? 'up' : '';
       const fire = p.id === 'campfire' ? (this.isNight ? (this.raiders().length || this.foesLeft ? '夜襲者還沒清完' : '<kbd>R</kbd>睡覺到天亮') : this.hour >= PREP_H ? '<kbd>N</kbd>提早入夜' : '') : '';
-      const html = busy || Math.hypot(p.x - pp.x, p.z - pp.z) > 45 ? '' : `${mark ? `<i class="bmark ${mark}"></i>` : ''}${isNear ? `<span class="hlabel near"><b>${i.name}</b> ${i.lv ? `Lv${i.lv}` : p.id === 'house' ? '破損' : '空地'}<small><kbd>F</kbd>${p.id === 'campfire' && (this.hour >= 16 || this.isNight) ? `加柴（木 1）${this.fireR > FIRE_R0 + 0.05 ? ` · 光 ${Math.round(this.fireR)}m` : ''}` : '查看'}${fire ? ` · ${fire}` : ''}</small></span>` : ''}`;
+      const html = busy || Math.hypot(p.x - pp.x, p.z - pp.z) > 45 ? '' : `${mark ? `<i class="bmark ${mark}"></i>` : ''}${isNear ? `<span class="hlabel near"><b>${i.name}</b> ${i.lv ? `Lv${i.lv}` : p.id === 'house' ? '破損' : '空地'}<small><kbd>F</kbd>${p.id === 'campfire' && (this.hour >= 16 || this.isNight) ? `查看・料理 <kbd>H</kbd> 加柴（木 1）${this.fireR > FIRE_R0 + 0.05 ? ` · 光 ${Math.round(this.fireR)}m` : ''}` : '查看'}${fire ? ` · ${fire}` : ''}</small></span>` : ''}`;
       if (html !== o.html) { o.html = html; o.el.innerHTML = html; }
       if (!html) { o.el.style.display = 'none'; continue; }
       const v = new THREE.Vector3(p.x, HEAD[p.id] ?? 3, p.z).project(camera);
