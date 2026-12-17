@@ -26,7 +26,7 @@ export class RainFx {
     const mat = new THREE.ShaderMaterial({
       uniforms: { k: { value: 0 }, col: { value: new THREE.Color(0xd8e6f4) }, dir: { value: new THREE.Vector3(0, 1, 0) } },
       vertexShader: `attribute float a,sd;uniform vec3 dir;varying float vA,vN;void main(){vA=a;vec4 v=modelViewMatrix*vec4(position,1.);
-        vec3 d=(viewMatrix*vec4(dir,0.)).xyz;vec2 s=normalize(vec2(-d.y,d.x)+1e-5);v.xy+=s*sd*max(.014,-v.z*.0022);vN=smoothstep(2.,5.,-v.z);gl_Position=projectionMatrix*v;}`,
+        vec3 d=(viewMatrix*vec4(dir,0.)).xyz;vec2 s=normalize(vec2(-d.y,d.x)+1e-5);v.xy+=s*sd*max(.008,-v.z*.0012);vN=smoothstep(2.,5.,-v.z);gl_Position=projectionMatrix*v;}`,
       fragmentShader: 'uniform float k;uniform vec3 col;varying float vA,vN;void main(){gl_FragColor=vec4(col,(.12+.5*vA)*k*vN);}', // drops right by the camera fade out
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
     });
