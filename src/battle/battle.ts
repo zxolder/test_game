@@ -2,7 +2,7 @@ import { applyStun, stunFx } from './stun';
 import { Warn, tickWarns } from './telegraph';
 import { CLS, isCls, type CmdId } from '../world/heroClass';
 import { puddleAt, springTrap, inVortex, placeTrap, placeVortex, trapStun, boltSlow } from '../world/heroGear';
-import { isWet } from '../world/weather';
+import { isFlood } from '../world/weather';
 import { inShallow, WADE_SLOW } from '../world/wade';
 import { logAdd, logIcons, logNow, xpCut, type LogXp } from '../core/battleLog';
 import { lmOn } from '../world/landmarks';
@@ -182,7 +182,8 @@ function classMod(u: Unit, t: Unit, hero: THREE.Vector3) {
     if (isCls('mage') && u.el === 'water') k *= 1.1;
     if ((t.hmark ?? 0) > 0) k *= 1.2;
     if ((t.bound ?? 0) > 0) k *= 1.2;
-    if (perk('m_flood') && isWet()) k *= 1.08;
+    if ((t.thorn ?? 0) > 0) k *= 1.15;
+    if (perk('m_flood') && isFlood()) k *= 1.08;
   } else if ((u.calm ?? 0) > 0) k *= 0.7;
   return k;
 }
@@ -200,7 +201,7 @@ interface Unit {
   /** 主角 v2: chasing the hero (s), the charge's red ring, a lord's slam (cooldown, the circle on the ground) */
   aggro?: number; warn?: Warn;
   /** classes (heroClass.ts): 獵印 / 森語安撫 / 水鏡 seconds left, 安撫's free failure spent, 水彈 slow */
-  hmark?: number; calm?: number; calmUsed?: boolean; mirror?: number; wslow?: number; /** 束水 */ bound?: number; slamCd?: number; slam?: { w: Warn; t: number; x: number; z: number };
+  hmark?: number; calm?: number; calmUsed?: boolean; mirror?: number; wslow?: number; /** 束水 */ bound?: number; /** 荊棘: takes +15% from everyone */ thorn?: number; slamCd?: number; slam?: { w: Warn; t: number; x: number; z: number };
   slow: number; stun: number; stunImm?: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** charm effects (your beasts) and how much 苔丘之印 has healed this fight */ cm?: CharmMods; regenUsed?: number;
   /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number; /** 殘火 burn, 投石標記 (x_mark) seconds */ burn?: number; mark?: number;
@@ -722,7 +723,7 @@ export class Battle {
       if (!this.active || this.outcome) return;
       for (const tt of to) {
         if (!tt.alive) continue;
-        const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make(cl.el, a), crit = perk('a_crit') && Math.random() < 0.15;
+        const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make(cl.el, a), crit = perk('a_crit') && Math.random() < 0.25;
         const gust = HERO.gust; HERO.gust = false; // 疾風身法: the shot after a dodge crits ×2
         this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1) * (gust ? 2 : 1), bolt: cl.id === 'mage', crit: crit || gust, pierce: perk('a_pierce'), cls: true });
       }
@@ -778,7 +779,7 @@ export class Battle {
   /** A hit from the hero (stone, swing, counter). */
   heroDamage(t: Unit, raw: number, color = '#e8e0c8', how: 'stone' | 'slash' = 'stone', crit = false) {
     if (!t.alive) return;
-    const dmg = Math.max(1, Math.round(raw * ((t.hmark ?? 0) > 0 ? 1.2 : 1) * ((t.bound ?? 0) > 0 ? 1.2 : 1) * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
+    const dmg = Math.max(1, Math.round(raw * ((t.hmark ?? 0) > 0 ? 1.2 : 1) * ((t.bound ?? 0) > 0 ? 1.2 : 1) * ((t.thorn ?? 0) > 0 ? 1.15 : 1) * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
     t.hp -= dmg; t.hit = crit ? 1.4 : 1; t.lagT = 0.5; t.c.flash(); sfx(crit ? 'crit' : 'hit');
     { // 打擊感: the hero's sword cut / sling stone, a push toward the target, crits get the radial blur
       const tp = t.c.root.position, pp = this.player.p, d = Math.hypot(tp.x - pp.x, tp.z - pp.z) || 1; this.tmpDir.set((tp.x - pp.x) / d, 0, (tp.z - pp.z) / d);
@@ -860,7 +861,7 @@ export class Battle {
       if (s.bolt) s.to.wslow = 2;
       if (s.cls) { if (perk('n_heart')) this.healHero(0.01); if (perk('mx_mana')) for (const u of this.units) if (u.side === 0 && u.alive) u.mana = Math.min(100, u.mana + 5); }
       // 甘露: beasts within 4 m of the hit +2%
-      if (s.bolt && perk('m_dew')) for (const o of this.units) if (o.side === 0 && o.alive && o.c.root.position.distanceTo(s.to.c.root.position) < 4) { o.hp = Math.min(o.max, o.hp + o.max * 0.02); if (o.member) o.member.hp = o.hp; }
+      if (s.bolt && perk('m_dew') && HERO.dewT <= 0 && (HERO.dewT = 3)) for (const o of this.units) if (o.side === 0 && o.alive && o.c.root.position.distanceTo(s.to.c.root.position) < 4) { o.hp = Math.min(o.max, o.hp + o.max * 0.02); if (o.member) o.member.hp = o.hp; }
       // 穿透箭: the next foe within 4 m behind takes 60%
       if (s.pierce) { const o = this.units.filter(u => u.side === 1 && u.alive && u !== s.to && u.c.root.position.distanceTo(s.to.c.root.position) < 4).sort((a, b) => a.c.root.position.distanceTo(s.to.c.root.position) - b.c.root.position.distanceTo(s.to.c.root.position))[0]; if (o) this.heroDamage(o, s.raw * 0.6, '#c8f08a'); }
       if (perk('n_ember')) s.to.burn = 3;
@@ -1120,7 +1121,7 @@ export class Battle {
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
-      u.slow -= dt; u.stun -= dt; if (u.stunImm) u.stunImm -= dt; if (u.aggro) u.aggro -= dt; if (u.hmark) u.hmark -= dt; if (u.calm) u.calm -= dt; if (u.mirror) u.mirror -= dt; if (u.wslow) u.wslow -= dt; if (u.bound) u.bound -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
+      u.slow -= dt; u.stun -= dt; if (u.stunImm) u.stunImm -= dt; if (u.aggro) u.aggro -= dt; if (u.hmark) u.hmark -= dt; if (u.calm) u.calm -= dt; if (u.mirror) u.mirror -= dt; if (u.wslow) u.wslow -= dt; if (u.bound) u.bound -= dt; if (u.thorn) u.thorn -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
       // 殘火: a stone leaves it burning (3 s, a fifth of the hero's stone a second)
       if (u.burn && u.burn > 0) { u.burn -= dt; u.hp -= stoneAtk(u.c.level) * HERO.atk * 0.2 * dt; if (u.hp <= 0) { this.ko(u); continue; } }
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
@@ -1143,7 +1144,7 @@ export class Battle {
         this.place(u); continue;
       }
       if (u.side === 1) {
-        if (springTrap(g.position.x, g.position.z)) { if (applyStun(u, trapStun(), this.bigU(u))) this.float(u, '藤蔓纏住', '#8fe07a', true); if (perk('a_thorn')) for (const o of this.units) if (o.side === 1 && o.alive && o.c.root.position.distanceTo(g.position) < 3) this.heroDamage(o, stoneAtk(o.c.level) * 2 * HERO.atk, '#8fe07a'); }
+        if (springTrap(g.position.x, g.position.z)) { if (applyStun(u, trapStun(), this.bigU(u))) this.float(u, '藤蔓纏住', '#8fe07a', true); if (perk('a_thorn')) for (const o of this.units) if (o.side === 1 && o.alive && o.c.root.position.distanceTo(g.position) < 3) { o.thorn = 5; this.float(o, '荊棘', '#8fe07a'); } }
         if (inVortex(g.position, this.bigU(u), dt)) u.slow = Math.max(u.slow, 0.2);
         if (puddleAt(g.position.x, g.position.z)) u.slow = Math.max(u.slow, 0.2);
       }

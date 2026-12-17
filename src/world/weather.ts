@@ -18,6 +18,8 @@ export const WEATHER: Record<Weather, { name: string; icon: string; line: string
 /** Today's weather (one shared value: the camp rolls it, everyone reads it). */
 export const weather = { now: 'sun' as Weather };
 export const isWet = () => weather.now === 'rain' || weather.now === 'storm';
+/** 滿潮 (法師): rain, storm or fog (數值 AS) */
+export const isFlood = () => isWet() || weather.now === 'fog';
 
 /** sun 40 / rain 25 / storm 15 / fog 20 */
 export function rollWeather(r = Math.random()): Weather { return r < 0.4 ? 'sun' : r < 0.65 ? 'rain' : r < 0.8 ? 'storm' : 'fog'; }

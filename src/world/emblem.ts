@@ -10,7 +10,7 @@ import type { Player } from './player';
 import { CAMP } from './zones';
 import { HERO, perk } from './heroPerks';
 import { CLS, UNLOCK, isCls, classCell } from './heroClass';
-import { isWet } from './weather';
+import { isFlood } from './weather';
 import { inShallow } from './wade';
 import { sfx } from '../core/sfx';
 import { dockBadge } from '../core/dock';
@@ -405,7 +405,7 @@ export class Emblem {
     this.fxAt(dustUrl, 32, 4, 0.08, 1, false, true, this.player.p.clone()); // dust where the dash starts
   }
   /** 潮識: standing in water, commands cool down 20% faster */
-  private waterCd() { return isCls('mage') && (inShallow(this.player.p.x, this.player.p.z) || (perk('m_flood') && isWet())) ? 0.8 : 1; }
+  private waterCd() { return isCls('mage') && (inShallow(this.player.p.x, this.player.p.z) || (perk('m_flood') && isFlood())) ? 0.8 : 1; }
   private rollCd() { return (perk('roll') ? 2 : 3) + (perk('k_gust') ? 1 : 0); }
   private parryT = 0;
   private cmd(i: number) {
@@ -458,6 +458,7 @@ export class Emblem {
 
   update(dt: number, camera: THREE.Camera) {
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
+    HERO.dewT = Math.max(0, HERO.dewT - dt);
     for (const p of HERO.puddles) p.t -= dt; HERO.puddles = HERO.puddles.filter(p => p.t > 0);
     HERO.stepT = Math.max(0, HERO.stepT - dt); this.parryT = Math.max(0, this.parryT - dt);
     this.tickBar();

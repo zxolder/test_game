@@ -1,7 +1,7 @@
 import { applyStun, stunFx } from '../battle/stun';
 import { CLS, isCls, type CmdId } from '../world/heroClass';
 import { puddleAt, springTrap, inVortex, placeTrap, placeVortex, trapStun, boltSlow } from '../world/heroGear';
-import { isWet } from '../world/weather';
+import { isFlood } from '../world/weather';
 import { HunterMark } from '../battle/statusFx';
 import { Warn } from '../battle/telegraph';
 import { tipOnce } from './tips';
@@ -85,7 +85,7 @@ export function segDist(f: { x: number; z: number; rot: number }, x: number, z: 
   return Math.hypot(x - (f.x + ux * t), z - (f.z + uz * t));
 }
 export const segEnds = (f: { x: number; z: number; rot: number }) => { const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2; return [{ x: f.x - ux * h, z: f.z - uz * h }, { x: f.x + ux * h, z: f.z + uz * h }]; };
-interface Foe { /** classes: 獵印 seconds, 水彈 slow, 束水 */ prey?: number; bound?: number; wslow?: number; /** red ring while winding up (主角 v2) */ warn?: Warn; hmark?: HunterMark; stars?: import('../battle/statusFx').StunStars; /** 獵契者 (主角 v2): goes for the hero, round the posts */ hunter?: boolean; /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; /** in some light at night (else only its eyes show) */ seen?: boolean; eyes?: THREE.Sprite; /** which way it steps round a wall */ side?: number; stuck?: number; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; stunImm?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
+interface Foe { /** classes: 獵印 seconds, 水彈 slow, 束水 */ prey?: number; bound?: number; thorn?: number; wslow?: number; /** red ring while winding up (主角 v2) */ warn?: Warn; hmark?: HunterMark; stars?: import('../battle/statusFx').StunStars; /** 獵契者 (主角 v2): goes for the hero, round the posts */ hunter?: boolean; /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; /** in some light at night (else only its eyes show) */ seen?: boolean; eyes?: THREE.Sprite; /** which way it steps round a wall */ side?: number; stuck?: number; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; stunImm?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 /** a beast's night state: energy, skill wind-up and the day's status effects (seconds) */
@@ -630,7 +630,7 @@ export class Defense {
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member, team = false, skill = false) {
     const cm = by && charmMods(by), m = mult(el as never, f.c.species.element);
     // classes: 獵印 +20% from everyone; 契約共鳴 (焰劍士, a beast within 6 m of you +5%); 潮識 (法師, water beasts +10%)
-    const ck = ((f.prey ?? 0) > 0 ? 1.2 : 1) * ((f.bound ?? 0) > 0 ? 1.2 : 1) * (by && perk('m_flood') && isWet() ? 1.08 : 1) * (by && isCls('blade') && by.c.root.position.distanceTo(this.player.p) < 6 ? 1.05 : 1) * (by && isCls('mage') && el === 'water' ? 1.1 : 1);
+    const ck = ((f.prey ?? 0) > 0 ? 1.2 : 1) * ((f.bound ?? 0) > 0 ? 1.2 : 1) * (by && perk('m_flood') && isFlood() ? 1.08 : 1) * ((f.thorn ?? 0) > 0 ? 1.15 : 1) * (by && isCls('blade') && by.c.root.position.distanceTo(this.player.p) < 6 ? 1.05 : 1) * (by && isCls('mage') && el === 'water' ? 1.1 : 1);
     let dmg = Math.max(1, Math.round(raw * ck * elMod(el as never) * m * (cm && m > 1 ? cm.el : 1) * (by ? lvGap(by.lv, f.c.level) : 1) * defCut(f.c.level, f.def)));
     // your stone or sword during a wind-up cancels the skill (same as day)
     if (from === '主角' && f.charge && f.charge > 0) { f.charge = 0; f.mana = 0; this.float(f.c.root.position, f.c.height + 0.5, '打斷！', '#9ff0ff'); }
@@ -704,11 +704,11 @@ export class Defense {
     this.arrows++; let to = [t];
     if (perk('a_multi') && this.arrows % 3 === 0) { mul *= 0.8; to = [t, ...this.foes.filter(f => f.alive && f.seen !== false && f !== t && f.c.root.position.distanceTo(p) < cl.z.range + 2).sort((a, b) => a.c.root.position.distanceTo(p) - b.c.root.position.distanceTo(p)).slice(0, 2)]; }
     setTimeout(() => { for (const tt of to) if (tt.alive && this.active) this.fire(p, 1.3, this.foeAim(tt), cl.el, () => {
-      if (!tt.alive) return; const gust = HERO.gust; HERO.gust = false; const crit = gust || (perk('a_crit') && Math.random() < 0.15), raw = stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1) * (gust ? 2 : 1);
+      if (!tt.alive) return; const gust = HERO.gust; HERO.gust = false; const crit = gust || (perk('a_crit') && Math.random() < 0.25), raw = stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1) * (gust ? 2 : 1);
       if (perk('n_heart')) this.battle.healHero(0.01);
       if (crit) this.float(tt.c.root.position, tt.c.height + 0.3, '暴擊', '#ffd23a');
       this.hurtFoe(tt, raw * this.battle.heroMul(tt.hp / tt.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true);
-      if (cl.id === 'mage') { tt.wslow = 2; if (perk('m_dew')) for (const m of [...this.defenders().map(s => s.member), ...this.team()]) if (m.c.root.position.distanceTo(tt.c.root.position) < 4) { const mx = memberStats(m).max; m.hp = Math.min(mx, m.hp + mx * 0.02); } }
+      if (cl.id === 'mage') { tt.wslow = 2; if (perk('m_dew') && HERO.dewT <= 0 && (HERO.dewT = 3)) for (const m of [...this.defenders().map(s => s.member), ...this.team()]) if (m.c.root.position.distanceTo(tt.c.root.position) < 4) { const mx = memberStats(m).max; m.hp = Math.min(mx, m.hp + mx * 0.02); } }
       if (perk('a_pierce')) { const o = this.foes.filter(f => f.alive && f !== tt && f.c.root.position.distanceTo(tt.c.root.position) < 4).sort((a, b) => a.c.root.position.distanceTo(tt.c.root.position) - b.c.root.position.distanceTo(tt.c.root.position))[0]; if (o) this.hurtFoe(o, raw * 0.6, 'none', '主角', undefined, true); }
     }); }, heroHit('throw') * 1000);
   }
@@ -1073,9 +1073,9 @@ export class Defense {
       // 殘火: a fifth of the hero's stone each second for 3 s
       if (f.burn && f.burn > 0) { f.burn -= dt; f.burnT = (f.burnT ?? 1) - dt; if (f.burnT <= 0) { f.burnT = 1; this.hurtFoe(f, stoneAtk(f.c.level) * HERO.atk * 0.2, 'none', '殘火', undefined, true); if (!f.alive) continue; } }
       if (f.weak) f.weak -= dt; if (f.slow) f.slow -= dt;
-      if (f.stunImm) f.stunImm -= dt; if (f.prey) f.prey -= dt; if (f.wslow) f.wslow -= dt; if (f.bound) f.bound -= dt;
+      if (f.stunImm) f.stunImm -= dt; if (f.prey) f.prey -= dt; if (f.wslow) f.wslow -= dt; if (f.bound) f.bound -= dt; if (f.thorn) f.thorn -= dt;
       { const fp = f.c.root.position, big = !!(f.boss || f.elite);
-        if (springTrap(fp.x, fp.z)) { if (applyStun(f, trapStun(), big)) this.float(fp, f.c.height, '藤蔓纏住', '#8fe07a'); if (perk('a_thorn')) for (const o of this.foes) if (o.alive && o.c.root.position.distanceTo(fp) < 3) this.hurtFoe(o, stoneAtk(o.c.level) * 2 * HERO.atk, 'none', '荊棘', undefined, true); if (!f.alive) continue; }
+        if (springTrap(fp.x, fp.z)) { if (applyStun(f, trapStun(), big)) this.float(fp, f.c.height, '藤蔓纏住', '#8fe07a'); if (perk('a_thorn')) for (const o of this.foes) if (o.alive && o.c.root.position.distanceTo(fp) < 3) { o.thorn = 5; this.float(o.c.root.position, o.c.height, '荊棘', '#8fe07a'); } }
         if (inVortex(fp, big, dt) || puddleAt(fp.x, fp.z)) f.slow = Math.max(f.slow ?? 0, 0.2); }
       if (f.charge && f.charge > 0) (f.warn ??= new Warn(f.c.root, f.boss ? 4 : 1.4 + Math.min(f.c.height, 3) * 0.3)).set(1 - f.charge / 0.6); else f.warn?.hide();
       stunFx(f, f.c.root, f.c.height, this.time); f.hmark?.update(this.time);
