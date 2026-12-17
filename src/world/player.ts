@@ -3,6 +3,7 @@ import { hash2 } from '../core/rng';
 import { blocked, supportAt } from './collision';
 import { WADE_FLOOR } from './waterFx';
 import { heightAt } from './height';
+import { inShallow, WADE_SLOW } from './wade';
 import { perk } from './heroPerks';
 import { heroAtlas, HW, HH, HOX, HOY, HDIRS, HFR } from './heroSprite';
 const HPX = .023; // same pixel density as the beasts (art direction)
@@ -109,6 +110,8 @@ export class Player {
   grounded = true;
   private jumpHeld = false;
   winded = false;
+  /** 主角 v2: 淺水 does not slow you (法師 passive) */
+  waterWalk = false;
   vy = 0; face = 1; walkT = 0; moving = false; running = false;
   readonly sprite: THREE.Mesh;
   private sheet = makeHeroSheet();
@@ -207,7 +210,8 @@ export class Player {
       if (can(p.x, p.z + this.hz * v)) p.z += this.hz * v;
     } else if (len) {
       ix /= len; iz /= len;
-      const sp = (this.running ? 5.6 : 3.2) * dt;
+      // 淺水 −20% (法師 「潮識」 ignores it: waterWalk)
+      const sp = (this.running ? 5.6 : 3.2) * dt * (!this.waterWalk && inShallow(p.x, p.z) ? WADE_SLOW : 1);
       const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
       const mx = (ix * cy + iz * sy) * sp, mz = (-ix * sy + iz * cy) * sp;
       // stuck inside something (e.g. a building went up on top of you): let the player walk out

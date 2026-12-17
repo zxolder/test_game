@@ -49,7 +49,7 @@ const SKILL: Record<string, { i: number; name: string; desc: string }> = {
   command: { i: 8, name: '統御', desc: '指令冷卻 −25%' },
   energy: { i: 9, name: '滿盈', desc: '全隊技能能量開場 +25' },
   bond: { i: 11, name: '結緣', desc: '締約成功率 +15%' },
-  light: { i: 12, name: '契約之光', desc: '按 3：定住血量最低的敵人 3 秒，期間締約門檻從 40% 放寬到 50%（冷卻 40 秒）' },
+  light: { i: 12, name: '契約之光', desc: '按 3：讓血量最低的敵人暈眩 3 秒（巢主、首領 1 秒），期間締約門檻從 40% 放寬到 50%（冷卻 40 秒）' },
   eye: { i: 13, name: '慧眼', desc: '30 公尺內 A/S 資質的野生契獸頭上出現星號；有巢主的巢穴在地圖上不受迷霧遮蔽' },
   home: { i: 14, name: '興家', desc: '每隻工作中的契獸（留守工作、派駐），產出固定多 1 個' },
 };
@@ -382,7 +382,7 @@ export class Emblem {
     if (this.busy() || h.down > 0 || h.hp <= 0 || this.cd.roll > 0) return;
     const fast = perk('roll');
     if (!this.player.roll(0.18)) return;
-    h.roll = fast ? 0.6 : 0.4; this.cd.roll = this.rollCd();
+    h.roll = fast ? 0.6 : 0.4; h.rollAge = 0; this.cd.roll = this.rollCd();
     if (perk('n_step')) HERO.stepT = 2; // 燃步
     if (perk('k_gust')) HERO.gust = true; // 疾風身法
     this.fxAt(dustUrl, 32, 4, 0.08, 1, false, true, this.player.p.clone()); // dust where the dash starts

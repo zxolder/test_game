@@ -101,6 +101,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   explore.markers = () => [...camp.nests.markers(), ...story.mapMarks(), ...chapter.mapMarks(), ...shino.mapMarks(),
     ...ruins.sites.map(s => ({ x: s.x, z: s.z, cat: 'ruin' as const, icon: s.lit ? 'ruin_on' as const : 'ruin_off' as const, name: `${s.name}${s.lit ? '（已點亮）' : '（未點亮）'}`, always: true }))];
   let slowT = 0;
+  battle.onPerfect = () => { slowT = Math.max(slowT, 1); };
   const tutorial = new Tutorial({ camp, battle, explore, wild, player, story, ruins, slow: sec => { slowT = sec; }, open: (x, z) => terrain.isOpen(x, z) && !sunk(x, z) });
   story.hideGoal = () => tutorial.showing;
   // 開場順序 (12/15): no ruin trial before meeting 歐拉, nor while the tutorial is still on its earlier steps;
