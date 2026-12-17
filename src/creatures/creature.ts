@@ -500,6 +500,8 @@ export class Creature {
   /** speed: 0 idle, ~1 walking, ~2 running. */
   /** Ground height under a creature (set by the world view; other views keep their own y). */
   static ground: ((x: number, z: number) => number) | null = null;
+  /** 淺水 (12/17): set by the world to WaterFx.wade, so every beast standing in the lake splashes and ripples */
+  static wade: ((key: object, x: number, z: number, moving: boolean, size: number) => number) | null = null;
   /** Height above the ground, e.g. standing on a rock platform. */
   lift = 0;
   private flashK = 0;
@@ -521,6 +523,7 @@ export class Creature {
     if (this.pix) this.pix.update(time, speed > 0.05, dt);
     if (this.flashK > 0 || this.flashMats) { if (this.flashK > 0 || this.flashMats!.some(m => m.emissiveIntensity !== m.userData.i0)) this.applyFlash(dt); }
     if (Creature.ground) this.root.position.y = Creature.ground(this.root.position.x, this.root.position.z) + this.lift;
+    if (Creature.wade && this.root.visible && this.lift < 0.3) Creature.wade(this, this.root.position.x, this.root.position.z, speed > 0.05, Math.min(1.4, 0.35 + (this.pixelHeight ?? 1) * 0.3));
     const gait = this.species.gait;
     const freq = gait === 'trot' ? 9 : gait === 'plod' ? 4.5 : gait === 'hop' ? 7 : 6;
     const amp = gait === 'trot' ? 0.6 : gait === 'plod' ? 0.38 : 0.42;

@@ -24,6 +24,9 @@ import type { Wild, Wildlife } from '../world/wildlife';
 import { CAMP, biomeAt, zoneAt } from '../world/zones';
 import { Nests } from '../world/nests';
 import { RainFx, tickPuddles } from '../world/rainFx';
+import { WaterFx } from '../world/waterFx';
+import { CampBlaze } from './fireFx';
+import { Creature } from '../creatures/creature';
 import { Lightning, Puddles, WEATHER, rollWeather, weather, isWet, type Weather } from '../world/weather';
 import { sfx } from '../core/sfx';
 import { BUILDINGS, STYLES, buildInto } from './buildings';
@@ -253,7 +256,7 @@ export class Camp {
   damaged: string[] = [];
   private thieves: { w: Wild; loot: Loot; t: number; tag: HTMLDivElement }[] = [];
   nests: Nests;
-  private puddles: Puddles; private rain: RainFx;
+  private puddles: Puddles; private rain: RainFx; private water!: WaterFx; private wadeP = new THREE.Vector3(); private blaze?: CampBlaze;
   private lightning = new Lightning(() => sfx('thunder'));
   private shade = 0;
   /** placeholder rain: falling streaks over the screen */
@@ -357,7 +360,7 @@ export class Camp {
     battle.onDrops = (list, lords) => loot(list, false, lords, true);
     // nest lords (巢主) and the weather
     this.nests = new Nests(stage.scene, wild, terrain); this.nests.day = () => this.day;
-    this.puddles = new Puddles(stage.scene); this.puddles.set(this.day); this.rain = new RainFx(stage.scene);
+    this.puddles = new Puddles(stage.scene); this.puddles.set(this.day); this.rain = new RainFx(stage.scene); this.water = new WaterFx(stage.scene); Creature.wade = (k, x, z, m, s) => this.water.wade(k, x, z, m, s);
     wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
     battle.onLord = (w, how) => {
       this.nests.down(w, how);
@@ -502,6 +505,7 @@ export class Camp {
     }
     p.g = vb.build(this.stage.scene, { cutout: true, tex: true });
     p.g.position.set(p.x, p.id === 'tower' ? heightAt(p.x, p.z) - heightAt(CAMP.x, CAMP.z) : 0, p.z); p.g.rotation.y = p.rot;
+    if (p.id === 'campfire') { this.blaze?.dispose(); this.blaze = undefined; if (lv > 0) { this.blaze = new CampBlaze(); this.blaze.obj.position.y = 0.05; p.g.add(this.blaze.obj); } }
     for (const L of lights.slice(0, 2)) {
       const l = new THREE.PointLight(L.color, L.power, 6, 1.4); l.position.set(L.x, L.y, L.z); p.g.add(l);
       p.lights.push({ l, p: L.power });
@@ -1024,6 +1028,7 @@ export class Camp {
     this.lightning.update(dt);
     // 3D rain and splashes (art line 12/17); the old screen streaks stay off
     this.rain.update(dt, pp0, isWet() && !this.menuEl.isConnected && !this.nests.inside, weather.now === 'storm'); tickPuddles(time, isWet());
+    const wm = Math.hypot(pp0.x - this.wadeP.x, pp0.z - this.wadeP.z) > dt * 0.5; this.wadeP.copy(pp0); this.water.wade(this.player, pp0.x, pp0.z, wm, 0.6); this.water.update(dt, time);
     // frogs sit beside the rain puddles
     for (const pd of this.puddles.list) if (!pd.frog && Math.hypot(pd.x - pp0.x, pd.z - pp0.z) < 40) {
       pd.frog = true; this.wild.spawnAt(SPECIES.find(s => s.id === 'bubblefrog')!, zoneAt(pd.x, pd.z).lv[0], pd.x + 2, pd.z + 1);
@@ -1041,6 +1046,7 @@ export class Camp {
       o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1) * (p.id === 'campfire' ? 0.75 + fk * 0.9 : 1);
       if (p.id === 'campfire') o.l.distance = (lmOn('light') ? 9 : 6) + fk * 9;
     }
+    this.blaze?.update(time, this.damaged.includes('campfire') ? 0 : fk, dark);
 
     this.tickThieves(dt);
     for (const p of this.plots) p.g?.children.forEach(s => { if (s.userData.smoke === undefined) return; const k = (s.userData.smoke + time * 0.25) % 1; s.position.set(Math.sin(k * 9 + p.x) * 0.4, 1.6 + k * 3, Math.cos(k * 7) * 0.3); s.scale.setScalar(0.6 + k * 1.4); });

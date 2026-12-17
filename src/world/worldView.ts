@@ -1,3 +1,4 @@
+import { BEAST_FLOOR } from './waterFx';
 import { resultCam } from '../battle/result';
 import { mountDock } from '../core/dock';
 import { mountBook } from '../core/book';
@@ -58,7 +59,7 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   hud.innerHTML = ''; hud.style.display = 'none'; mountDock();
 
   const fresh = (() => { try { return !localStorage.getItem('bf.camp') && !localStorage.getItem('bf.story') && !localStorage.getItem('bf.party'); } catch { return false; } })();
-  enableHills(); addFlat(6, 6, 24); Creature.ground = heightAt;
+  enableHills(); addFlat(6, 6, 24); Creature.ground = (x, z) => Math.max(heightAt(x, z), BEAST_FLOOR); // 淺水: beasts wade 0.2 m deep, not on the lake bed
   const terrain = new Terrain(scene);
   dustMotes(scene);
   const house = buildHouse(scene);

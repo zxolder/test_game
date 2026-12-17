@@ -1,0 +1,188 @@
+{
+ "archer": {
+  "shot": {
+   "i": 0,
+   "name": "連射",
+   "slot": "Z"
+  },
+  "leap": {
+   "i": 1,
+   "name": "後躍",
+   "slot": "Q"
+  },
+  "mark": {
+   "i": 2,
+   "name": "獵印",
+   "slot": "1"
+  },
+  "trap": {
+   "i": 3,
+   "name": "藤蔓陷阱",
+   "slot": "2"
+  },
+  "soothe": {
+   "i": 4,
+   "name": "森語",
+   "slot": "3"
+  },
+  "child": {
+   "i": 5,
+   "name": "森之子",
+   "slot": "P"
+  },
+  "pierce": {
+   "i": 6,
+   "name": "穿透箭",
+   "slot": "射術"
+  },
+  "crit": {
+   "i": 7,
+   "name": "鷹眼",
+   "slot": "射術"
+  },
+  "multi": {
+   "i": 8,
+   "name": "三連矢",
+   "slot": "射術"
+  },
+  "traps": {
+   "i": 9,
+   "name": "雙陷阱",
+   "slot": "陷阱"
+  },
+  "thorn": {
+   "i": 10,
+   "name": "荊棘",
+   "slot": "陷阱"
+  },
+  "hold": {
+   "i": 11,
+   "name": "久纏",
+   "slot": "陷阱"
+  },
+  "scout": {
+   "i": 12,
+   "name": "遠望",
+   "slot": "森語"
+  },
+  "gather": {
+   "i": 13,
+   "name": "採集手",
+   "slot": "森語"
+  },
+  "friend": {
+   "i": 14,
+   "name": "林之友",
+   "slot": "森語"
+  }
+ },
+ "mage": {
+  "bolt": {
+   "i": 0,
+   "name": "水彈",
+   "slot": "Z"
+  },
+  "blink": {
+   "i": 1,
+   "name": "水遁",
+   "slot": "Q"
+  },
+  "bless": {
+   "i": 2,
+   "name": "潮汐祈福",
+   "slot": "1"
+  },
+  "vortex": {
+   "i": 3,
+   "name": "漩渦",
+   "slot": "2"
+  },
+  "mirror": {
+   "i": 4,
+   "name": "水鏡之約",
+   "slot": "3"
+  },
+  "tide": {
+   "i": 5,
+   "name": "潮識",
+   "slot": "P"
+  },
+  "spring": {
+   "i": 6,
+   "name": "湧泉",
+   "slot": "治癒"
+  },
+  "bubble": {
+   "i": 7,
+   "name": "水護盾",
+   "slot": "治癒"
+  },
+  "dew": {
+   "i": 8,
+   "name": "甘露",
+   "slot": "治癒"
+  },
+  "chill": {
+   "i": 9,
+   "name": "寒流",
+   "slot": "控場"
+  },
+  "deep": {
+   "i": 10,
+   "name": "深渦",
+   "slot": "控場"
+  },
+  "bind": {
+   "i": 11,
+   "name": "束水",
+   "slot": "控場"
+  },
+  "surge": {
+   "i": 12,
+   "name": "潮湧",
+   "slot": "潮流"
+  },
+  "fireguard": {
+   "i": 13,
+   "name": "營火水幕",
+   "slot": "潮流"
+  },
+  "flood": {
+   "i": 14,
+   "name": "滿潮",
+   "slot": "潮流"
+  }
+ },
+ "blade": {
+  "slash": {
+   "i": 0,
+   "name": "焰劍",
+   "slot": "Z"
+  },
+  "dash": {
+   "i": 1,
+   "name": "疾閃",
+   "slot": "Q"
+  },
+  "rally": {
+   "i": 2,
+   "name": "焰誓號令",
+   "slot": "1"
+  },
+  "guard": {
+   "i": 3,
+   "name": "守護之焰",
+   "slot": "2"
+  },
+  "light": {
+   "i": 4,
+   "name": "契約之光",
+   "slot": "3"
+  },
+  "resonance": {
+   "i": 5,
+   "name": "契約共鳴",
+   "slot": "P"
+  }
+ }
+}
