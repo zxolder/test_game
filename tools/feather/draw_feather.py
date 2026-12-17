@@ -5,7 +5,7 @@ import numpy as np, os
 from PIL import Image
 N = 36
 img = np.zeros((N, N, 4), np.uint8); glow = np.zeros((N, N, 4), np.uint8); glow[..., 3] = 255
-OUT, BODY, DARK, BARB, QUILL, QD = (20, 14, 12), (46, 34, 30), (30, 22, 20), (78, 62, 54), (196, 182, 160), (140, 124, 108)
+OUT, BODY, DARK, BARB, QUILL, QD = (168, 74, 38), (52, 40, 36), (34, 26, 24), (92, 76, 66), (214, 200, 178), (140, 124, 108)  # outline: a dull ember rim so it reads against dark ground
 EMB = [(255, 236, 150), (255, 176, 58), (232, 92, 36), (150, 40, 24)]
 # feather axis from bottom-left (quill end) to top-right (tip)
 p0, p1 = np.array([6.0, 31.0]), np.array([30.0, 5.0])
@@ -34,7 +34,7 @@ out = np.zeros_like(mask)
 for dy, dx in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
     out |= np.roll(np.roll(mask, dy, 0), dx, 1)
 out &= ~mask
-img[out] = (*OUT, 255)
+img[out] = (*OUT, 255); glow[out, :3] = (90, 34, 14)
 # embers: along the outer edge of the vane (upper half more) and the tip
 for y in range(N):
     for x in range(N):

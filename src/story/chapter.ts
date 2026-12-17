@@ -96,12 +96,21 @@ function glowSprite(url: string, glow: string, w: number, h: number) {
 /** 天光之羽「焦黑的羽毛」(art line 12/17): a charred feather with smouldering edges and embers drifting up.
  *  userData.tick(t, dawn) animates the embers (more and brighter at dawn). */
 export function featherSprite() {
-  const g = glowSprite(featherUrl, featherGlowUrl, 36 * 0.028, 36 * 0.028), N = 14, P = new Float32Array(N * 3), C = new Float32Array(N * 3);
+  const g = glowSprite(featherUrl, featherGlowUrl, 36 * 0.042, 36 * 0.042), N = 14, P = new Float32Array(N * 3), C = new Float32Array(N * 3);
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
   const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.06, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   pts.frustumCulled = false; g.add(pts);
+  // a warm halo behind it so it reads from afar (stronger at dawn)
+  const hc = document.createElement('canvas'); hc.width = hc.height = 64; const hx = hc.getContext('2d')!, gr = hx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,170,80,1)'); gr.addColorStop(0.4, 'rgba(255,110,40,.45)'); gr.addColorStop(1, 'rgba(255,80,20,0)'); hx.fillStyle = gr; hx.fillRect(0, 0, 64, 64);
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(hc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.2 }));
+  halo.position.z = -0.02; g.add(halo);
+  // a faint ember-orange column so it can be spotted from ~30 m
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.25, 4, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  beam.position.y = 1.6; g.add(beam);
   const seed = Array.from({ length: N }, () => [Math.random(), Math.random() * 2 - 1, Math.random() * 2 - 1, 0.5 + Math.random()]);
   g.userData.tick = (t: number, dawn: boolean) => {
+    (halo.material as THREE.MeshBasicMaterial).opacity = (dawn ? 0.8 : 0.4) + Math.sin(t * 3) * 0.08; beam.material.opacity = (dawn ? 0.22 : 0.1) + Math.sin(t * 2) * 0.03;
     for (let i = 0; i < N; i++) {
       const [ph, sx, sz, sp] = seed[i], k = (t * 0.45 * sp + ph) % 1, on = dawn || i % 3 === 0;
       P[i * 3] = sx * 0.3 + Math.sin(t * 2 + i) * 0.05 * k; P[i * 3 + 1] = -0.1 + k * (dawn ? 1.3 : 0.8); P[i * 3 + 2] = sz * 0.1;

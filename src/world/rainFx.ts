@@ -11,23 +11,26 @@ import { heightAt } from './height';
 const BOX = 17, TOP = 12, LEN = 0.55;
 export class RainFx {
   private n: number; private P: Float32Array; private D: Float32Array; // D: x, z, y, ground, speed
-  private geo = new THREE.BufferGeometry(); private lines: THREE.LineSegments;
+  private geo = new THREE.BufferGeometry(); private lines: THREE.Mesh;
   private sp: Float32Array; private sa: Float32Array; private sGeo = new THREE.BufferGeometry(); private splash: THREE.Points;
   private sT: Float32Array; private hit: Float32Array; private sNext = 0;
   private k = 0; // 0..1 fade
   private cx = 0; private cz = 0;
   constructor(scene: THREE.Scene, max = 2400) {
-    this.n = max; this.P = new Float32Array(max * 6); this.D = new Float32Array(max * 5);
+    // each drop is a thin quad (4 verts) widened in view space, so it never thins away at a low render scale
+    this.n = max; this.P = new Float32Array(max * 12); this.D = new Float32Array(max * 5);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.P, 3).setUsage(THREE.DynamicDrawUsage));
-    const al = new Float32Array(max * 2); for (let i = 0; i < max; i++) { al[i * 2] = 0; al[i * 2 + 1] = 1; }
-    this.geo.setAttribute('a', new THREE.BufferAttribute(al, 1));
+    const al = new Float32Array(max * 4), sd = new Float32Array(max * 4), ix = new Uint32Array(max * 6);
+    for (let i = 0; i < max; i++) { al.set([0, 0, 1, 1], i * 4); sd.set([-1, 1, -1, 1], i * 4); ix.set([0, 1, 2, 1, 3, 2].map(v => v + i * 4), i * 6); }
+    this.geo.setAttribute('a', new THREE.BufferAttribute(al, 1)); this.geo.setAttribute('sd', new THREE.BufferAttribute(sd, 1)); this.geo.setIndex(new THREE.BufferAttribute(ix, 1));
     const mat = new THREE.ShaderMaterial({
-      uniforms: { k: { value: 0 }, col: { value: new THREE.Color(0xc8dcf0) } },
-      vertexShader: 'attribute float a;varying float vA;void main(){vA=a;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: 'uniform float k;uniform vec3 col;varying float vA;void main(){gl_FragColor=vec4(col,(.08+.42*vA)*k);}',
-      transparent: true, depthWrite: false,
+      uniforms: { k: { value: 0 }, col: { value: new THREE.Color(0xd8e6f4) }, dir: { value: new THREE.Vector3(0, 1, 0) } },
+      vertexShader: `attribute float a,sd;uniform vec3 dir;varying float vA,vN;void main(){vA=a;vec4 v=modelViewMatrix*vec4(position,1.);
+        vec3 d=(viewMatrix*vec4(dir,0.)).xyz;vec2 s=normalize(vec2(-d.y,d.x)+1e-5);v.xy+=s*sd*max(.014,-v.z*.0022);vN=smoothstep(2.,5.,-v.z);gl_Position=projectionMatrix*v;}`,
+      fragmentShader: 'uniform float k;uniform vec3 col;varying float vA,vN;void main(){gl_FragColor=vec4(col,(.12+.5*vA)*k*vN);}', // drops right by the camera fade out
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
     });
-    this.lines = new THREE.LineSegments(this.geo, mat); this.lines.frustumCulled = false; this.lines.renderOrder = 3; scene.add(this.lines);
+    this.lines = new THREE.Mesh(this.geo, mat); this.lines.frustumCulled = false; this.lines.renderOrder = 3; scene.add(this.lines);
     const SN = 320; this.sp = new Float32Array(SN * 3 * 5); this.sa = new Float32Array(SN * 5); this.sT = new Float32Array(SN).fill(9); this.hit = new Float32Array(SN * 3);
     this.sGeo.setAttribute('position', new THREE.BufferAttribute(this.sp, 3).setUsage(THREE.DynamicDrawUsage));
     this.sGeo.setAttribute('a', new THREE.BufferAttribute(this.sa, 1).setUsage(THREE.DynamicDrawUsage));
@@ -61,11 +64,11 @@ export class RainFx {
     // keep drops inside the box as the player moves (wrap, not respawn, so it never pops)
     const dx = center.x - this.cx, dz = center.z - this.cz; this.cx = center.x; this.cz = center.z;
     const use = Math.floor(this.n * (storm ? 1 : 0.6) * (lite ? 0.5 : 1)), V = storm ? 17 : 13, wx = storm ? 0.32 : 0.12, wz = storm ? 0.12 : 0.05;
-    const P = this.P, D = this.D;
+    const P = this.P, D = this.D; (this.lines.material as THREE.ShaderMaterial).uniforms.dir.value.set(wx, 1, wz).normalize();
     let splashes = 0;
     for (let i = 0; i < this.n; i++) {
-      const o = i * 6;
-      if (i >= use) { P[o + 1] = P[o + 4] = -999; continue; }
+      const o = i * 12;
+      if (i >= use) { P[o + 1] = P[o + 4] = P[o + 7] = P[o + 10] = -999; continue; }
       let x = D[i * 5], z = D[i * 5 + 1];
       if (Math.abs(dx) + Math.abs(dz) > 0) {
         let moved = false;
@@ -81,7 +84,8 @@ export class RainFx {
         if (splashes < 14 && Math.abs(x - this.cx) < 9 && Math.abs(z - this.cz) < 9 && Math.random() < 0.5) { this.pop(x, D[i * 5 + 3], z); splashes++; }
         this.drop(i, false); continue;
       }
-      P[o] = x; P[o + 1] = y; P[o + 2] = z; P[o + 3] = x + LEN * wx; P[o + 4] = y + LEN; P[o + 5] = z + LEN * wz;
+      const tx = x + LEN * wx, ty = y + LEN, tz = z + LEN * wz;
+      P[o] = P[o + 3] = x; P[o + 1] = P[o + 4] = y; P[o + 2] = P[o + 5] = z; P[o + 6] = P[o + 9] = tx; P[o + 7] = P[o + 10] = ty; P[o + 8] = P[o + 11] = tz;
     }
     this.geo.attributes.position.needsUpdate = true;
     // splashes: a centre dot and 4 droplets hopping out
