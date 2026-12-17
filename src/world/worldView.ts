@@ -108,6 +108,8 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   ruins.gate = () => !metOla() ? '先去燈塔找歐拉（金色光柱）問問這座島的事' : tutorial.ruinGate();
   explore.goal = () => !metOla() ? { x: story.olaAt.x, z: story.olaAt.z, cat: 'npc', icon: 'lighthouse', name: '燈塔小屋・歐拉' } : tutorial.mapGoal();
   battle.hold = () => ruins.trialOn;
+  ruins.onLit = () => camp.replan();
+  camp.ruinDaily = () => { const n = ruins.nearestUnlit(CAMP.x, CAMP.z); const today = ruins.litToday(); return n || today ? { name: n?.name ?? '', left: n ? ruins.todayLeft : 0, today } : null; };
   battle.trialFinal = () => ruins.trialFinal; battle.safeAt = (x, z) => ruins.safeAt(x, z); battle.postNear = () => !!camp.defense.nearPost;
   camp.attachHouse(house);
   camp.onNote = t => story.dialog.play([['旁白', t]], [], () => {}, () => {});

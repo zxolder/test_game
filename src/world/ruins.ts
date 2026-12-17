@@ -18,13 +18,14 @@ import type { Battle } from '../battle/battle';
 // (old saves map by position, see the constructor).
 // 遺跡試煉 (planning pacing plan A, numbers AL): fog wave → fog wave → the guardian, a day fight with no healing in
 // between; one ruin a day (the island's heart charges overnight). Fixed by ruin, not by day.
-interface Trial { w1: [number, number]; w2: [number, number]; g: string; glv: number; hp: number }
+interface Trial { w1: [number, number]; g: string; glv: number; hp: number }
 const SITES: { name: string; a: number; r: number; t: Trial }[] = [
-  { name: '雷鳴祭壇', a: 0.6, r: 52, t: { w1: [1, 1], w2: [1, 1], g: 'staticmouse', glv: 2, hp: 1.2 } },
-  { name: '苔語古門', a: 2.2, r: 78, t: { w1: [2, 3], w2: [2, 3], g: 'mossshell', glv: 4, hp: 1.6 } },
-  { name: '沉眠晶塔', a: 3.6, r: 96, t: { w1: [2, 3], w2: [2, 4], g: 'stonehound', glv: 5, hp: 1.4 } },
-  { name: '風鈴石環', a: 4.9, r: 110, t: { w1: [2, 4], w2: [3, 4], g: 'windweasel', glv: 5, hp: 2.5 } },
-  { name: '碎空之眼', a: 5.8, r: 132, t: { w1: [2, 5], w2: [3, 6], g: 'shardcrab', glv: 7, hp: 1.6 } },
+  // 數值 AP (12/17): one fog wave, then the guardian — easier than a nest lord, leaves strength for the boss night
+  { name: '雷鳴祭壇', a: 0.6, r: 52, t: { w1: [2, 1], g: 'staticmouse', glv: 2, hp: 1.2 } },
+  { name: '苔語古門', a: 2.2, r: 78, t: { w1: [3, 2], g: 'mossshell', glv: 3, hp: 1.3 } },
+  { name: '沉眠晶塔', a: 3.6, r: 96, t: { w1: [3, 3], g: 'stonehound', glv: 4, hp: 1.3 } },
+  { name: '風鈴石環', a: 4.9, r: 110, t: { w1: [3, 4], g: 'windweasel', glv: 5, hp: 2.0 } },
+  { name: '碎空之眼', a: 5.8, r: 132, t: { w1: [3, 5], g: 'shardcrab', glv: 6, hp: 1.3 } },
 ];
 const beamGeo = new THREE.CylinderGeometry(0.7, 0.7, 70, 16, 1, true).translate(0, 35, 0);
 const beamTex = (() => {
@@ -83,11 +84,20 @@ export class Ruins {
   hook?: { battle: Battle; wild: Wildlife; day(): number };
   private lastDay() { try { return +(localStorage.getItem('bf.ruinDay') ?? '0'); } catch { return 0; } }
   /** a ruin can be tried today: none lit today yet (the first one any time) */
-  get open() { return !this.hook || this.lastDay() < this.hook.day(); }
+  /** ruins lit today (bf.ruinDay is the day, bf.ruinN how many that day) */
+  litToday() { try { return this.hook && this.lastDay() === this.hook.day() ? +(localStorage.getItem('bf.ruinN') ?? '1') : 0; } catch { return 0; } }
+  /** 企劃 12/17: one a day, catching up allowed — lit < day number, and at most 2 in one day */
+  get open() { return !this.hook || (this.count < this.hook.day() && this.litToday() < 2); }
+  /** nearest unlit ruin to a point (today's goal) */
+  nearestUnlit(x: number, z: number) { let b: Site | null = null, bd = 1e9; for (const s of this.sites) if (!s.lit && !sunk(s.x, s.z)) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; b = s; } } return b; }
+  /** how many more can be lit today */
+  get todayLeft() { return !this.hook ? 0 : Math.max(0, Math.min(2 - this.litToday(), this.hook.day() - this.count, this.sites.length - this.count)); }
   private run?: { s: Site; wave: number; foes: Wild[] };
+  /** set by the world: a ruin was just lit */
+  onLit?: () => void;
   get trialOn() { return !!this.run; }
   /** the guardian fight (the trial's last) is on */
-  get trialFinal() { return this.run?.wave === 2; }
+  get trialFinal() { return this.run?.wave === 1; }
   /** next to a ruin not lit yet: wild beasts leave you alone so you can start the trial */
   safeAt(x: number, z: number) { return this.sites.some(s => !s.lit && Math.hypot(s.x - x, s.z - z) < 14); }
 
@@ -97,9 +107,9 @@ export class Ruins {
     const h = this.hook; if (!h) return this.light(s);
     if (this.run || h.battle.active) return;
     const why = this.gate?.(); if (why) return this.ui.toast(why, '#ffd27a');
-    if (!this.open) return this.ui.toast('今天點過了，明天再來', '#ffd27a');
+    if (!this.open) return this.ui.toast(this.litToday() >= 2 ? '今天點了兩座，明天再來' : '今天點過了，明天再來', '#ffd27a');
     this.run = { s, wave: 0, foes: [] };
-    this.ui.toast('試煉開始：2 波＋守護者', '#ffe7a0');
+    this.ui.toast('試煉開始：霧蝕獸＋守護者', '#ffe7a0');
     this.wave();
   }
   /** next wave next to you; the trial ends when the guardian falls */
@@ -107,22 +117,22 @@ export class Ruins {
     const r = this.run!, h = this.hook!, s = r.s, t = s.t, p = this.player();
     const zone = zoneAt(s.x, s.z), pool = TABLE[zone.biome].map(([id]) => SPECIES.find(o => o.id === id)!).filter(o => (o.rarity ?? 0) === 0);
     const a0 = Math.atan2(p.z - s.z, p.x - s.x); const spot = (i: number) => ({ x: p.x + Math.cos(a0 + (i - 1) * 0.7) * 3.2, z: p.z + Math.sin(a0 + (i - 1) * 0.7) * 3.2 });
-    if (r.wave < 2) {
-      const [n, lv] = r.wave ? t.w2 : t.w1;
+    if (r.wave < 1) {
+      const [n, lv] = t.w1;
       r.foes = Array.from({ length: n }, (_, i) => { const q = spot(i); return h.wild.spawnAt(pool[Math.floor(Math.random() * pool.length)], lv, q.x, q.z, { trial: true }, true); });
     } else {
       const q = spot(1); r.foes = [h.wild.spawnAt(SPECIES.find(o => o.id === t.g)!, t.glv, q.x, q.z, { trial: true, hpMul: t.hp })];
     }
     h.battle.challenge(r.foes[0]);
     if (!h.battle.active) { for (const w of r.foes) { h.wild.release(w); w.c.dispose(); } this.run = undefined; return; }
-    h.battle.show(r.wave < 2 ? `試煉 第 ${r.wave + 1} 波` : `${s.name}的守護者`, r.wave < 2 ? `霧蝕獸 ${r.foes.length} 隻` : `${r.foes[0].c.name} Lv${t.glv}`);
+    h.battle.show(r.wave < 1 ? '試煉' : `${s.name}的守護者`, r.wave < 1 ? `霧蝕獸 ${r.foes.length} 隻` : `${r.foes[0].c.name} Lv${t.glv}`);
   }
   /** the battle ended: next wave, the light, or a retry */
   ended(outcome: string) {
     const r = this.run; if (!r) return;
     if (outcome !== 'win') { this.run = undefined; for (const w of r.foes) if (this.hook!.wild.list.includes(w)) { this.hook!.wild.release(w); w.c.dispose(); } this.ui.toast(`${r.s.name}的試煉失敗了。沒有懲罰，今天可以再挑戰`, '#ffd27a'); return; }
     r.wave++;
-    if (r.wave <= 2) setTimeout(() => { if (this.run === r) this.wave(); }, 1200);
+    if (r.wave <= 1) setTimeout(() => { if (this.run === r) this.wave(); }, 1200);
     else { this.run = undefined; this.light(r.s); }
   }
   /** where the hero stands (set by the world) */
@@ -137,11 +147,12 @@ export class Ruins {
 
   private light(s: Site) {
     s.lit = true; this.paint(s);
-    if (this.hook) try { localStorage.setItem('bf.ruinDay', String(this.hook.day())); } catch { /* ignore */ }
+    if (this.hook) try { const n = this.litToday() + 1; localStorage.setItem('bf.ruinDay', String(this.hook.day())); localStorage.setItem('bf.ruinN', String(n)); } catch { /* ignore */ }
     for (const o of this.sites) this.paint(o);
     try { localStorage.setItem('bf.ruins', JSON.stringify(this.sites.filter(o => o.lit).map(o => o.name))); } catch { /* ignore */ }
     this.explore.give('crystal', 3); this.explore.give('stone', 3);
     this.ui.toast(`點亮了${s.name}（${this.count} / ${this.sites.length}）：晶石 +3、石材 +3`, '#ffe7a0');
+    this.onLit?.();
     const n = this.count; if (n <= 5) setTimeout(() => this.ui.toast(`拿到前代契約師的日記第 ${n} 頁，回舊屋書桌讀`, '#e8d8b0'), 1800);
   }
 

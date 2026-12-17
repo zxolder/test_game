@@ -2,7 +2,7 @@ import { logAdd } from '../core/battleLog';
 import { lmOn } from '../world/landmarks';
 import { subs, TEAM, POST_DAY } from './subs';
 import { feedAll, needs } from './feeding';
-import { sink } from '../world/sink';
+import { sink, sunkEast, sunkWest } from '../world/sink';
 import { Beacons } from './beacons';
 import { Roster } from './roster';
 import { BeastCard } from './beastCard';
@@ -128,7 +128,7 @@ const FOOT: Record<string, number> = { campfire: 0, den: 1.6, storage: 1.6, forg
 // 19:30–04:30 night, 04:30–06:30 a slow dawn
 /** day 1 is shorter (360 s for 06–18:00), the rest 450 s (balance: chapter 1 run on v120) */
 const DAY1_SEC = 360;
-const DAYS = 5, DAY_SEC = 450, SUNSET_SEC = 60, NIGHT_SEC = 200, DAWN_SEC = 40, PREP_H = 18, NIGHT_H = 19.5, CAMP_R = 14;
+const DAYS = 6, DAY_SEC = 450, SUNSET_SEC = 60, NIGHT_SEC = 200, DAWN_SEC = 40, PREP_H = 18, NIGHT_H = 19.5, CAMP_R = 14;
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -715,6 +715,17 @@ export class Camp {
     this.defense.start();
     this.banner(`第 ${this.day} 夜`, '守住營火！');
   }
+  /** set by the world: today's ruin (nearest unlit), how many more can be lit today, how many were lit today */
+  ruinDaily?: () => { name: string; left: number; today: number } | null;
+  private ruinLine() {
+    const r = this.ruinDaily?.(); if (!r) return null;
+    if (r.left > 0) return { t: r.left >= 2 ? `今日遺跡 ×2：${r.name}` : `今日遺跡：${r.name}`, done: false };
+    return r.today > 0 ? { t: '今日遺跡', done: true } : null;
+  }
+  /** tonight is the boss night (the plan is made at 16:00) */
+  get bossTonight() { return this.planDay === this.day && this.defense.bossPlanned; }
+  /** a ruin was lit: the last one after 16:00 makes tonight the boss night after all (12/17) */
+  replan() { if (this.planDay === this.day && !this.nightStarted && !this.isNight && !this.chapterClear && this.bossReady() && !this.defense.bossPlanned) this.makePlan(); }
   private makePlan() {
     this.planDay = this.day; this.planText = this.defense.planNight(this.day, this.damaged.includes('wall') ? 0 : this.lv.wall ?? 0, this.bossReady() && !this.chapterClear);
     const w = this.worker('tower'), r = this.defense.bossRoute();
@@ -727,7 +738,9 @@ export class Camp {
   onNightStart?: () => void;
   /** Set by the chapter: supplies were stolen (+1) or won back (−1). */
   onTheft?: (k: number) => void;
-  freeMode = false;
+  /** 自由模式 (chapter 1 won, keep playing): saved, so a reload keeps it (removed once chapter 2 is in) */
+  get freeMode() { try { return localStorage.getItem('bf.free') === '1'; } catch { return false; } }
+  set freeMode(v: boolean) { try { if (v) localStorage.setItem('bf.free', '1'); else localStorage.removeItem('bf.free'); } catch { /* ignore */ } }
   private holdT = 0;
   private spendLoot!: (id: string, peek?: boolean) => boolean;
   /** Set by the chapter: the commission board has the player's attention (no camp prompt). */
@@ -767,7 +780,9 @@ export class Camp {
   private clearChapter() {
     for (const m of this.battle.party) if (!m.stay || m.post) { addBond(m, 5); if (m.log) m.log.boss++; }
     this.battle.save();
-    this.chapterClear = true; try { localStorage.setItem('bf.ch1', '1'); } catch { /* ignore */ }
+    const wasSunk = sunkEast() || sunkWest();
+    this.chapterClear = true; sink.clear = true; try { localStorage.setItem('bf.ch1', '1'); } catch { /* ignore */ }
+    if (wasSunk) setTimeout(() => this.toast('島心亮起來了：沉下去的島緣浮回來了', '#ffe7a0'), 9000);
     this.banner('第 1 章 完', '森冠巨龜醒過來了，碎空之眼的光柱接上了天空。始源島恢復了平靜……（晶石 +12）', true);
     // the island heart lights: the prologue partner awakens into its 1st form (story evolution, no items)
     const woke = this.battle.awaken(); if (woke.length) setTimeout(() => woke.forEach((l, i) => setTimeout(() => this.toast(l, '#ffd27a'), i * 1500)), 2500);
@@ -849,7 +864,8 @@ export class Camp {
     const warn = [chiefLost ? '森冠巨龜今晚還會再來' : nightWas && !held ? `被闖 ${broke} 次` : '', this.damaged.length ? `${this.damaged.map(id => BUILDINGS.find(b => b.id === id)!.name).join('、')}受損` : '', fed.hungry.length ? `${fed.hungry.length} 隻餓肚子` : ''].filter(Boolean).join(' · ');
     const stone = wk('storage') ? 1 + more() : 0, bGot = berries + (wk('farm') ? 1 + more() : 0);
     const row = [stone ? `石 +${stone}` : '', bGot ? `<i class="berryi"></i> +${bGot}` : '', honey ? `<i class="berryi honey"></i> +1` : '', `回復 ${Math.round(heal * 100)}%`].filter(Boolean).join('　');
-    this.banner(`第 ${this.day} 天 ${WEATHER[weather.now].icon}`, `${warn ? `<em class="bwarn">${warn}</em><br>` : ''}${row}`);
+    const rl = this.ruinLine(); // 企劃 12/17: today's ruin, same line as the goal box
+    this.banner(`第 ${this.day} 天 ${WEATHER[weather.now].icon}`, `${warn ? `<em class="bwarn">${warn}</em><br>` : ''}${rl && !rl.done ? `<b class="bruin">${rl.t}</b><br>` : ''}${row}`);
     this.save();
   }
 
@@ -1079,6 +1095,9 @@ export class Camp {
     // day 1: three goals to steer the first day (no reward), ticked as they are done, gone on day 2
     let goals = '';
     const tut = this.over ? '' : this.tutLine?.() ?? '';
+    // 每日重點 (企劃 12/17): today's ruin on top of the goal box, ticked green once lit (day 1 has it in its own goals)
+    const rl = this.day > 1 && !this.over && !this.isNight ? this.ruinLine() : null;
+    if (rl) goals = `<div class="goals"><span class="${rl.done ? 'ok rday' : 'rday'}">${rl.done ? '✓' : '◆'} ${rl.t}</span></div>`;
     if (this.day === 1 && !this.over) {
       if (this.uiT >= 0.24) this.ruinsLit = (() => { try { return (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length; } catch { return 0; } })();
       const g: [string, boolean][] = [['點亮第 1 座遺跡', this.ruinsLit > 0],

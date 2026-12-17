@@ -122,6 +122,8 @@ export class Defense {
   private drawFire() {
     this.fireBar.innerHTML = `<b>營火</b><div class="hp"><i style="width:${this.fireHp / this.fireMax * 100}%"></i></div><small>${Math.ceil(this.fireHp)} / ${this.fireMax}</small>`;
   }
+  /** tonight's plan has the chapter boss (planned at 16:00, before the night starts) */
+  get bossPlanned() { return this.plan.some(w => (w as { chief?: boolean }).chief); }
   get chiefNight() { return this.active && this.plan.some(w => (w as { chief?: boolean }).chief); }
   /** the night being planned/fought (numbers Y: night 1 softer, nights 1–2 common species only) */
   private planDay = 1;
@@ -449,7 +451,7 @@ export class Defense {
       // numbers spec v2: from night 3 every wave +1, the last one +1 more (levels unchanged)
       const n = Math.max(1, 2 + Math.floor(day / 2) + (last ? 1 : 0)) + (day >= 3 ? 1 + (last ? 1 : 0) : 0) + (this.extra?.(day) ?? 0);
       const pool = [...new Set(WILD_SPECIES.filter(s => (s.rarity ?? 0) < (day <= 2 ? 1 : 2)).map(s => s.element))], e1 = rng.pick(pool), e2 = rng.next() < 0.5 ? rng.pick(pool.filter(e => e !== e1)) : undefined;
-      this.plan.push({ dirs: two ? [a, b] : [a], n, lv: day === 1 ? (i >= 2 ? 2 : 1) : Math.min(6, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
+      this.plan.push({ dirs: two ? [a, b] : [a], n, lv: day === 1 ? (i >= 2 ? 2 : 1) : Math.min(7, day + 1) + (i >= 2 ? 1 : 0), boss: last, els: e2 ? [e1, e2] : [e1] });
     }
     // 側襲 (layout spec v1): from night 3 one wave (never the last) comes from the opposite side of the main attack ±30°,
     // half a normal wave (rounded up); the dusk forecast only says it may happen
@@ -940,7 +942,7 @@ export class Defense {
         this.waveAge = 0; this.cameOut.clear();
         const w = this.plan[++this.wave];
         const chief = (w as { chief?: boolean }).chief;
-        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(7, w.lv + (this.planDay === 1 ? 1 : 2)) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
+        for (let i = 0; i < w.n; i++) this.queue.push({ dir: w.dirs[i % w.dirs.length], lv: w.boss && i === 0 ? Math.min(8, w.lv + (this.planDay === 1 ? 1 : 2)) : w.lv, t: i ? 1.4 : w.flank ? 10 : 0, els: w.els, elite: w.boss && i === 0 && !chief });
         if (w.flank) { sfx('horn'); this.ui.toast(`號角！側襲從${w.dirs[0].name}過來`, '#ffb45a'); [...document.querySelectorAll('.toast')].pop()?.insertAdjacentHTML('afterbegin', `<img src="${iconURL('horn', 2)}" alt="" style="vertical-align:middle;margin-right:6px;image-rendering:pixelated">`); }
         if (chief) { this.queue.push({ dir: w.dirs[0], lv: 8, t: 3, boss: true }); this.onChief?.(); }
         this.ui.banner(`第 ${this.wave + 1} / ${this.plan.length} 波${chief ? ' · 首領 森冠巨龜' : w.boss ? ' · 頭目' : ''}`, chief ? '千年古龜從霧裡爬上來了，四面八方都有敵人！' : w.flank ? `側襲！${w.n} 隻從${w.dirs[0].name}繞過來，快帶隊過去` : `${w.n} 隻從${w.dirs.map(d => d.name).join('和')}過來了`);

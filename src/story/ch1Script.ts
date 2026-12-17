@@ -43,7 +43,7 @@ export const SCENES: Scene[] = [
     ['歐拉', '島心在變暗。你看那邊的光柱，那是古時候的遺跡。'],
     ['歐拉', '把遺跡一座座點亮，島就能沉得慢一點。'],
     ['歐拉', '天黑前回營火邊。雲海裡的東西怕光，也怕吵。'],
-    ['歐拉', '那是上一個契約師住的地方，空了好多年。修一修，以後就是你的家。'],
+    ['歐拉', '營地那間舊屋，是上一個契約師住的地方，空了好多年。修一修，以後就是你的家。'],
   ], then: ['goal:點亮遺跡 {lit} / 5（找白色光柱）'] },
 
   { id: 'c1_ola_ruin1', npc: 'ola', trigger: "ruins>=1 && seen('c1_ola_meet')", lines: [
@@ -76,8 +76,8 @@ export const SCENES: Scene[] = [
   { id: 'c1_sink_edge', trigger: 'edge && hour>=6 && hour<19', lines: [
     ['旁白', '腳下的草地到這裡就斷了。斷口外面只剩雲海，幾塊碎土還浮在半空中。'],
     ['旁白', '島心的光越來越暗，撐不住外圈的土地了，邊緣開始一塊一塊往下沉。'],
-    ['旁白', '今天沉的是東半邊，明天就輪到西半邊。', 'day<7'],
-    ['旁白', '東西兩邊的外圈都已經沉下去了。', 'day>=7'],
+    ['旁白', '今天沉的是東半邊，明天就輪到西半邊。', 'day<8'],
+    ['旁白', '東西兩邊的外圈都已經沉下去了。', 'day>=8'],
     // planning 12/14: the last two lines are 小栗's (narrator fallback when 小栗 has not joined yet)
     ['小栗', '沉下去的地方什麼都撿不到了，連契獸跟巢穴都沒了……晚上闖營的霧蝕獸也會變多。', "flag('kuri')"],
     ['小栗', '快點把五座遺跡點亮吧，在首領夜叫醒島心的守護者，島才會穩下來。', "flag('kuri') && !seen('c1_boss_end')"],
@@ -91,7 +91,7 @@ export const SCENES: Scene[] = [
     ['鈴姐', '……你那把劍，跟傳說裡第一位契約師的很像呢。'],
   ], then: ['flag:trade'] },
 
-  { id: 'c1_ola_truth', npc: 'ola', trigger: "(ruins>=5 && day>=4 || day>=8) && hour>=16.5 && hour<19.5 && seen('c1_ola_meet')", lines: [
+  { id: 'c1_ola_truth', npc: 'ola', trigger: "(ruins>=5 && day>=4 || day>=8) && boss && hour>=16.5 && hour<19.5 && seen('c1_ola_meet')", lines: [
     ['歐拉', '你都知道了啊……', "flag('diary5')"],
     ['歐拉', '牠叫森冠。……是我年輕時的契獸。'],
     ['歐拉', '碎空那天，契約斷了。我放手了，牠就一個人守著島心，一直到被晶石吞掉。'],
@@ -237,7 +237,7 @@ export const QUESTS: Record<string, { npc: NpcId; name: string; take: string; do
 export const HINTS: Record<NpcId, string[]> = {
   ola: ['還有 {left} 座遺跡沒亮。', '雨天火把燒得快，小心。', '外圈的崖邊有晶石，但別待太晚。'],
   kuri: ['巢主頭上有冠冕，超好認！', '我聽說濃霧天會遇到很強的契獸。', '蛋什麼時候孵化啊……'],
-  bell: ['今天擺在這裡喔，明天就不一定啦。', '風鈴集比這裡熱鬧一百倍！', '晶石三顆，歸巢羽一支，不虧吧？'],
+  bell: ['今天擺在這裡喔，明天就不一定啦。', '風鈴集比這裡熱鬧一百倍！', '晶石兩顆，歸巢羽一支，不虧吧？'],
 };
 
 /** 菇林憶歌: 蕈音's transform at the lord's half health (shown as captions while the fight is held 2 s, then runs on) */

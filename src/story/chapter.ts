@@ -76,7 +76,8 @@ const BOARD_POS = { x: CAMP.x + 4, z: CAMP.z };
 const EGG_POS = { x: CAMP.x + 108, z: CAMP.z + 10 };
 const rimAt = (a: number, r: number) => ({ x: CAMP.x + Math.cos(a) * r, z: CAMP.z + Math.sin(a) * r });
 /** 天光之羽: three charred feathers on the rim around 碎空之眼, and the cloud falls beside it */
-const FEATHERS = [rimAt(5.45, 124), rimAt(5.75, 127), rimAt(6.1, 123)];
+// 12/17: inside 80 m (never sinks), one each in 風鈴丘陵 / 雷石荒原 / 苔語林 (bearing 25° / 110° / 245°, 66 m, open ground)
+const FEATHERS = [{ x: 33.9, z: -53.8 }, { x: 68, z: 28.6 }, { x: -53.8, z: 33.9 }];
 const FALLS = rimAt(5.92, 128);
 const ICON_I: Record<string, number> = { star: 0, stone: 1, heart: 2, board: 3, shard: 4 };
 const GRADE_COL: Record<string, string> = { S: '#ffcf4a', A: '#7ac8ff', B: '#d08a4a', C: '#e8dcc0' };
@@ -550,12 +551,12 @@ export class Chapter {
   private seraphFought = false;
   private skyInit = false;
   private litCount() { return this.ruins.sites.filter(r => r.lit).length; }
-  private skyOffer() { return !this.s.sky && this.litCount() >= 5; }
+  private skyOffer() { return !this.s.sky && this.litCount() >= 3 && this.host.seen('c1_bell_meet'); } // 12/17: 3 ruins (was 5)
   private skyTalk(n: NpcId) {
     if (n === 'bell' && this.skyOffer()) {
       this.s.sky = { st: 1, f: [] }; if (this.s.track.length < 2) this.s.track.push('sky'); this.save();
       this.camp.toast('接下委託：天光之羽', '#ffd27a');
-      this.host.say('bell', '碎空之緣最近一到黎明就冒火光……我在崖邊撿到一片燒焦的羽毛，好燙。那邊應該還有 3 片，你去找找？天剛亮的時候最好找。');
+      this.host.say('bell', '這幾天一到黎明，島上就冒出火光……我在路邊撿到一片燒焦的羽毛，好燙。風鈴丘陵、雷石荒原、苔語林應該各有一片，你去找找？天剛亮的時候最好找。');
       return true;
     }
     if (n === 'ola' && this.s.sky?.st === 2) {
@@ -568,9 +569,9 @@ export class Chapter {
   private skyLine() {
     const k = this.s.sky; if (!k || k.got) return null;
     const d = this.camp.day, n = dexGotCount();
-    const prog = k.st === 1 ? `碎空之緣的焦黑羽毛 ${k.f.length}/3（天剛亮時會發光）`
+    const prog = k.st === 1 ? `焦黑羽毛 ${k.f.length}/3（風鈴丘陵、雷石荒原、苔語林）`
       : k.st === 2 ? '把羽毛帶給歐拉' : k.st === 3 ? '做一道食譜料理，供在碎空之眼的遺跡（靠近按 F）'
-      : (k.cd ?? 0) > d ? `天光羽暗著，第 ${k.cd} 天才會重新發光` : n < 10 ? `圖鑑締約 ${n}/10 種（歐拉：「牠只理會夠格的契約師。」）`
+      : (k.cd ?? 0) > d ? `天光羽暗著，第 ${k.cd} 天才會重新發光` : n < 8 ? `圖鑑締約 ${n}/8 種（歐拉：「牠只理會夠格的契約師。」）`
       : '晴天的黎明 05:00–07:00，帶著天光羽到碎空之眼旁的雲瀑';
     return { id: 'sky', name: '天光之羽', prog, ready: k.st === 2 };
   }
@@ -606,7 +607,7 @@ export class Chapter {
     // the cloud falls: a sunny dawn, the plume glowing, 10+ species contracted → it comes down in a pillar of light
     const fx = FALLS.x, fz = FALLS.z, nearFalls = Math.hypot(p.x - fx, p.z - fz) < 14;
     const has = this.battle.party.some(m => m.sp === 'seraph');
-    if (k && k.st === 4 && !k.got && !has && !this.seraph && !this.battle.active && nearFalls && h >= 5 && h < 7 && weather.now === 'sun' && d >= (k.cd ?? 0) && dexGotCount() >= 10) {
+    if (k && k.st === 4 && !k.got && !has && !this.seraph && !this.battle.active && nearFalls && h >= 5 && h < 7 && weather.now === 'sun' && d >= (k.cd ?? 0) && dexGotCount() >= 8) {
       const sp = SPECIES.find(s => s.id === 'seraph')!, lv = zoneAt(fx, fz).lv[1] + 1;
       this.seraph = this.battle.wild.spawnAt(sp, lv, fx, fz, { guard: 'seraph', anchor: { x: fx, z: fz, r: 4 }, apt: 1.04 + Math.random() * 0.07 });
       this.seraphFought = false; this.pillar.visible = true; (this.pillar.material as THREE.MeshBasicMaterial).opacity = 0.8;
@@ -641,7 +642,7 @@ export class Chapter {
     if (this.s.rated) return;
     const st = this.camp.stats as { brokenNights?: number }, clearDay = this.camp.day;
     const rows: [string, string, boolean][] = [
-      ['準時', `第 ${clearDay} 天打完首領（第 5 天以內）`, clearDay <= 5],
+      ['準時', `第 ${clearDay} 天打完首領（第 6 天以內）`, clearDay <= 6],
       ['守夜', `闖營的夜晚 ${st.brokenNights ?? 0} 晚（不超過 1 晚）`, (st.brokenNights ?? 0) <= 1],
       ['委託', `完成 ${this.doneCount} 個（5 個以上）`, this.doneCount >= 5],
       ['契獸', `締約過 ${this.s.species.length} 種（6 種以上）`, this.s.species.length >= 6],

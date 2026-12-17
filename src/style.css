@@ -1626,3 +1626,4 @@ body.tutnew .goals.tut{animation:tutglow 1.2s ease-in-out infinite;border-radius
 .fps.low { color: #ffb070; }
 body.titling .fps { display: none; }
 .pseg .pbtn.small { white-space: nowrap; }
+.clock .goals span.rday { color: var(--gold); font-weight: 700; } .clock .goals span.rday.ok { color: #9ff0a0; text-decoration: none; } .banner .bruin { color: #ffe7a0; font-size: .9em; }

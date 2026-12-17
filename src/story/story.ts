@@ -229,7 +229,7 @@ export class Story {
   private openScene(id: NpcId) { return SCENES.find(o => o.npc === id && !this.seen(o.id) && o.trigger.includes(`near_${id}`) && this.test(o, true)); }
   private test(sc: Scene, nearAll = false) {
     const dist = (id: NpcId) => { if (nearAll) return true; const n = this.npcs.find(o => o.id === id)!; return n.shown && Math.hypot(n.x - this.player.p.x, n.z - this.player.p.z) < 7; };
-    const ctx = { day: this.camp.day, hour: this.camp.hour, ruins: this.ruins.count, inCamp: this.camp.inCamp, event: this.event,
+    const ctx = { day: this.camp.day, hour: this.camp.hour, ruins: this.ruins.count, boss: this.camp.bossTonight, inCamp: this.camp.inCamp, event: this.event,
       edge: this.nearSunk(), near_ola: dist('ola'), near_kuri: dist('kuri'), near_bell: dist('bell'), seen: this.seen, flag: this.flag, aff: this.aff };
     try { return !!new Function(...Object.keys(ctx), `return (${sc.trigger});`)(...Object.values(ctx)); } catch { return false; }
   }
