@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HERO } from './heroPerks';
 import { heightAt } from './height';
+import { perk } from './heroPerks';
 /** What the 弓手 and 法師 leave on the ground: 藤蔓陷阱, 水遁 puddles, the 漩渦 (placeholder looks until the art line draws them). */
 const disc = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), ring = new THREE.RingGeometry(0.75, 1, 28).rotateX(-Math.PI / 2);
 const mat = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -30,10 +31,19 @@ export function gearUpdate(dt: number, t: number) {
   if (HERO.vortex) {
     if (!vort) { vort = new THREE.Group(); for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(ring, VOR); m.scale.setScalar(5 - k * 1.5); vort.add(m); } scene.add(vort); }
     vort.visible = true; const v = HERO.vortex; vort.position.set(v.x, heightAt(v.x, v.z) + 0.07, v.z); vort.rotation.y = -t * 3;
-    vort.children.forEach((m, k) => m.scale.setScalar((5 - k * 1.5) * (0.85 + 0.15 * Math.sin(t * 4 + k))));
+    vort.children.forEach((m, k) => m.scale.setScalar((HERO.vortex!.r - k * 1.5) * (0.85 + 0.15 * Math.sin(t * 4 + k))));
   } else if (vort) vort.visible = false;
 }
 /** 法師 水遁 puddle or 漩渦 at (x, z): slow factor for a foe there (1 = none) */
+/** 藤蔓陷阱 numbers with the 弓手's cells: 雙陷阱 (3), 久纏 (+1 s, lasts the phase) */
+export const trapMax = () => perk('a_traps') ? 3 : 2;
+export const trapLife = () => perk('a_hold') ? 900 : 120;
+export const trapStun = () => perk('a_hold') ? 3 : 2;
+export function placeTrap(x: number, z: number) { HERO.traps.push({ x, z, t: trapLife() }); while (HERO.traps.length > trapMax()) HERO.traps.shift(); }
+/** 漩渦 (深渦: 7 m, 4 s) */
+export function placeVortex(x: number, z: number) { const deep = perk('m_deep'); HERO.vortex = { x, z, t: deep ? 4 : 3, r: deep ? 7 : 5 }; }
+/** 水彈 slow factor (寒流 25%) */
+export const boltSlow = () => perk('m_chill') ? 0.75 : 0.9;
 export const puddleAt = (x: number, z: number) => HERO.puddles.some(p => Math.hypot(p.x - x, p.z - z) < 1.5);
 /** 藤蔓陷阱: a foe within 1 m springs it (removed); returns true if it did */
 export function springTrap(x: number, z: number) {
@@ -43,7 +53,7 @@ export function springTrap(x: number, z: number) {
 /** 漩渦: pull toward the centre (not the big ones) and slow; returns true if inside */
 export function inVortex(pos: THREE.Vector3, big: boolean, dt: number) {
   const v = HERO.vortex; if (!v) return false;
-  const dx = v.x - pos.x, dz = v.z - pos.z, d = Math.hypot(dx, dz); if (d > 5) return false;
+  const dx = v.x - pos.x, dz = v.z - pos.z, d = Math.hypot(dx, dz); if (d > v.r) return false;
   if (!big && d > 0.6) { const s = Math.min(d - 0.5, dt * 2.2); pos.x += dx / d * s; pos.z += dz / d * s; }
   return true;
 }

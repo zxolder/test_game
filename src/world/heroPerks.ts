@@ -28,6 +28,6 @@ export const HERO = {
   /** 後躍: the next arrow's multiplier; 水遁 puddles (slow foes that step in, 1.5 m, seconds left) */
   nextShot: 1, puddles: [] as { x: number; z: number; t: number }[],
   /** 藤蔓陷阱 (弓手): at most 2, last 120 s; 漩渦 (法師): centre and seconds left */
-  traps: [] as { x: number; z: number; t: number }[], vortex: null as null | { x: number; z: number; t: number },
+  traps: [] as { x: number; z: number; t: number }[], vortex: null as null | { x: number; z: number; t: number; r: number },
 };
 export const perk = (id: string) => HERO.perks.has(id);

@@ -285,7 +285,7 @@ export class Explore {
     const nd = this.near; if (!nd || nd.pop) return;
     if (sunk(nd.x, nd.z)) { this.toast('這裡已經沉下去了，什麼都採不到', '#ff8a7a'); return; }
     nd.pop = 0.001;
-    const got = (nd.rich ? nd.amount * 2 : nd.amount) + this.gatherBonus + (perk('n_gather') ? 1 : 0); // 採集手
+    const got = (nd.rich ? nd.amount * 2 : nd.amount) + this.gatherBonus + (perk('n_gather') ? 1 : 0) + (perk('a_gather') && Math.random() < 0.25 ? 1 : 0); // 採集手 / 林間採集
     if (nd.rich) { this.richDay[nd.id] = this.day(); store.set('bf.rich', this.richDay); } this.inv[nd.type] = Math.min(Math.max(this.cap(), this.inv[nd.type]), this.inv[nd.type] + got);
     if (!nd.rich) this.taken.add(nd.id);
     store.set('bf.taken', [...this.taken]); store.set('bf.inv', this.inv);

@@ -1,6 +1,7 @@
 import { applyStun, stunFx } from '../battle/stun';
 import { CLS, isCls, type CmdId } from '../world/heroClass';
-import { puddleAt, springTrap, inVortex } from '../world/heroGear';
+import { puddleAt, springTrap, inVortex, placeTrap, placeVortex, trapStun, boltSlow } from '../world/heroGear';
+import { isWet } from '../world/weather';
 import { HunterMark } from '../battle/statusFx';
 import { Warn } from '../battle/telegraph';
 import { tipOnce } from './tips';
@@ -84,7 +85,7 @@ export function segDist(f: { x: number; z: number; rot: number }, x: number, z: 
   return Math.hypot(x - (f.x + ux * t), z - (f.z + uz * t));
 }
 export const segEnds = (f: { x: number; z: number; rot: number }) => { const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2; return [{ x: f.x - ux * h, z: f.z - uz * h }, { x: f.x + ux * h, z: f.z + uz * h }]; };
-interface Foe { /** classes: 獵印 seconds, 水彈 slow */ prey?: number; wslow?: number; /** red ring while winding up (主角 v2) */ warn?: Warn; hmark?: HunterMark; stars?: import('../battle/statusFx').StunStars; /** 獵契者 (主角 v2): goes for the hero, round the posts */ hunter?: boolean; /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; /** in some light at night (else only its eyes show) */ seen?: boolean; eyes?: THREE.Sprite; /** which way it steps round a wall */ side?: number; stuck?: number; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; stunImm?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
+interface Foe { /** classes: 獵印 seconds, 水彈 slow, 束水 */ prey?: number; bound?: number; wslow?: number; /** red ring while winding up (主角 v2) */ warn?: Warn; hmark?: HunterMark; stars?: import('../battle/statusFx').StunStars; /** 獵契者 (主角 v2): goes for the hero, round the posts */ hunter?: boolean; /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; /** in some light at night (else only its eyes show) */ seen?: boolean; eyes?: THREE.Sprite; /** which way it steps round a wall */ side?: number; stuck?: number; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; stunImm?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 /** a beast's night state: energy, skill wind-up and the day's status effects (seconds) */
@@ -128,6 +129,7 @@ export class Defense {
   onFireOut?: () => void;
   private hitFire(n: number) {
     if (this.fireOut) return;
+    if (perk('m_fireguard')) n *= 0.75; // 營火水幕
     this.fireHp = Math.max(0, this.fireHp - n); this.drawFire();
     this.float(new THREE.Vector3(CAMP.x, 0, CAMP.z), 1.2, `-${n}`, '#ffb45a');
     if (this.fireHp <= 30 && this.fireHp + n > 30) this.ui.toast('營火快熄了！把圍在火邊的敵人打掉', '#ff8a5a');
@@ -628,7 +630,7 @@ export class Defense {
   private hurtFoe(f: Foe, raw: number, el: string, from: string, by?: Member, team = false, skill = false) {
     const cm = by && charmMods(by), m = mult(el as never, f.c.species.element);
     // classes: 獵印 +20% from everyone; 契約共鳴 (焰劍士, a beast within 6 m of you +5%); 潮識 (法師, water beasts +10%)
-    const ck = ((f.prey ?? 0) > 0 ? 1.2 : 1) * (by && isCls('blade') && by.c.root.position.distanceTo(this.player.p) < 6 ? 1.05 : 1) * (by && isCls('mage') && el === 'water' ? 1.1 : 1);
+    const ck = ((f.prey ?? 0) > 0 ? 1.2 : 1) * ((f.bound ?? 0) > 0 ? 1.2 : 1) * (by && perk('m_flood') && isWet() ? 1.08 : 1) * (by && isCls('blade') && by.c.root.position.distanceTo(this.player.p) < 6 ? 1.05 : 1) * (by && isCls('mage') && el === 'water' ? 1.1 : 1);
     let dmg = Math.max(1, Math.round(raw * ck * elMod(el as never) * m * (cm && m > 1 ? cm.el : 1) * (by ? lvGap(by.lv, f.c.level) : 1) * defCut(f.c.level, f.def)));
     // your stone or sword during a wind-up cancels the skill (same as day)
     if (from === '主角' && f.charge && f.charge > 0) { f.charge = 0; f.mana = 0; this.float(f.c.root.position, f.c.height + 0.5, '打斷！', '#9ff0ff'); }
@@ -698,9 +700,18 @@ export class Defense {
     for (const f of this.foes) if (f.alive && f.seen !== false) { const d = f.c.root.position.distanceTo(p) - bodyR(f); if (d < bd) { bd = d; t = f; } }
     if (!t) { this.ui.toast('太遠了', '#ffd27a'); return; }
     this.sling = cl.z.cd; sfx('throw'); this.battle.heroAct?.('throw');
-    const tt = t, mul = cl.z.mul * HERO.nextShot; HERO.nextShot = 1;
-    setTimeout(() => { if (tt.alive && this.active) this.fire(p, 1.3, this.foeAim(tt), cl.el, () => { if (!tt.alive) return; this.hurtFoe(tt, stoneAtk(tt.c.level) * mul * HERO.atk * this.battle.heroMul(tt.hp / tt.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true); if (cl.id === 'mage') tt.wslow = 2; }); }, heroHit('throw') * 1000);
+    let mul = cl.z.mul * HERO.nextShot; HERO.nextShot = 1;
+    this.arrows++; let to = [t];
+    if (perk('a_multi') && this.arrows % 3 === 0) { mul *= 0.8; to = [t, ...this.foes.filter(f => f.alive && f.seen !== false && f !== t && f.c.root.position.distanceTo(p) < cl.z.range + 2).sort((a, b) => a.c.root.position.distanceTo(p) - b.c.root.position.distanceTo(p)).slice(0, 2)]; }
+    setTimeout(() => { for (const tt of to) if (tt.alive && this.active) this.fire(p, 1.3, this.foeAim(tt), cl.el, () => {
+      if (!tt.alive) return; const crit = perk('a_crit') && Math.random() < 0.15, raw = stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1);
+      if (crit) this.float(tt.c.root.position, tt.c.height + 0.3, '暴擊', '#ffd23a');
+      this.hurtFoe(tt, raw * this.battle.heroMul(tt.hp / tt.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true);
+      if (cl.id === 'mage') { tt.wslow = 2; if (perk('m_dew')) for (const m of [...this.defenders().map(s => s.member), ...this.team()]) if (m.c.root.position.distanceTo(tt.c.root.position) < 4) { const mx = memberStats(m).max; m.hp = Math.min(mx, m.hp + mx * 0.02); } }
+      if (perk('a_pierce')) { const o = this.foes.filter(f => f.alive && f !== tt && f.c.root.position.distanceTo(tt.c.root.position) < 4).sort((a, b) => a.c.root.position.distanceTo(tt.c.root.position) - b.c.root.position.distanceTo(tt.c.root.position))[0]; if (o) this.hurtFoe(o, raw * 0.6, 'none', '主角', undefined, true); }
+    }); }, heroHit('throw') * 1000);
   }
+  private arrows = 0;
   private swings = 0;
   private unbowed = false;
   private swing(t: Foe) {
@@ -738,20 +749,20 @@ export class Defense {
   private classCmd(id: CmdId, mine: Member[]) {
     const p = this.player.p, seen = this.foes.filter(f => f.alive && f.seen !== false), d = (f: Foe) => f.c.root.position.distanceTo(p) - bodyR(f);
     if (id === 'hmark') { const t = seen.filter(f => d(f) < 14).sort((a, b) => d(a) - d(b))[0]; if (!t) return false; t.prey = 8; this.float(t.c.root.position, t.c.height + 0.3, '獵印', '#ff7a5a'); sfx('charge'); return true; }
-    if (id === 'trap') { HERO.traps.push({ x: p.x, z: p.z, t: 120 }); while (HERO.traps.length > 2) HERO.traps.shift(); this.float(p, 1.7, '藤蔓陷阱', '#8fe07a'); sfx('charge'); return true; }
+    if (id === 'trap') { placeTrap(p.x, p.z); this.float(p, 1.7, '藤蔓陷阱', '#8fe07a'); sfx('charge'); return true; }
     if (id === 'calm') { this.ui.toast('夜裡的霧蝕獸不是野生契獸，森語安撫不了', '#ffd27a'); return false; }
     if (id === 'bless') {
       const hs = mine.filter(m => m.hp > 0 && m.c.root.position.distanceTo(p) < 5); if (!hs.length) { this.ui.toast('5 公尺內沒有契獸', '#ffd27a'); return false; }
-      for (const m of hs) { const mx = memberStats(m).max, a = Math.round(Math.min(mx - m.hp, mx * 0.2)); m.hp += a; this.float(m.c.root.position, m.c.height, `+${a}`, '#7cff8a'); }
+      for (const m of hs) { const mx = memberStats(m).max, a = Math.round(Math.min(mx - m.hp, mx * (perk('m_spring') ? 0.3 : 0.2))); m.hp += a; if (perk('m_bubble')) m.shield = (m.shield ?? 0) + this.battle.hero.max * 0.15; this.float(m.c.root.position, m.c.height, `+${a}`, '#7cff8a'); }
       this.battle.renderParty(); sfx('charge'); return true;
     }
     if (id === 'vortex') {
       const cand = seen.filter(f => d(f) < 14); if (!cand.length) return false;
       const c = cand.map(f => ({ f, n: cand.filter(o => o.c.root.position.distanceTo(f.c.root.position) < 5).length })).sort((a, b) => b.n - a.n)[0].f.c.root.position;
-      HERO.vortex = { x: c.x, z: c.z, t: 3 }; this.float(c, 1.2, '漩渦', '#7fd0ff'); sfx('charge'); return true;
+      placeVortex(c.x, c.z); this.float(c, 1.2, '漩渦', '#7fd0ff'); sfx('charge'); return true;
     }
     const t = seen.filter(f => d(f) < 10).sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (!t) return false;
-    applyStun(t, 3, !!(t.boss || t.elite)); this.float(t.c.root.position, t.c.height, '水鏡', '#9fdcff'); sfx('charge'); return true;
+    applyStun(t, 3, !!(t.boss || t.elite)); if (perk('m_bind')) t.bound = 6; this.float(t.c.root.position, t.c.height, '水鏡', '#9fdcff'); sfx('charge'); return true;
   }
 
   update(dt: number, time: number, cam: THREE.Camera, prep: boolean) {
@@ -811,7 +822,7 @@ export class Defense {
       if (lit && !f.halo) { f.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: 0xffb0e0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })); const h = Math.min(f.c.height, 3); f.halo.scale.set(h * 1.5, h * 1.5, 1); f.halo.position.y = h * 0.5; f.halo.renderOrder = -1; f.c.root.add(f.halo); }
       if (f.halo) f.halo.visible = lit; f.lit = lit;
       // 夜間視野 (12/17): out of every light only two glowing eyes show — no body, bar or map dot; the boss carries its own light
-      const q = f.c.root.position, seen = !f.alive || !this.active || !!f.boss || lit || Math.hypot(q.x - this.player.p.x, q.z - this.player.p.z) < (isCls('archer') ? 9 : 6) || !!this.seeAt?.(q.x, q.z);
+      const q = f.c.root.position, seen = !f.alive || !this.active || !!f.boss || lit || Math.hypot(q.x - this.player.p.x, q.z - this.player.p.z) < (isCls('archer') ? (perk('a_scout') ? 12 : 9) : 6) || !!this.seeAt?.(q.x, q.z);
       f.seen = seen; f.c.root.visible = seen;
       if (!seen && !f.eyes) { setTimeout(() => tipOnce('dark'), 600); f.eyes = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyesTex(), color: 0xffd0a0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false })); const h = Math.min(f.c.height, 3); f.eyes.scale.set(Math.max(1, h * 0.8), Math.max(0.5, h * 0.4), 1); f.eyes.renderOrder = 4; this.scene.add(f.eyes); }
       if (f.eyes) { f.eyes.visible = !seen && f.alive; if (f.eyes.visible) { f.eyes.position.set(q.x, q.y + Math.min(f.c.height, 3) * 0.62, q.z); (f.eyes.material as THREE.SpriteMaterial).opacity = 0.75 + Math.sin(time * 2.3 + q.x) * 0.25 * (Math.sin(time * 0.7 + q.z) > 0.92 ? 0 : 1); } }
@@ -866,7 +877,7 @@ export class Defense {
     const me = m as Member & { nmana?: number };
     // full: a 0.3 s wind-up with the skill name, then the skill (tick)
     if ((me.nmana ?? 0) >= 100) { const nm = m as NightM; nm.ncharge = 0.3; nm.ntgt = t; nm.nteam = team; this.float(m.c.root.position, m.c.height + 0.4, BASE[m.sp]?.skill ?? '技能', ELEMENT_INFO[spById(m.sp).element].color); sfx('charge'); return; }
-    me.nmana = (me.nmana ?? 0) + 25 * charmMods(m).energy;
+    me.nmana = (me.nmana ?? 0) + 25 * charmMods(m).energy * (perk('m_surge') && spById(m.sp).element === 'water' ? 1.2 : 1); // 潮湧
     // 爐芯獾 越打越熱 at night too: +5% per hit up to +30%, back to 0 after 5 s without attacking
     const hm = m as Member & { heat?: number; heatT?: number }; let hk = 1;
     if (KIND[m.sp] === 'kiln') { if (this.time - (hm.heatT ?? -99) > 5) hm.heat = 0; hk = 1 + Math.min(0.3, (hm.heat ?? 0) * 0.05); hm.heat = (hm.heat ?? 0) + 1; hm.heatT = this.time; }
@@ -1061,9 +1072,9 @@ export class Defense {
       // 殘火: a fifth of the hero's stone each second for 3 s
       if (f.burn && f.burn > 0) { f.burn -= dt; f.burnT = (f.burnT ?? 1) - dt; if (f.burnT <= 0) { f.burnT = 1; this.hurtFoe(f, stoneAtk(f.c.level) * HERO.atk * 0.2, 'none', '殘火', undefined, true); if (!f.alive) continue; } }
       if (f.weak) f.weak -= dt; if (f.slow) f.slow -= dt;
-      if (f.stunImm) f.stunImm -= dt; if (f.prey) f.prey -= dt; if (f.wslow) f.wslow -= dt;
+      if (f.stunImm) f.stunImm -= dt; if (f.prey) f.prey -= dt; if (f.wslow) f.wslow -= dt; if (f.bound) f.bound -= dt;
       { const fp = f.c.root.position, big = !!(f.boss || f.elite);
-        if (springTrap(fp.x, fp.z) && applyStun(f, 2, big)) this.float(fp, f.c.height, '藤蔓纏住', '#8fe07a');
+        if (springTrap(fp.x, fp.z)) { if (applyStun(f, trapStun(), big)) this.float(fp, f.c.height, '藤蔓纏住', '#8fe07a'); if (perk('a_thorn')) for (const o of this.foes) if (o.alive && o.c.root.position.distanceTo(fp) < 3) this.hurtFoe(o, stoneAtk(o.c.level) * 2 * HERO.atk, 'none', '荊棘', undefined, true); if (!f.alive) continue; }
         if (inVortex(fp, big, dt) || puddleAt(fp.x, fp.z)) f.slow = Math.max(f.slow ?? 0, 0.2); }
       if (f.charge && f.charge > 0) (f.warn ??= new Warn(f.c.root, f.boss ? 4 : 1.4 + Math.min(f.c.height, 3) * 0.3)).set(1 - f.charge / 0.6); else f.warn?.hide();
       stunFx(f, f.c.root, f.c.height, this.time); f.hmark?.update(this.time);
@@ -1114,7 +1125,7 @@ export class Defense {
       // walk: to the building first, then on to the fire
       if (f.goal && Math.hypot(f.goal.x - pos.x, f.goal.z - pos.z) < 1.8) f.goal = undefined;
       const gx = hunt ? pp.x : f.goal?.x ?? CAMP.x, gz = hunt ? pp.z : f.goal?.z ?? CAMP.z, dx = gx - pos.x, dz = gz - pos.z, dl = Math.hypot(dx, dz) || 1;
-      const sw = (f.slow && f.slow > 0 ? 0.7 : 1) * ((f.wslow ?? 0) > 0 ? 0.9 : 1) * (f.hunter ? 1.3 : 1), step = dt * WALK * sw; let nx = pos.x + dx / dl * step, nz = pos.z + dz / dl * step;
+      const sw = (f.slow && f.slow > 0 ? 0.7 : 1) * ((f.wslow ?? 0) > 0 ? boltSlow() : 1) * (f.hunter ? 1.3 : 1), step = dt * WALK * sw; let nx = pos.x + dx / dl * step, nz = pos.z + dz / dl * step;
       // houses and buildings are solid (12/16 使用者：夜襲的敵人會穿過房子): turn aside along the wall, keeping one side so it does not dither
       const fr = f.boss ? 1.2 : 0.35;
       if (blocked(nx, nz, 0, fr)) {

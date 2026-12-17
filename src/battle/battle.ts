@@ -1,7 +1,8 @@
 import { applyStun, stunFx } from './stun';
 import { Warn, tickWarns } from './telegraph';
 import { CLS, isCls, type CmdId } from '../world/heroClass';
-import { puddleAt, springTrap, inVortex } from '../world/heroGear';
+import { puddleAt, springTrap, inVortex, placeTrap, placeVortex, trapStun, boltSlow } from '../world/heroGear';
+import { isWet } from '../world/weather';
 import { inShallow, WADE_SLOW } from '../world/wade';
 import { logAdd, logIcons, logNow, xpCut, type LogXp } from '../core/battleLog';
 import { lmOn } from '../world/landmarks';
@@ -180,6 +181,8 @@ function classMod(u: Unit, t: Unit, hero: THREE.Vector3) {
     if (isCls('blade') && u.c.root.position.distanceTo(hero) < 6) k *= 1.05;
     if (isCls('mage') && u.el === 'water') k *= 1.1;
     if ((t.hmark ?? 0) > 0) k *= 1.2;
+    if ((t.bound ?? 0) > 0) k *= 1.2;
+    if (perk('m_flood') && isWet()) k *= 1.08;
   } else if ((u.calm ?? 0) > 0) k *= 0.7;
   return k;
 }
@@ -197,7 +200,7 @@ interface Unit {
   /** 主角 v2: chasing the hero (s), the charge's red ring, a lord's slam (cooldown, the circle on the ground) */
   aggro?: number; warn?: Warn;
   /** classes (heroClass.ts): 獵印 / 森語安撫 / 水鏡 seconds left, 安撫's free failure spent, 水彈 slow */
-  hmark?: number; calm?: number; calmUsed?: boolean; mirror?: number; wslow?: number; slamCd?: number; slam?: { w: Warn; t: number; x: number; z: number };
+  hmark?: number; calm?: number; calmUsed?: boolean; mirror?: number; wslow?: number; /** 束水 */ bound?: number; slamCd?: number; slam?: { w: Warn; t: number; x: number; z: number };
   slow: number; stun: number; stunImm?: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** charm effects (your beasts) and how much 苔丘之印 has healed this fight */ cm?: CharmMods; regenUsed?: number;
   /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number; /** 殘火 burn, 投石標記 (x_mark) seconds */ burn?: number; mark?: number;
@@ -314,7 +317,8 @@ export class Battle {
   private swings = 0;
   private sling = 0;
   readonly mfx: MissileFx;
-  private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number; bolt?: boolean }[] = [];
+  private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number; bolt?: boolean; crit?: boolean; pierce?: boolean }[] = [];
+  private arrows = 0;
   /** contract being cast (1 s, broken if you are hit or walk away) */
   /** Set by the world: play a hero action-sheet animation (player.ts HeroAct). */
   heroAct?: (k: 'swing' | 'whirl' | 'throw' | 'hurt' | 'down' | 'cast') => void;
@@ -710,11 +714,17 @@ export class Battle {
     for (const u of this.units) if (u.side === 1 && u.alive) { const d = u.c.root.position.distanceTo(p) - u.c.height * 0.25; if (d < bd) { bd = d; t = u; } }
     if (!t) return this.toast('太遠了', '#ffd27a');
     this.sling = cl.z.cd; sfx('throw'); this.heroAct?.('throw');
-    const tt = t, mul = cl.z.mul * HERO.nextShot; if (HERO.nextShot > 1) this.floatAt(p, 1.9, '蓄勢！', '#c8f08a'); HERO.nextShot = 1;
+    let mul = cl.z.mul * HERO.nextShot; if (HERO.nextShot > 1) this.floatAt(p, 1.9, '蓄勢！', '#c8f08a'); HERO.nextShot = 1;
+    // 三連矢: every 3rd arrow is a fan of 3 at the nearest foes, ×0.8 each
+    this.arrows++; let to = [t];
+    if (perk('a_multi') && this.arrows % 3 === 0) { mul *= 0.8; to = [t, ...this.units.filter(u => u.side === 1 && u.alive && u !== t && u.c.root.position.distanceTo(p) < cl.z.range + 2).sort((a, b) => a.c.root.position.distanceTo(p) - b.c.root.position.distanceTo(p)).slice(0, 2)]; this.floatAt(p, 1.9, '三連矢', '#c8f08a'); }
     setTimeout(() => {
-      if (!this.active || this.outcome || !tt.alive) return;
-      const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make(cl.el, a);
-      this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * mul * HERO.atk, bolt: cl.id === 'mage' });
+      if (!this.active || this.outcome) return;
+      for (const tt of to) {
+        if (!tt.alive) continue;
+        const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make(cl.el, a), crit = perk('a_crit') && Math.random() < 0.15;
+        this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1), bolt: cl.id === 'mage', crit, pierce: perk('a_pierce') });
+      }
     }, heroHit('throw') * 1000);
   }
   /** commands 1–3 of the 弓手 and 法師 in a day fight */
@@ -725,27 +735,27 @@ export class Battle {
       t.hmark = 8; this.float(t, '獵印', '#ff7a5a', true); this.ring(t.c.root.position, '#ff7a5a', 1.4); sfx('charge'); return true;
     }
     if (id === 'trap') {
-      HERO.traps.push({ x: p.x, z: p.z, t: 120 }); while (HERO.traps.length > 2) HERO.traps.shift();
+      placeTrap(p.x, p.z);
       this.floatAt(p, 1.7, '藤蔓陷阱', '#8fe07a'); sfx('charge'); return true;
     }
     if (id === 'calm') {
       const ws = near(12).filter(u => u.wild && !u.wild.rotKing); if (!ws.length) { this.toast('12 公尺內沒有野生契獸', '#ffd27a'); return false; }
-      for (const u of ws) { u.calm = 8; u.calmUsed = false; this.float(u, '森語', '#a8f08a', true); }
+      for (const u of ws) { u.calm = perk('a_friend') ? 12 : 8; u.calmUsed = false; this.float(u, '森語', '#a8f08a', true); }
       this.ring(p, '#a8f08a', 4); sfx('charge'); return true;
     }
     if (id === 'bless') {
       const hs = al.filter(u => u.c.root.position.distanceTo(p) < 5); if (!hs.length) { this.toast('5 公尺內沒有契獸', '#ffd27a'); return false; }
-      for (const u of hs) { const a = Math.round(u.max * 0.2); u.hp = Math.min(u.max, u.hp + a); if (u.member) u.member.hp = u.hp; this.float(u, `+${a}`, '#7cff8a', true); }
+      for (const u of hs) { const a = Math.round(u.max * (perk('m_spring') ? 0.3 : 0.2)); u.hp = Math.min(u.max, u.hp + a); if (u.member) u.member.hp = u.hp; this.float(u, `+${a}`, '#7cff8a', true); if (perk('m_bubble')) u.shield += this.hero.max * 0.15; }
       this.ring(p, '#7fd0ff', 5); sfx('charge'); return true;
     }
     if (id === 'vortex') {
       const cand = near(14); if (!cand.length) return false;
       const c = cand.map(u => ({ u, n: cand.filter(o => o.c.root.position.distanceTo(u.c.root.position) < 5).length })).sort((a, b) => b.n - a.n)[0].u.c.root.position;
-      HERO.vortex = { x: c.x, z: c.z, t: 3 }; this.floatAt(c, 1.2, '漩渦', '#7fd0ff'); sfx('charge'); return true;
+      placeVortex(c.x, c.z); this.floatAt(c, 1.2, '漩渦', '#7fd0ff'); sfx('charge'); return true;
     }
     // mirror: the weakest foe held 3 s (lords 1 s); a contract during it comes with a heart
     const t = fo.sort((a, b) => a.hp / a.max - b.hp / b.max)[0]; if (!t) return false;
-    applyStun(t, 3, this.bigU(t)); t.mirror = 3; this.float(t, '水鏡之約', '#9fdcff', true); this.beam(t); sfx('charge'); return true;
+    applyStun(t, 3, this.bigU(t)); t.mirror = 3; if (perk('m_bind')) t.bound = 6; this.float(t, '水鏡之約', '#9fdcff', true); this.beam(t); sfx('charge'); return true;
   }
   private swing(t: Unit) {
     this.sling = 0.9; this.swings++;
@@ -767,7 +777,7 @@ export class Battle {
   /** A hit from the hero (stone, swing, counter). */
   heroDamage(t: Unit, raw: number, color = '#e8e0c8', how: 'stone' | 'slash' = 'stone', crit = false) {
     if (!t.alive) return;
-    const dmg = Math.max(1, Math.round(raw * ((t.hmark ?? 0) > 0 ? 1.2 : 1) * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
+    const dmg = Math.max(1, Math.round(raw * ((t.hmark ?? 0) > 0 ? 1.2 : 1) * ((t.bound ?? 0) > 0 ? 1.2 : 1) * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
     t.hp -= dmg; t.hit = crit ? 1.4 : 1; t.lagT = 0.5; t.c.flash(); sfx(crit ? 'crit' : 'hit');
     { // 打擊感: the hero's sword cut / sling stone, a push toward the target, crits get the radial blur
       const tp = t.c.root.position, pp = this.player.p, d = Math.hypot(tp.x - pp.x, tp.z - pp.z) || 1; this.tmpDir.set((tp.x - pp.x) / d, 0, (tp.z - pp.z) / d);
@@ -845,8 +855,12 @@ export class Battle {
       this.mfx.fly(s.m, new THREE.Vector3(s.a.x + (b.x - s.a.x) * k, s.a.y + (b.y + s.to.c.height * 0.5 - s.a.y) * k + Math.sin(k * Math.PI) * 0.5, s.a.z + (b.z - s.a.z) * k), dt);
       if (k < 1) continue;
       this.mfx.done(s.m); this.stones.splice(this.stones.indexOf(s), 1);
-      this.heroDamage(s.to, s.raw);
+      this.heroDamage(s.to, s.raw, s.crit ? '#ffd23a' : undefined, 'stone', s.crit);
       if (s.bolt) s.to.wslow = 2;
+      // 甘露: beasts within 4 m of the hit +2%
+      if (s.bolt && perk('m_dew')) for (const o of this.units) if (o.side === 0 && o.alive && o.c.root.position.distanceTo(s.to.c.root.position) < 4) { o.hp = Math.min(o.max, o.hp + o.max * 0.02); if (o.member) o.member.hp = o.hp; }
+      // 穿透箭: the next foe within 4 m behind takes 60%
+      if (s.pierce) { const o = this.units.filter(u => u.side === 1 && u.alive && u !== s.to && u.c.root.position.distanceTo(s.to.c.root.position) < 4).sort((a, b) => a.c.root.position.distanceTo(s.to.c.root.position) - b.c.root.position.distanceTo(s.to.c.root.position))[0]; if (o) this.heroDamage(o, s.raw * 0.6, '#c8f08a'); }
       if (perk('n_ember')) s.to.burn = 3;
       if (perk('x_mark')) s.to.mark = 3;
     }
@@ -1104,7 +1118,7 @@ export class Battle {
         u.c.update(dt, time, 0); continue;
       }
       if (this.outcome) { g.scale.setScalar(u.base); u.c.update(dt, time, 0); this.place(u); continue; }
-      u.slow -= dt; u.stun -= dt; if (u.stunImm) u.stunImm -= dt; if (u.aggro) u.aggro -= dt; if (u.hmark) u.hmark -= dt; if (u.calm) u.calm -= dt; if (u.mirror) u.mirror -= dt; if (u.wslow) u.wslow -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
+      u.slow -= dt; u.stun -= dt; if (u.stunImm) u.stunImm -= dt; if (u.aggro) u.aggro -= dt; if (u.hmark) u.hmark -= dt; if (u.calm) u.calm -= dt; if (u.mirror) u.mirror -= dt; if (u.wslow) u.wslow -= dt; if (u.bound) u.bound -= dt; u.guard -= dt; u.weak -= dt; if (u.light) u.light -= dt; if (u.mark) u.mark -= dt;
       // 殘火: a stone leaves it burning (3 s, a fifth of the hero's stone a second)
       if (u.burn && u.burn > 0) { u.burn -= dt; u.hp -= stoneAtk(u.c.level) * HERO.atk * 0.2 * dt; if (u.hp <= 0) { this.ko(u); continue; } }
       if (u.regen > 0) { u.regen -= dt; u.hp = Math.min(u.max, u.hp + u.max * 0.02 * dt); }
@@ -1127,11 +1141,11 @@ export class Battle {
         this.place(u); continue;
       }
       if (u.side === 1) {
-        if (springTrap(g.position.x, g.position.z)) { if (applyStun(u, 2, this.bigU(u))) this.float(u, '藤蔓纏住', '#8fe07a', true); }
+        if (springTrap(g.position.x, g.position.z)) { if (applyStun(u, trapStun(), this.bigU(u))) this.float(u, '藤蔓纏住', '#8fe07a', true); if (perk('a_thorn')) for (const o of this.units) if (o.side === 1 && o.alive && o.c.root.position.distanceTo(g.position) < 3) this.heroDamage(o, stoneAtk(o.c.level) * 2 * HERO.atk, '#8fe07a'); }
         if (inVortex(g.position, this.bigU(u), dt)) u.slow = Math.max(u.slow, 0.2);
         if (puddleAt(g.position.x, g.position.z)) u.slow = Math.max(u.slow, 0.2);
       }
-      const sk = (u.slow > 0 ? 0.7 : 1) * ((u.wslow ?? 0) > 0 ? 0.9 : 1) * (inShallow(g.position.x, g.position.z) ? WADE_SLOW : 1);
+      const sk = (u.slow > 0 ? 0.7 : 1) * ((u.wslow ?? 0) > 0 ? boltSlow() : 1) * (inShallow(g.position.x, g.position.z) ? WADE_SLOW : 1);
       // foes go for the beasts, but hit you when you come within 2 m
       // foes go for the beasts; they hit you only when you are within 2 m and nothing of yours is closer
       const hd = g.position.distanceTo(p);
@@ -1235,7 +1249,7 @@ export class Battle {
       windup(u.c.root.position.clone(), u.c.height, u.c.fogged ? '#8a7aff' : ELEMENT_INFO[u.el].color, u.charge + 0.5, () => u.alive && (u.charge > 0 || u.mana === 0) && this.active, !!u.side); sfx('charge');
       return;
     }
-    u.mana += 25 * (u.cm?.energy ?? 1);
+    u.mana += 25 * (u.cm?.energy ?? 1) * (u.side === 0 && u.el === 'water' && perk('m_surge') ? 1.2 : 1); // 潮湧
     let dmg = u.atk * (u.weak > 0 ? u.weakMul ?? 0.65 : 1) * (0.9 + Math.random() * 0.2);
     if (KIND[u.c.species.id] === 'kiln' && !u.boss) { dmg *= 1 + Math.min(0.3, (u.heat ?? 0) * 0.05); u.heat = (u.heat ?? 0) + 1; } // 越打越熱
     if (u.range > 2) {

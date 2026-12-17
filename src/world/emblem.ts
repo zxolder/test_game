@@ -9,7 +9,8 @@ import type { Wildlife } from './wildlife';
 import type { Player } from './player';
 import { CAMP } from './zones';
 import { HERO, perk } from './heroPerks';
-import { CLS, UNLOCK, isCls } from './heroClass';
+import { CLS, UNLOCK, isCls, classCell } from './heroClass';
+import { isWet } from './weather';
 import { inShallow } from './wade';
 import { sfx } from '../core/sfx';
 import { dockBadge } from '../core/dock';
@@ -82,13 +83,12 @@ const noCount = () => { const party = read<{ sp: string }[]>('bf.party', []); re
 /** commands 1–3 come from the class (heroClass.ts); the board's 號令/守護/契約之光 cells unlock them for every class */
 const CMDS = () => CLS().cmds;
 const unlocked = (k: number) => perk(UNLOCK[k]);
-/** cells that only mean something for 焰劍士 */
-const BLADE_ONLY = ['slash', 'whirl', 'drain'];
 /** a big cell's name/description for the current class */
 function skillOf(k: string): { name: string; desc: string } {
   const u = (UNLOCK as readonly string[]).indexOf(k), cl = CLS();
   if (u >= 0 && cl.id !== 'blade') { const c = cl.cmds[u]; return { name: c.name, desc: `按 ${u + 1}：${c.desc}（冷卻 ${c.cd} 秒）` }; }
-  const s = SKILL[k]; return BLADE_ONLY.includes(k) && cl.id !== 'blade' ? { name: s.name, desc: `${s.desc}<br><small>焰劍士限定，${cl.name}沒有效果</small>` } : s;
+  const cc = classCell(k); if (cc) return { name: cc.name, desc: `${cc.desc}<br><small>${cl.name}專屬格</small>` };
+  return SKILL[k];
 }
 
 function layout() {
@@ -227,7 +227,7 @@ export class Emblem {
     for (const id of this.s.taken) {
       const c = this.cells.get(id); if (!c) continue;
       if (c.t === 'small') { if (c.k === 'hp') hp += 0.08; else if (c.k === 'atk') atk += 0.08; else dr += 0.04; }
-      else if (c.t !== 'start') perks.add(c.k);
+      else if (c.t !== 'start') { const cc = c.t === 'big' ? classCell(c.k) : undefined; perks.add(cc ? cc.k : c.k); if (cc?.k === 'a_scout') perks.add('eye'); }
     }
     HERO.perks = perks;
     const P = (k: string) => perks.has(k);
@@ -237,7 +237,7 @@ export class Emblem {
     if (P('x_atkbind')) atk += 0.04;
     if (P('k_home')) hp -= 0.15;
     HERO.hurt = P('k_blade') ? 1.2 : 1;
-    HERO.bind = (P('n_kin') ? 0.08 : 0) + (P('x_bindteam') ? 0.04 : 0) + (P('x_atkbind') ? 0.04 : 0);
+    HERO.bind = (P('a_friend') ? 0.15 : 0) + (P('n_kin') ? 0.08 : 0) + (P('x_bindteam') ? 0.04 : 0) + (P('x_atkbind') ? 0.04 : 0);
     HERO.teamHp = (P('n_unity') ? 0.1 : 0) + (P('x_bindteam') ? 0.02 : 0);
     HERO.teamAtk = (P('banner') ? 0.1 : 0) + (P('x_hpteam') ? 0.02 : 0);
     HERO.teamRate = P('n_drum') ? 0.1 : 0;
@@ -333,7 +333,7 @@ export class Emblem {
   }
   /** icon sheet, index and drawn size for a cell */
   private iconOf(c: Cell): [HTMLImageElement, string, number, number, number] {
-    if (c.t === 'big') { const u = (UNLOCK as readonly string[]).indexOf(c.k); if (u >= 0 && !isCls('blade')) return [CLSICONS, CLS().icons, CLS().cmds[u].icon, 24, 48]; return [ICONS, skillUrl, SKILL[c.k].i, 24, 48]; }
+    if (c.t === 'big') { const u = (UNLOCK as readonly string[]).indexOf(c.k); if (u >= 0 && !isCls('blade')) return [CLSICONS, CLS().icons, CLS().cmds[u].icon, 24, 48]; const cc = classCell(c.k); if (cc) return [CLSICONS, CLS().icons, cc.icon, 24, 48]; return [ICONS, skillUrl, SKILL[c.k].i, 24, 48]; }
     if (c.t === 'key') return [KEYS, keyUrl, ARMI[c.a!], 32, 64];
     if (c.t === 'notable') return [NOTABLE, notableUrl, ARMI[c.a!], 16, 32];
     return [SMALLS, smallUrl, SMALL[c.t === 'mix' ? 'mix' : c.k].i, 16, 24];
@@ -403,7 +403,7 @@ export class Emblem {
     this.fxAt(dustUrl, 32, 4, 0.08, 1, false, true, this.player.p.clone()); // dust where the dash starts
   }
   /** 潮識: standing in water, commands cool down 20% faster */
-  private waterCd() { return isCls('mage') && inShallow(this.player.p.x, this.player.p.z) ? 0.8 : 1; }
+  private waterCd() { return isCls('mage') && (inShallow(this.player.p.x, this.player.p.z) || (perk('m_flood') && isWet())) ? 0.8 : 1; }
   private rollCd() { return (perk('roll') ? 2 : 3) + (perk('k_gust') ? 1 : 0); }
   private parryT = 0;
   private cmd(i: number) {

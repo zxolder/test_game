@@ -64,3 +64,33 @@ export const isCls = (id: ClassId) => cur === id;
 /** the new-game screen picks one; written once the old save is cleared */
 export function pickClass(id: ClassId) { try { sessionStorage.setItem('bf.newclass', id); } catch { /* ignore */ } }
 export function commitClass() { try { const v = sessionStorage.getItem('bf.newclass'); if (v) { localStorage.setItem(KEY, v); sessionStorage.removeItem('bf.newclass'); } } catch { /* ignore */ } }
+
+/** 紋章盤職業格 (planning, after v216): 弓手 / 法師 swap 9 big cells of the shared board (焰劍士 keeps its own).
+ *  Keyed by the 焰劍士 cell's perk key; `k` is the perk the class gets instead, `icon` its cell in the class sheet. */
+export interface ClassCell { k: string; name: string; desc: string; icon: number }
+export const CLASS_CELLS: Partial<Record<ClassId, Record<string, ClassCell>>> = {
+  archer: {
+    slash: { k: 'a_pierce', name: '穿透箭', desc: '箭穿過第一個目標，後面 4 公尺內的第二個敵人受 60%', icon: 6 },
+    drain: { k: 'a_crit', name: '鷹眼', desc: '主角攻擊暴擊率 +15%（暴擊 ×1.6）', icon: 7 },
+    whirl: { k: 'a_multi', name: '三連矢', desc: '每第 3 箭變成扇形 3 箭，各 ×0.8（射向最近的 3 個敵人）', icon: 8 },
+    banner: { k: 'a_traps', name: '雙陷阱', desc: '藤蔓陷阱上限 2 → 3 個', icon: 9 },
+    command: { k: 'a_thorn', name: '荊棘', desc: '陷阱觸發時，3 公尺內的敵人受主角攻擊 ×2', icon: 10 },
+    energy: { k: 'a_hold', name: '久纏', desc: '陷阱暈眩 +1 秒，陷阱一直留到天亮或天黑', icon: 11 },
+    bond: { k: 'a_friend', name: '林之友', desc: '締約成功率 +15%，森語安撫多 4 秒', icon: 14 },
+    eye: { k: 'a_scout', name: '遠望', desc: '慧眼的效果（A/S 資質星號、巢主巢穴不受迷霧遮蔽），夜裡自己的視野再 +3 公尺', icon: 12 },
+    home: { k: 'a_gather', name: '林間採集', desc: '採集時 25% 多拿 1 個', icon: 13 },
+  },
+  mage: {
+    slash: { k: 'm_spring', name: '湧泉', desc: '潮汐祈福回復 20% → 30%', icon: 6 },
+    drain: { k: 'm_bubble', name: '水護盾', desc: '潮汐祈福同時給護盾＝法師生命 15%', icon: 7 },
+    whirl: { k: 'm_dew', name: '甘露', desc: '水彈命中時，周圍 4 公尺的契獸回復 2% 生命', icon: 8 },
+    banner: { k: 'm_chill', name: '寒流', desc: '水彈減速 10% → 25%', icon: 9 },
+    command: { k: 'm_deep', name: '深渦', desc: '漩渦範圍 5 → 7 公尺，多持續 1 秒', icon: 10 },
+    energy: { k: 'm_bind', name: '束水', desc: '被水鏡暈過的敵人，之後 3 秒受傷 +20%', icon: 11 },
+    bond: { k: 'm_surge', name: '潮湧', desc: '水屬性契獸能量回復 +20%', icon: 12 },
+    eye: { k: 'm_fireguard', name: '營火水幕', desc: '夜裡營火受到的傷害 −25%', icon: 13 },
+    home: { k: 'm_flood', name: '滿潮', desc: '下雨時視為站在水裡（技能冷卻 −20%），全隊攻擊 +8%', icon: 14 },
+  },
+};
+/** the class's own cell for a 焰劍士 big-cell key, if it swaps it */
+export const classCell = (k: string) => CLASS_CELLS[cur]?.[k];
