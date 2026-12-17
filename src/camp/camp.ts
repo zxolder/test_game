@@ -88,6 +88,7 @@ const ROWS: Record<string, (l: number) => [string, string][]> = {
 export const diaryPages = () => { try { return Math.min(5, (JSON.parse(localStorage.getItem('bf.ruins') ?? '[]') as string[]).length); } catch { return 0; } };
 /** the watchtower's own view radius by level (spec 五之一); halved in fog */
 const TOWER_R = [0, 30, 40, 50];
+const FIRE_R0 = 8, FIRE_RMAX = 17;
 const WHAT: Record<string, string> = {
   house: '上一代契約師住過的舊屋，每章修好一層。修好 1 樓就能進屋睡覺、在書桌讀遺跡找到的日記',
   campfire: '睡覺回復、料理，夜裡要守住它', den: '決定能帶幾隻出營、幾隻留守', storage: '背包每樣能裝多少、每次採集多拿多少',
@@ -297,6 +298,8 @@ export class Camp {
         if (Math.hypot(this.player.p.x - CAMP.x, this.player.p.z - CAMP.z) > 24) return this.toast('回營地才能開營地建設', '#ffd27a');
         this.bldCard.close(); this.menuEl.remove(); const f = this.panelFocus; this.panelFocus = ''; this.panel.toggle(f || undefined);
       }
+      // 營火燒柴 (12/17): from dusk, F at the fire burns one wood (+3 m light, up to 17 m); the fire card stays on B
+      if (e.code === 'KeyF' && !e.repeat && this.near?.id === 'campfire' && (this.hour >= 16 || this.isNight) && !this.defense.nearPost && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) { this.addWood(); return; }
       if (e.code === 'KeyF' && !e.repeat && this.near && !this.defense.nearPost && !this.defense.card.open && !this.menuEl.isConnected && !this.bldCard.open && !this.roster.open && !this.over && !this.battle.active && !this.quiet) {
         let seen = true; try { seen = localStorage.getItem('bf.house.note') === '1'; } catch { /* ignore */ }
         if (this.near.id === 'house' && (this.lv.house ?? 0) < 1 && !seen) this.readNote(); else this.bldCard.show(this.near.id);
@@ -722,6 +725,20 @@ export class Camp {
     if (r.left > 0) return { t: r.left >= 2 ? `今日遺跡 ×2：${r.name}` : `今日遺跡：${r.name}`, done: false };
     return r.today > 0 ? { t: '今日遺跡', done: true } : null;
   }
+  /** 營火光照 (12/17, 數值 AQ): 8 m, +3 m a wood up to 17 m, back down 1 m every 60 s */
+  fireR = FIRE_R0;
+  private addWood() {
+    if (this.fireR >= FIRE_RMAX - 0.01) return this.toast('火已經燒得很旺了', '#c9bfae');
+    if (this.explore.inv.wood < 1) return this.toast('沒有木材', '#ff8a7a');
+    this.explore.spend('wood', 1); this.fireR = Math.min(FIRE_RMAX, this.fireR + 3); sfx('charge');
+  }
+  /** lit ground at night: the fire (its burning radius), the tower lamp, glowing objects (set by the world) */
+  litAt = (x: number, z: number) => {
+    if (Math.hypot(x - CAMP.x, z - CAMP.z) < this.fireR) return true;
+    const t = this.towerPlot; if (t && (this.lv.tower ?? 0) > 0 && !this.damaged.includes('tower') && Math.hypot(x - t.x, z - t.z) < 8) return true;
+    return !!this.glowLit?.(x, z);
+  };
+  glowLit?: (x: number, z: number) => boolean;
   /** tonight is the boss night (the plan is made at 16:00) */
   get bossTonight() { return this.planDay === this.day && this.defense.bossPlanned; }
   /** a ruin was lit: the last one after 16:00 makes tonight the boss night after all (12/17) */
@@ -1017,7 +1034,13 @@ export class Camp {
     this.defense.update(dt, time, camera, !this.over && (h >= PREP_H || this.isNight));
     this.towerRaid(); this.towerDots();
     if (this.defense.done && !this.cheered) { this.cheered = true; music.sting('held'); this.toast('守住了！回營火按 R 睡覺', '#9ff0a0'); }
-    for (const p of this.plots) for (const o of p.lights) o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1);
+    // the fire burns down: 1 m every 60 s back to 8 m (real seconds, not paused on long boss nights); day resets it
+    if (this.hour >= 16 || this.isNight) this.fireR = Math.max(FIRE_R0, this.fireR - dt / 60); else this.fireR = FIRE_R0;
+    const fk = (this.fireR - FIRE_R0) / (FIRE_RMAX - FIRE_R0); // 0 at 8 m … 1 at 17 m
+    for (const p of this.plots) for (const o of p.lights) {
+      o.l.intensity = o.p * (0.3 + dark * 1.6) * (0.9 + Math.sin(time * 13 + p.x) * 0.1) * (p.id === 'campfire' ? 0.75 + fk * 0.9 : 1);
+      if (p.id === 'campfire') o.l.distance = (lmOn('light') ? 9 : 6) + fk * 9;
+    }
 
     this.tickThieves(dt);
     for (const p of this.plots) p.g?.children.forEach(s => { if (s.userData.smoke === undefined) return; const k = (s.userData.smoke + time * 0.25) % 1; s.position.set(Math.sin(k * 9 + p.x) * 0.4, 1.6 + k * 3, Math.cos(k * 7) * 0.3); s.scale.setScalar(0.6 + k * 1.4); });
@@ -1068,7 +1091,7 @@ export class Camp {
       const i = this.binfo(p.id), isNear = best === p && !ui && !this.quiet;
       const mark = i.state === 'hurt' ? 'hurt' : this.upNow(i) ? 'up' : '';
       const fire = p.id === 'campfire' ? (this.isNight ? (this.raiders().length || this.foesLeft ? '夜襲者還沒清完' : '<kbd>R</kbd>睡覺到天亮') : this.hour >= PREP_H ? '<kbd>N</kbd>提早入夜' : '') : '';
-      const html = busy || Math.hypot(p.x - pp.x, p.z - pp.z) > 45 ? '' : `${mark ? `<i class="bmark ${mark}"></i>` : ''}${isNear ? `<span class="hlabel near"><b>${i.name}</b> ${i.lv ? `Lv${i.lv}` : p.id === 'house' ? '破損' : '空地'}<small><kbd>F</kbd>查看${fire ? ` · ${fire}` : ''}</small></span>` : ''}`;
+      const html = busy || Math.hypot(p.x - pp.x, p.z - pp.z) > 45 ? '' : `${mark ? `<i class="bmark ${mark}"></i>` : ''}${isNear ? `<span class="hlabel near"><b>${i.name}</b> ${i.lv ? `Lv${i.lv}` : p.id === 'house' ? '破損' : '空地'}<small><kbd>F</kbd>${p.id === 'campfire' && (this.hour >= 16 || this.isNight) ? `加柴（木 1）${this.fireR > FIRE_R0 + 0.05 ? ` · 光 ${Math.round(this.fireR)}m` : ''}` : '查看'}${fire ? ` · ${fire}` : ''}</small></span>` : ''}`;
       if (html !== o.html) { o.html = html; o.el.innerHTML = html; }
       if (!html) { o.el.style.display = 'none'; continue; }
       const v = new THREE.Vector3(p.x, HEAD[p.id] ?? 3, p.z).project(camera);

@@ -1,3 +1,4 @@
+import { tipOnce } from './tips';
 import { TurtleSprite } from '../creatures/boss/turtleSprite';
 import { logAdd, xpCut, type LogXp } from '../core/battleLog';
 import { collectStart, collectTake, resultCard, type Row } from '../battle/result';
@@ -46,6 +47,14 @@ const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const at = (deg: number, r: number) => { const [x, z] = vec(deg); return { x: CAMP.x + x * r, z: CAMP.z + z * r }; };
 export { angOf, at, vec };
 /** 森冠巨龜's body: about 7 m long, so beasts strike its shell edge, not its centre */
+let eyesT: THREE.Texture | undefined;
+/** two glowing eyes in the dark (夜間視野) */
+function eyesTex() {
+  if (eyesT) return eyesT;
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 32; const g = cv.getContext('2d')!;
+  for (const x of [16, 48]) { const r = g.createRadialGradient(x, 16, 0.5, x, 16, 8); r.addColorStop(0, 'rgba(255,236,150,1)'); r.addColorStop(0.35, 'rgba(255,150,40,.95)'); r.addColorStop(0.7, 'rgba(230,60,20,.35)'); r.addColorStop(1, 'rgba(200,30,10,0)'); g.fillStyle = r; g.fillRect(x - 9, 7, 18, 18); }
+  eyesT = new THREE.CanvasTexture(cv); eyesT.magFilter = THREE.NearestFilter; return eyesT;
+}
 let haloT: THREE.Texture | undefined;
 /** soft radial glow behind a lit enemy (異色微光) */
 function haloTex() {
@@ -70,7 +79,7 @@ export function segDist(f: { x: number; z: number; rot: number }, x: number, z: 
   return Math.hypot(x - (f.x + ux * t), z - (f.z + uz * t));
 }
 export const segEnds = (f: { x: number; z: number; rot: number }) => { const [ux, uz] = vec(f.rot), h = LAYOUT.seg / 2; return [{ x: f.x - ux * h, z: f.z - uz * h }, { x: f.x + ux * h, z: f.z + uz * h }]; };
-interface Foe { /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; /** which way it steps round a wall */ side?: number; stuck?: number; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
+interface Foe { /** 森冠巨龜 second phase (AK) */ p2?: boolean; /** 異色微光: within 6 m of a shiny on a post (ranged +10%) */ lit?: boolean; halo?: THREE.Sprite; /** in some light at night (else only its eyes show) */ seen?: boolean; eyes?: THREE.Sprite; /** which way it steps round a wall */ side?: number; stuck?: number; c: Creature; goal?: { x: number; z: number }; hp: number; max: number; atk: number; def: number; rate: number; range: number; cd: number; bar: HTMLDivElement; hit: number; alive: boolean; boss?: boolean; elite?: boolean; /** energy and skill wind-up (same rules as day), skill statuses */ mana?: number; charge?: number; shield?: number; weak?: number; slow?: number; /** 契約之光 */ stun?: number; /** 殘火: seconds left, time to next tick */ burn?: number; burnT?: number }
 interface Shot { m: Missile; a: THREE.Vector3; b: () => THREE.Vector3; t: number; hit: () => void }
 type Ally = { m?: Member; pos: THREE.Vector3; high: boolean; h: number };
 /** a beast's night state: energy, skill wind-up and the day's status effects (seconds) */
@@ -122,6 +131,8 @@ export class Defense {
   private drawFire() {
     this.fireBar.innerHTML = `<b>營火</b><div class="hp"><i style="width:${this.fireHp / this.fireMax * 100}%"></i></div><small>${Math.ceil(this.fireHp)} / ${this.fireMax}</small>`;
   }
+  /** set by the camp: lit ground at night (fire radius, tower lamp, glows) */
+  seeAt?: (x: number, z: number) => boolean;
   /** tonight's plan has the chapter boss (planned at 16:00, before the night starts) */
   get bossPlanned() { return this.plan.some(w => (w as { chief?: boolean }).chief); }
   get chiefNight() { return this.active && this.plan.some(w => (w as { chief?: boolean }).chief); }
@@ -543,7 +554,7 @@ export class Defense {
     if (best) for (let i = 0; i < 2; i++) this.queue.push({ dir: { ...best, spread: 15 }, lv: 6, t: i ? 1.4 : 0 });
     this.ui.banner('森冠巨龜發怒了！', '第 2 階段：攻擊變快，還從主攻方向叫來了兩隻同伴'); sfx('horn');
   }
-  private removeFoe(f: Foe) { if ((f as { gone?: boolean }).gone) return; (f as { gone?: boolean }).gone = true; f.alive = false; f.bar.remove(); f.c.dispose(); }
+  private removeFoe(f: Foe) { if ((f as { gone?: boolean }).gone) return; (f as { gone?: boolean }).gone = true; f.alive = false; f.bar.remove(); f.c.dispose(); if (f.eyes) { f.eyes.removeFromParent(); f.eyes.material.dispose(); } }
 
   private defenders() { return this.slots.filter(s => s.member && s.member.hp > 0 && s.member.stay && !s.member.away) as (Slot & { member: Member })[]; }
   /** the hero's party at night: beasts out with you that are still standing */
@@ -662,7 +673,7 @@ export class Defense {
   private throwStone(auto = false) {
     if (!this.active || this.battle.active || this.sling > 0 || this.battle.hero.down > 0) return;
     const p = this.player.p; let best: Foe | null = null, bd = 6;
-    for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p) - bodyR(f); if (d < bd) { bd = d; best = f; } }
+    for (const f of this.foes) if (f.alive && f.seen !== false) { const d = f.c.root.position.distanceTo(p) - bodyR(f); if (d < bd) { bd = d; best = f; } }
     if (!best) { if (!auto) this.ui.toast('太遠了', '#ffd27a'); return; }
     // 焰劍斬 at night too: within 2 m it is a sword swing (same rules as the day fight)
     if (perk('slash') && bd < 2 + Math.min(best.c.height, 3) * 0.25) return this.swing(best);
@@ -676,7 +687,7 @@ export class Defense {
   private swing(t: Foe) {
     this.sling = 0.9; this.swings++;
     const p = this.player.p, whirl = perk('whirl') && this.swings % 3 === 0;
-    const hit = whirl ? this.foes.filter(f => f.alive && f.c.root.position.distanceTo(p) - bodyR(f) < 2.5 + Math.min(f.c.height, 3) * 0.25) : [t];
+    const hit = whirl ? this.foes.filter(f => f.alive && f.seen !== false && f.c.root.position.distanceTo(p) - bodyR(f) < 2.5 + Math.min(f.c.height, 3) * 0.25) : [t];
     sfx(whirl ? 'crit' : 'throw'); this.battle.onSwing?.(whirl); this.battle.heroAct?.(whirl ? 'whirl' : 'swing');
     setTimeout(() => this.swingHit(whirl, hit), heroHit(whirl ? 'whirl' : 'swing') * 1000);
   }
@@ -698,7 +709,7 @@ export class Defense {
       this.float(m.c.root.position, m.c.height, `守護 +${Math.round(sh)}`, '#bfe6ff'); sfx('charge'); return true;
     }
     const p = this.player.p; let best: Foe | undefined, bd = 10;
-    for (const f of this.foes) if (f.alive) { const d = f.c.root.position.distanceTo(p) - bodyR(f); if (d < bd) { bd = d; best = f; } }
+    for (const f of this.foes) if (f.alive && f.seen !== false) { const d = f.c.root.position.distanceTo(p) - bodyR(f); if (d < bd) { bd = d; best = f; } }
     if (!best) return false;
     best.stun = 3 + HERO.cmdPlus; this.float(best.c.root.position, best.c.height, '契約之光', '#ffe7a0'); sfx('charge'); return true;
   }
@@ -728,7 +739,7 @@ export class Defense {
     this.explore.threats = [...new Set(dirs.map(d => d.deg))].map(vec);
     const warn = this.active ? this.warnDirs() : [];
     this.explore.warns = warn.map(d => { const q = at(d.deg, START_R); return [q.x, q.z] as [number, number]; });
-    this.explore.foeDots = this.active ? this.foes.filter(f => f.alive).map(f => ({ x: f.c.root.position.x, z: f.c.root.position.z, big: f.boss || f.elite })) : [];
+    this.explore.foeDots = this.active ? this.foes.filter(f => f.alive && f.seen !== false).map(f => ({ x: f.c.root.position.x, z: f.c.root.position.z, big: f.boss || f.elite })) : [];
     this.edgeMarks(cam, warn);
     this.explore.flank = w?.flank && started ? vec(w.dirs[0].deg) : null;
     // prompt for the nearest post or fence while preparing
@@ -759,13 +770,18 @@ export class Defense {
       const lit = f.alive && shy.some(q => Math.hypot(q.x - f.c.root.position.x, q.z - f.c.root.position.z) < 6);
       if (lit && !f.halo) { f.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: 0xffb0e0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })); const h = Math.min(f.c.height, 3); f.halo.scale.set(h * 1.5, h * 1.5, 1); f.halo.position.y = h * 0.5; f.halo.renderOrder = -1; f.c.root.add(f.halo); }
       if (f.halo) f.halo.visible = lit; f.lit = lit;
+      // 夜間視野 (12/17): out of every light only two glowing eyes show — no body, bar or map dot; the boss carries its own light
+      const q = f.c.root.position, seen = !f.alive || !this.active || !!f.boss || lit || Math.hypot(q.x - this.player.p.x, q.z - this.player.p.z) < 6 || !!this.seeAt?.(q.x, q.z);
+      f.seen = seen; f.c.root.visible = seen;
+      if (!seen && !f.eyes) { setTimeout(() => tipOnce('dark'), 600); f.eyes = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyesTex(), color: 0xffd0a0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false })); const h = Math.min(f.c.height, 3); f.eyes.scale.set(Math.max(1, h * 0.8), Math.max(0.5, h * 0.4), 1); f.eyes.renderOrder = 4; this.scene.add(f.eyes); }
+      if (f.eyes) { f.eyes.visible = !seen && f.alive; if (f.eyes.visible) { f.eyes.position.set(q.x, q.y + Math.min(f.c.height, 3) * 0.62, q.z); (f.eyes.material as THREE.SpriteMaterial).opacity = 0.75 + Math.sin(time * 2.3 + q.x) * 0.25 * (Math.sin(time * 0.7 + q.z) > 0.92 ? 0 : 1); } }
     }
     for (const f of this.foes) if (f.alive) {
       f.hit = Math.max(0, f.hit - dt * 4);
       const v = f.c.root.position.clone(); v.y += f.c.height + 0.35; v.project(cam);
       if (f.boss && v.z < 1 && Math.abs(v.x) < 1.1) v.y = Math.min(v.y, 0.8); // 8 m body: keep the bar on screen up close
       const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
-      f.bar.style.display = vis ? '' : 'none';
+      f.bar.style.display = vis && f.seen !== false ? '' : 'none';
       f.bar.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth - 42}px, ${(-v.y * 0.5 + 0.5) * innerHeight - 30}px)`;
       (f.bar.querySelector('.hp i') as HTMLElement).style.width = `${(f.hp / f.max) * 100}%`;
       f.c.update(dt, time, f.cd > 0.5 ? 0 : 1);

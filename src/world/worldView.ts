@@ -110,6 +110,9 @@ export function startWorld(stage: Stage, hud: HTMLElement) {
   battle.hold = () => ruins.trialOn;
   ruins.onLit = () => camp.replan();
   camp.ruinDaily = () => { const n = ruins.nearestUnlit(CAMP.x, CAMP.z); const today = ruins.litToday(); return n || today ? { name: n?.name ?? '', left: n ? ruins.todayLeft : 0, today } : null; };
+  // 營火燒柴＋夜間視野 (12/17): one 'lit ground' test for night regen and seeing raiders
+  camp.glowLit = (x, z) => landmarks.glows.some(g => Math.hypot(g.x - x, g.z - z) < 5);
+  battle.nightLit = camp.litAt; camp.defense.seeAt = camp.litAt;
   battle.trialFinal = () => ruins.trialFinal; battle.safeAt = (x, z) => ruins.safeAt(x, z); battle.postNear = () => !!camp.defense.nearPost;
   camp.attachHouse(house);
   camp.onNote = t => story.dialog.play([['旁白', t]], [], () => {}, () => {});

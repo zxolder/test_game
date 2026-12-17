@@ -406,6 +406,8 @@ export class Battle {
   safeAt?: (x: number, z: number) => boolean;
   /** set by the world: standing at a defence post (G assigns there, not challenges) */
   postNear?: () => boolean;
+  /** set by the camp: lit ground at night (the fire's radius, the tower lamp, glows) */
+  nightLit?: (x: number, z: number) => boolean;
   /** set by the world: true while the ruin trial's last fight (the guardian) is on */
   trialFinal?: () => boolean;
   /** 遺跡試煉: per-member rows summed over the waves, shown as one card after the guardian */
@@ -888,7 +890,7 @@ export class Battle {
       let changed = false;
       for (const m of this.party) {
         const max = memberStats(m).max, before = m.hp;
-        m.hp = Math.min(max, m.hp + dt * (atCamp && !this.posting ? max * CAMP_HEAL : this.posting ? 0 : m.hp > 0 && !this.noRegen ? max * 0.01 : 0));
+        m.hp = Math.min(max, m.hp + dt * (atCamp && !this.posting ? max * CAMP_HEAL : this.posting ? (m.hp > 0 && this.isNight?.() && this.nightLit?.(m.c.root.position.x, m.c.root.position.z) ? max * 0.005 : 0) : m.hp > 0 && !this.noRegen ? max * 0.01 : 0)); // 12/17: at night, in the fire's light 0.5%/s
         if (Math.round(m.hp) !== Math.round(before)) changed = true;
         m.c.root.rotation.z = m.hp > 0 || m.c.hasAct('down') ? 0 : 1.4;
       }
