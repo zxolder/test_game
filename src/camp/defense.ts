@@ -704,7 +704,8 @@ export class Defense {
     this.arrows++; let to = [t];
     if (perk('a_multi') && this.arrows % 3 === 0) { mul *= 0.8; to = [t, ...this.foes.filter(f => f.alive && f.seen !== false && f !== t && f.c.root.position.distanceTo(p) < cl.z.range + 2).sort((a, b) => a.c.root.position.distanceTo(p) - b.c.root.position.distanceTo(p)).slice(0, 2)]; }
     setTimeout(() => { for (const tt of to) if (tt.alive && this.active) this.fire(p, 1.3, this.foeAim(tt), cl.el, () => {
-      if (!tt.alive) return; const crit = perk('a_crit') && Math.random() < 0.15, raw = stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1);
+      if (!tt.alive) return; const gust = HERO.gust; HERO.gust = false; const crit = gust || (perk('a_crit') && Math.random() < 0.15), raw = stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1) * (gust ? 2 : 1);
+      if (perk('n_heart')) this.battle.healHero(0.01);
       if (crit) this.float(tt.c.root.position, tt.c.height + 0.3, '暴擊', '#ffd23a');
       this.hurtFoe(tt, raw * this.battle.heroMul(tt.hp / tt.max) * (0.9 + Math.random() * 0.2), 'none', '主角', undefined, true);
       if (cl.id === 'mage') { tt.wslow = 2; if (perk('m_dew')) for (const m of [...this.defenders().map(s => s.member), ...this.team()]) if (m.c.root.position.distanceTo(tt.c.root.position) < 4) { const mx = memberStats(m).max; m.hp = Math.min(mx, m.hp + mx * 0.02); } }

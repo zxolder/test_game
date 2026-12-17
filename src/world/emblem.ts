@@ -82,6 +82,8 @@ const PARTNERS = SPECIES.filter(s => s.partner).map(s => s.id);
 const noCount = () => { const party = read<{ sp: string }[]>('bf.party', []); return new Set(party.some(m => PARTNERS.includes(m.sp)) ? PARTNERS : ['emberfox', 'mossshell', 'dawnwing', ...PARTNERS]); };
 /** commands 1–3 come from the class (heroClass.ts); the board's 號令/守護/契約之光 cells unlock them for every class */
 const CMDS = () => CLS().cmds;
+/** 弓手/法師: a 「揮劍」 cell means the hero's attack hitting */
+const swingTxt = (t: string) => isCls('blade') ? t : t.replace(/揮劍/g, '攻擊');
 const unlocked = (k: number) => perk(UNLOCK[k]);
 /** a big cell's name/description for the current class */
 function skillOf(k: string): { name: string; desc: string } {
@@ -321,8 +323,8 @@ export class Emblem {
     let n: string, d: string, icon: string;
     if (c.t === 'start') { n = '起點'; d = '紋章盤的中心，一開始就點亮。'; icon = `<img src="${emblemUrl}">`; }
     else if (c.t === 'big') { n = skillOf(c.k).name; d = skillOf(c.k).desc; icon = this.iconHtml(c); }
-    else if (c.t === 'notable' || c.t === 'key') { n = c.name!; d = c.desc! + (c.t === 'key' ? '<br><small>傳說格：很強但有代價</small>' : ''); icon = this.iconHtml(c); }
-    else if (c.t === 'mix') { n = '混合格'; d = c.desc!; icon = this.iconHtml(c); }
+    else if (c.t === 'notable' || c.t === 'key') { n = c.name!; d = swingTxt(c.desc!) + (c.t === 'key' ? '<br><small>傳說格：很強但有代價</small>' : ''); icon = this.iconHtml(c); }
+    else if (c.t === 'mix') { n = '混合格'; d = swingTxt(c.desc!); icon = this.iconHtml(c); }
     else { n = SMALL[c.k].name; d = '小格：以基礎值百分比加成。' + (c.k === 'dr' ? '受傷減免最多 35%（內建 15%）。' : ''); icon = this.iconHtml(c); }
     const tk = this.s.taken.includes(c.id), av = !tk && c.nb.some(o => this.s.taken.includes(o.id));
     const st = tk ? '已點' : av ? (this.free() >= cost(c) ? '可點（點一下學習）' : '紋章點不夠') : '鎖住：要先點相連的格子';

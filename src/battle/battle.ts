@@ -317,7 +317,7 @@ export class Battle {
   private swings = 0;
   private sling = 0;
   readonly mfx: MissileFx;
-  private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number; bolt?: boolean; crit?: boolean; pierce?: boolean }[] = [];
+  private stones: { m: Missile; to: Unit; t: number; a: THREE.Vector3; raw: number; bolt?: boolean; crit?: boolean; pierce?: boolean; /** 弓手/法師 Z: counts as the hero's hit (烈心, 揮劍命中能量) */ cls?: boolean }[] = [];
   private arrows = 0;
   /** contract being cast (1 s, broken if you are hit or walk away) */
   /** Set by the world: play a hero action-sheet animation (player.ts HeroAct). */
@@ -723,7 +723,8 @@ export class Battle {
       for (const tt of to) {
         if (!tt.alive) continue;
         const a = new THREE.Vector3(p.x, p.y + 1.2, p.z), m = this.mfx.make(cl.el, a), crit = perk('a_crit') && Math.random() < 0.15;
-        this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1), bolt: cl.id === 'mage', crit, pierce: perk('a_pierce') });
+        const gust = HERO.gust; HERO.gust = false; // 疾風身法: the shot after a dodge crits ×2
+        this.stones.push({ m, to: tt, t: 0, a, raw: stoneAtk(tt.c.level) * mul * HERO.atk * (crit ? 1.6 : 1) * (gust ? 2 : 1), bolt: cl.id === 'mage', crit: crit || gust, pierce: perk('a_pierce'), cls: true });
       }
     }, heroHit('throw') * 1000);
   }
@@ -857,6 +858,7 @@ export class Battle {
       this.mfx.done(s.m); this.stones.splice(this.stones.indexOf(s), 1);
       this.heroDamage(s.to, s.raw, s.crit ? '#ffd23a' : undefined, 'stone', s.crit);
       if (s.bolt) s.to.wslow = 2;
+      if (s.cls) { if (perk('n_heart')) this.healHero(0.01); if (perk('mx_mana')) for (const u of this.units) if (u.side === 0 && u.alive) u.mana = Math.min(100, u.mana + 5); }
       // 甘露: beasts within 4 m of the hit +2%
       if (s.bolt && perk('m_dew')) for (const o of this.units) if (o.side === 0 && o.alive && o.c.root.position.distanceTo(s.to.c.root.position) < 4) { o.hp = Math.min(o.max, o.hp + o.max * 0.02); if (o.member) o.member.hp = o.hp; }
       // 穿透箭: the next foe within 4 m behind takes 60%
