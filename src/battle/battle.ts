@@ -140,7 +140,12 @@ export const RARE_NAME = new Proxy({} as Record<string, string>, { get: (_, k: s
 /** Bond: 0–5 hearts, 10 points each (15 for rare and up). Each heart is +2% to every stat. */
 export const heartCost = (sp: string) => (spById(sp).rarity ?? 0) >= 2 ? 15 : 10;
 export const hearts = (m: { sp: string; bond?: number }) => Math.min(5, Math.floor((m.bond ?? 0) / heartCost(m.sp)));
-export function addBond(m: { sp: string; bond?: number }, n: number) { m.bond = Math.min(5 * heartCost(m.sp), (m.bond ?? 0) + n * (perk('n_feed') ? 1.25 : 1)); } // 餵養 +25%
+/** a heart went up (set by the battle: a heart over its head and a toast) */
+export const bondHook: { up?: (m: { sp: string; bond?: number }, h: number) => void } = {};
+export function addBond(m: { sp: string; bond?: number }, n: number) {
+  const h0 = hearts(m); m.bond = Math.min(5 * heartCost(m.sp), (m.bond ?? 0) + n * (perk('n_feed') ? 1.25 : 1));
+  const h1 = hearts(m); if (h1 > h0) bondHook.up?.(m, h1);
+} // 餵養 +25%
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -297,6 +302,8 @@ export class Battle {
   private casting: { u: Unit; t: number; T: number; at: THREE.Vector3; line: THREE.Line } | null = null;
 
   constructor(private scene: THREE.Scene, readonly wild: Wildlife, private explore: Explore, private player: { p: THREE.Vector3 }) {
+    // 羈絆升心 (數值 AR): a heart over its head and a toast
+    bondHook.up = (m, h) => { const mm = m as Member; if (!mm.c) return; this.floatAt(mm.c.root.position, mm.c.height + 0.3, '♥', '#ff7a9a', true); this.toast(`${mm.nick ?? mm.c.name} 的羈絆 ♥${h}`, '#ff9ab0'); };
     this.layer.className = 'labels'; this.panel.className = 'party'; this.hint.className = 'bhint'; this.banner.className = 'banner big';
     document.body.append(this.layer, this.panel, this.hint, this.banner);
     const am = glowMat('#ffb45a', 1.4); am.map = fadeTex; am.side = THREE.DoubleSide;
@@ -1312,12 +1319,21 @@ export class Battle {
     t.hp += a; this.float(t, `+${a}`, '#7cff8a');
   }
 
+  /** field-win bond per beast per day (seed → day, count) */
+  private winBond = new Map<number, { d: number; n: number }>();
   private finish(outcome: 'win' | 'lose' | 'flee') {
     if (this.outcome) return;
     this.stopCasting();
     this.outcome = outcome; this.endT = outcome === 'flee' ? 0.3 : 2.2;
     const members = this.units.filter(u => u.side === 0 && u.member);
     for (const u of members) u.member!.hp = Math.max(0, Math.round(u.hp));
+    if (outcome === 'win' && !this.raidFight) {
+      // 數值 AR (12/17): field wins +1 each (2 a day per beast), nest lords / ruin trials / 腐傘之王 +2 each
+      const d = this.dayNow();
+      for (const u of members) { const m = u.member!;
+        if (this.big) { addBond(m, 2); continue; }
+        const w = this.winBond.get(m.seed); const n = w && w.d === d ? w.n : 0; if (n < 2) { addBond(m, 1); this.winBond.set(m.seed, { d, n: n + 1 }); } }
+    }
     if (outcome === 'win') {
       // knocked out (not contracted: a contracted foe has no wild record any more)
       const foes = this.units.filter(u => u.side === 1 && !u.alive && u.wild);

@@ -189,6 +189,6 @@ export class Roster {
         return `<div class="job ${built ? '' : 'off'} ${w ? 'busy' : ''}" data-job="${j.id}"><b>${j.name}</b>${j.els.map(e => `<span class="el" style="--c:${ELEMENT_INFO[e].color}">${ELEMENT_INFO[e].name}</span>`).join('')}
           <div class="st">${built ? j.effect : '還沒蓋'}</div><div class="who">${w ? `${w.c.name} <button data-unjob="${j.id}">✕</button>` : built ? '（空）' : ''}</div></div>`;
       }).join('')}</div></div>
-      <footer><kbd>Tab</kbd> 開關 · ♥ 羈絆：一起出營、吃料理、首領夜並肩作戰會增加${DEV ? '<button class="reset" data-reset title="測試用">測試：全部回到 Lv1</button>' : ''}</footer>`;
+      <footer><kbd>Tab</kbd> 開關 · ♥ 羈絆：出營、戰鬥勝利、守住夜晚、吃料理、首領夜都會增加${DEV ? '<button class="reset" data-reset title="測試用">測試：全部回到 Lv1</button>' : ''}</footer>`;
   }
 }

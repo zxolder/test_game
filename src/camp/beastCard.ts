@@ -163,7 +163,7 @@ export class BeastCard {
         <div class="sub">${chip(el, ELEMENT_INFO[el].name + '屬性')}<span class="ico role"><i>${role(m.sp)[0]}</i>${role(m.sp)[1]}</span></div>${hasLike(m.sp) ? `<div class="sub">${likeHTML(m.sp)}</div>` : ''}
         <div><div class="row2"><span class="lv">Lv ${m.lv}</span><span class="small">${m.lv >= MAX_LV ? '已滿級' : `到下一級還差 ${xpn - m.xp}`}</span></div><div class="xpbar"><div style="width:${m.lv >= MAX_LV ? 100 : m.xp / xpn * 100}%"></div></div></div>
         <div class="row2"><span class="tip"><span class="small">羈絆</span> <span class="hrt">${[0, 1, 2, 3, 4].map(i => `<span class="${i < hh ? 'f' : ''}">♥</span>`).join('')}</span>
-            <span class="tt"><b style="color:#ff8aa0">每顆心：全能力 +2%</b><br>一起出營、派駐、吃料理都會加羈絆（${(m.bond ?? 0) % heartCost(m.sp)}/${heartCost(m.sp)} 到下一顆）。</span></span>
+            <span class="tt"><b style="color:#ff8aa0">每顆心：全能力 +2%</b><br>出營 +1、野戰勝利 +1（每天最多 2）、巢主／試煉勝利 +2、守住夜晚 +1、早餐料理 +1（喜歡的 +2）、首領夜 +5、締約後第一個早上 +1<br>（${(m.bond ?? 0) % heartCost(m.sp)}/${heartCost(m.sp)} 到下一顆）。</span></span>
           <span class="tip gradebox"><span class="small">資質</span><span class="g g${g}">${g}</span>${m.shiny ? '<span class="gshy" title="異色：資質至少 A">✦</span>' : ''}
             <span class="tt right">個體資質 <b style="color:#ffe7a0">×${apt.toFixed(3)}</b>（生命、攻擊、防禦）${m.shiny ? '<br>✦ 異色：資質至少 A，1/4 機會 S' : ''}<br>${GRADES.map(x => `${x.g} ${x.lo.toFixed(2)}–${x.hi.toFixed(2)}`).join(' · ')}</span></span></div>
       </section><section class="bright">

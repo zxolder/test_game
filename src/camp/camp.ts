@@ -870,7 +870,15 @@ export class Camp {
     this.battle.healAll(heal, 0.5);
     this.battle.atkBuff = 1; this.battle.tempContract = 0;
     // bond: a day out together
-    for (const m of this.battle.party) { if (!m.stay || m.posted) addBond(m, 1); m.posted = false; }
+    // 數值 AR (12/17): a quiet night held (no break-in, not the boss night) +1 to everyone on a post or out with you;
+    // a dish breakfast +1 (its favourite +2); the first morning after the contract +1
+    const quiet = held && !this.defense.bossPlanned;
+    for (const m of this.battle.party) {
+      if (!m.stay || m.posted) addBond(m, quiet ? 2 : 1);
+      if (m.log && m.log.day === this.day - 1) addBond(m, 1);
+      m.posted = false;
+    }
+    for (const o of fed.meals) addBond(o.m as Member, o.fav ? 2 : 1);
     // 家園守望: beasts left at camp get 30% of what the party out earned yesterday
     if (perk('k_home') && this.battle.dayXp > 0) { const xp = Math.round(this.battle.dayXp * 0.3); for (const m of this.battle.party) if (m.stay && !m.away) extra.push(...grantXp(m, xp)); if (xp) extra.push(`家園守望：留守契獸經驗 +${xp}`); }
     this.battle.dayXp = 0;

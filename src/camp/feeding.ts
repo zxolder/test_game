@@ -28,7 +28,7 @@ export function needs(party: Eater[], rar: (m: Eater) => number, partner: (m: Ea
   return out;
 }
 
-export interface FeedResult { berries: number; honey: number; dishes: string[]; hungry: Eater[]; half: Eater[]; left: number; honeyLeft: number }
+export interface FeedResult { berries: number; honey: number; dishes: string[]; /** who had a dish for breakfast, and whether it was its favourite (羈絆 AR) */ meals: { m: Eater; fav: boolean }[]; hungry: Eater[]; half: Eater[]; left: number; honeyLeft: number }
 
 /**
  * Feed everyone. `onPost` says which beasts stand on a defence post; `berry` / `honey` / `dish` read and spend the
@@ -40,7 +40,7 @@ export function feedAll(party: Eater[], onPost: (m: Eater) => boolean, rar: (m: 
 }): FeedResult {
   const rank = (m: Eater) => (m.feedFirst ? 0 : 3) + (!m.stay ? 0 : onPost(m) ? 1 : 2);
   const order = party.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map(o => o.m);
-  const out: FeedResult = { berries: 0, honey: 0, dishes: [], hungry: [], half: [], left: 0, honeyLeft: 0 };
+  const out: FeedResult = { berries: 0, honey: 0, dishes: [], meals: [], hungry: [], half: [], left: 0, honeyLeft: 0 };
   for (const m of order) {
     m.feast = undefined; m.half = undefined;
     const r = rar(m), need = portions(m, r), fine = picky(r, partner(m), day);
@@ -49,7 +49,7 @@ export function feedAll(party: Eater[], onPost: (m: Eater) => boolean, rar: (m: 
     const hb = fine ? Math.min(st.honey(), rest) : Math.max(0, Math.min(st.honey(), rest - st.berry()));
     const pb = rest - hb;
     if (pb > st.berry()) { m.hungry = Math.min(2, (m.hungry ?? 0) + 1); out.hungry.push(m); continue; }
-    if (dish) { st.spendDish(dishId(m.meal!)); m.feast = favOf(m.sp)?.id === m.meal ? 0.1 : 0.05; out.dishes.push(`${m.nick ?? m.c.name} 吃了${dishDef(m.meal!)?.name ?? '料理'}`); }
+    if (dish) { st.spendDish(dishId(m.meal!)); m.feast = favOf(m.sp)?.id === m.meal ? 0.1 : 0.05; out.meals.push({ m, fav: favOf(m.sp)?.id === m.meal }); out.dishes.push(`${m.nick ?? m.c.name} 吃了${dishDef(m.meal!)?.name ?? '料理'}`); }
     for (let i = 0; i < hb; i++) st.spendHoney();
     for (let i = 0; i < pb; i++) st.spendBerry();
     out.honey += hb; out.berries += pb; m.hungry = undefined;
