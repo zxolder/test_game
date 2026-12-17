@@ -77,7 +77,7 @@ const EGG_POS = { x: CAMP.x + 108, z: CAMP.z + 10 };
 const rimAt = (a: number, r: number) => ({ x: CAMP.x + Math.cos(a) * r, z: CAMP.z + Math.sin(a) * r });
 /** 天光之羽: three charred feathers on the rim around 碎空之眼, and the cloud falls beside it */
 // 12/17: inside 80 m (never sinks), one each in 風鈴丘陵 / 雷石荒原 / 苔語林 (bearing 25° / 110° / 245°, 66 m, open ground)
-const FEATHERS = [{ x: 33.9, z: -53.8 }, { x: 68, z: 28.6 }, { x: -53.8, z: 33.9 }];
+const FEATHERS = [{ x: 35.2, z: -56.5 }, { x: 68, z: 28.6 }, { x: -53.8, z: 33.9 }];
 const FALLS = rimAt(5.92, 128);
 const ICON_I: Record<string, number> = { star: 0, stone: 1, heart: 2, board: 3, shard: 4 };
 const GRADE_COL: Record<string, string> = { S: '#ffcf4a', A: '#7ac8ff', B: '#d08a4a', C: '#e8dcc0' };
