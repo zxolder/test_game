@@ -1,4 +1,4 @@
-import { CHARM, CHARM_ROLLS, ROLLS, charmList, charmMods, rareDesc, rareName } from '../battle/charms';
+import { CHARM, CHARM_ROLLS, LORD_CHARM, ROLLS, charmList, charmMods, rareDesc, rareName } from '../battle/charms';
 import { bowlHTML } from './feeding';
 import { shinoReqs } from '../story/shinoState';
 import { charmImg, rareImg } from './charmIcons';
@@ -157,7 +157,7 @@ export class BeastCard {
     this.el.innerHTML = `<article class="bcard${this.fresh ? ' new' : ''}">
       <div class="nbanner">新夥伴！</div><button class="x" data-x title="關閉（Esc）">✕</button>
       <div class="bcols"><section class="bleft">
-        <div class="stage" title="拖曳轉動"><canvas width="64" height="64"></canvas>${m.shiny ? '<span class="shiny">✦ 異色</span>' : ''}<span class="hint">拖曳轉動</span><b class="fallback" style="color:${ELEMENT_INFO[el].color}">${ELEMENT_INFO[el].name}</b></div>
+        <div class="stage" title="拖曳轉動"><canvas width="64" height="64"></canvas>${m.shiny ? '<span class="shiny">✦ 異色</span>' : ''}${m.lordFx ? '<span class="lcrown" title="締約過的巢主">♛ 巢主</span>' : ''}<span class="hint">拖曳轉動</span><b class="fallback" style="color:${ELEMENT_INFO[el].color}">${ELEMENT_INFO[el].name}</b></div>
         <div><div class="name">${this.renaming ? `<input class="nick" maxlength="8" value="${name}">` : `<b>${name}</b>${bowlHTML(m, 18)}${m.hungry ? `<small class="hungrytx">飢餓 −${m.hungry >= 2 ? 30 : 15}%</small>` : m.feast ? `<small class="feasttx">料理早餐 +${Math.round(m.feast * 100)}%</small>` : ''}<button class="edit" data-rename title="改名">✎</button>`}</div>
           <div class="sub">${m.nick ? `${m.c.name} · ` : ''}<span class="stars" title="${sp.partner ? `夥伴：能力和${RARITY[r].name}一樣，每次進化多一顆星` : RARITY[r].name}">${stars(r)}</span>${sp.partner ? '<small class="ptag">夥伴</small>' : ''}</div></div>
         <div class="sub">${chip(el, ELEMENT_INFO[el].name + '屬性')}<span class="ico role"><i>${role(m.sp)[0]}</i>${role(m.sp)[1]}</span></div>${hasLike(m.sp) ? `<div class="sub">${likeHTML(m.sp)}</div>` : ''}
@@ -173,7 +173,7 @@ export class BeastCard {
           <div class="sk"><b>${BASE[m.sp].skill}</b><span class="e">${ELEMENT_INFO[el].name} · ${SKILL_TEXT[kind] ?? ''}</span></div>
           <div class="sk lock"><span>🔒</span><b>第二技能</b><span class="e">一階進化解鎖</span></div></div></div>
         <div><h3>屬性相剋</h3><div class="matchup">${beats.length ? `<span class="up">剋</span>${beats.map(e => chip(e)).join('')}<span class="up">打牠們 ×1.5</span>` : ''}<span style="width:14px"></span>${weak.length ? `<span class="dn">被剋</span>${weak.map(e => chip(e)).join('')}<span class="dn">受到 ×1.5</span>` : ''}</div></div>
-        <div><h3>護符 <small>護符加成以金色接在能力橫條後面</small></h3><div class="charms">${charms}</div></div>
+        <div><h3>護符 <small>護符加成以金色接在能力橫條後面</small></h3><div class="charms">${charms}</div>${m.lordFx && LORD_CHARM[m.lordFx] ? `<p class="lordfx">♛ 天生：${LORD_CHARM[m.lordFx].name}・${LORD_CHARM[m.lordFx].desc}（不佔護符格）</p>` : ''}</div>
       </section></div>
       <div class="btabs"><div class="tabbar"><button data-tab="grow" class="${this.tab === 'grow' ? 'on' : ''}">成長</button><button data-tab="log" class="${this.tab === 'log' ? 'on' : ''}">紀錄</button></div>
         ${this.tab === 'grow' ? `<div class="evo"><div><h3>${sp.partner ? (pf >= 3 ? '已是最終型' : (sp.id === 'shino' ? (pf >= 1 ? '已憶歸' : '特殊進化「憶歸」 <small>→ 菌林隱者（4 星）</small>') : `夥伴進化 第 ${pf + 1} 段 <small>→ ${sp.partner.forms[pf + 1]}${pf >= 1 ? '（第 2 章開放）' : ''}</small>`)) : `一階進化條件 <small>→ ${sp.evoName}（第 2 章開放）</small>`}</h3><ul class="reqs">${reqs.map(([n, s, p]) => `<li class="${p >= 1 ? 'ok' : ''}"><span class="m">${p >= 1 ? '✓' : ''}</span><span>${n}</span><span class="p"><div style="width:${p * 100}%"></div></span><span class="small">${s}</span></li>`).join('')}</ul></div>

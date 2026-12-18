@@ -56,7 +56,7 @@ export interface CharmMods {
   crit: number; dodge: number; drain: number; stun: number; reflect: number; regen: number; boss: number; el: number; shield: number; low: number; kill: number;
 }
 /** Everything a beast's charms add up to (multipliers are 1 = none, chances 0 = none). */
-export function charmMods(m: { charms?: CharmKind[]; charm?: number; rare?: RareCharm }): CharmMods {
+export function charmMods(m: { charms?: CharmKind[]; charm?: number; rare?: RareCharm; lordFx?: string }): CharmMods {
   const o: CharmMods = { hp: 1, atk: 1, rate: 1, move: 1, hurt: 1, ranged: 1, energy: 1, manaStart: 0, skill: 1, crit: 0, dodge: 0, drain: 0, stun: 0, reflect: 0, regen: 0, boss: 1, el: 1, shield: 0, low: 1, kill: 0 };
   let hp = 0, atk = 0;
   for (const k of charmList(m)) {
@@ -67,13 +67,15 @@ export function charmMods(m: { charms?: CharmKind[]; charm?: number; rare?: Rare
     else if (k === 'charge') { o.energy += 0.4; o.manaStart += 30; }
     else if (k === 'reso') o.skill += 0.4;
   }
+  // 締約巢主 (數值 AT): a contracted lord carries its own 巢主之印 effect built in (no slot, no random lines)
+  const lordFx = (b: string) => { if (b === 'moss') o.regen = Math.max(o.regen, 0.005); else if (b === 'wind') o.dodge = Math.max(o.dodge, 0.12); else if (b === 'lake') o.ranged = Math.min(o.ranged, 0.75);
+    else if (b === 'shroom') o.drain = Math.max(o.drain, 0.05); else if (b === 'thunder') o.stun = Math.max(o.stun, 0.15); else if (b === 'rim') o.reflect = Math.max(o.reflect, 0.3); };
+  if (m.lordFx) lordFx(m.lordFx);
   const r = m.rare;
   if (r === 'stone') { hp += 0.1; atk += 0.1; o.hurt *= 0.9; }
   else if (r === 'heart') { hp += 0.25; atk += 0.1; }
   else if (r?.startsWith('lord_')) {
-    const b = r.slice(5);
-    if (b === 'moss') o.regen = 0.005; else if (b === 'wind') o.dodge = 0.12; else if (b === 'lake') o.ranged = 0.75;
-    else if (b === 'shroom') o.drain = 0.05; else if (b === 'thunder') o.stun = 0.15; else if (b === 'rim') o.reflect = 0.3;
+    lordFx(r.slice(5));
     for (const n of CHARM_ROLLS[r] ?? []) {
       if (n === 0) hp += 0.1; else if (n === 1) atk += 0.1; else if (n === 2) o.hurt *= 0.91; else if (n === 3) o.rate += 0.1;
       else if (n === 4) o.crit += 0.16; else if (n === 5) o.skill += 0.3; else if (n === 6) o.energy += 0.3; else if (n === 7) o.boss = 1.2;

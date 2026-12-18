@@ -362,14 +362,15 @@ export class Camp {
     this.nests = new Nests(stage.scene, wild, terrain); this.nests.day = () => this.day;
     this.puddles = new Puddles(stage.scene); this.puddles.set(this.day); this.rain = new RainFx(stage.scene); this.water = new WaterFx(stage.scene); Creature.wade = (k, x, z, m, s) => this.water.wade(k, x, z, m, s);
     wild.boost = b => weather.now === 'fog' || this.nests.calm(b) ? 2 : 1;
+    battle.onCore = sp => { const id = `core_${sp}`, k = this.bag.addLoot(id, 1); if (k) logAdd({ title: '巢主的謝禮', got: [`${itemDef(id).name} +1`], xp: [] }); return k ? itemDef(id).name : ''; };
     battle.onLord = (w, how) => {
       this.nests.down(w, how);
-      if (how !== 'ko') {
-        // the forge says 「打倒或締約…會掉」: a contracted lord leaves its core too (it used to give nothing)
+      // AT: kept = no core (it joins, its seal built in); sent home = its core as usual
+      if (how === 'contract') { this.toast(`${lordTitle(w.lord!)}成為你的夥伴了！`, '#ffe7a0'); logAdd({ title: `締約巢主：${lordTitle(w.lord!)}`, got: [], xp: [] }); return []; }
+      if (how === 'release') {
         const core = `core_${w.c.species.id}`, k = this.bag.addLoot(core, 1);
-        this.toast(`${lordTitle(w.lord!)}成為你的夥伴了！${k ? `留下了${itemDef(core).name}` : ''}`, '#ffe7a0');
-        if (k) logAdd({ title: `締約巢主：${lordTitle(w.lord!)}`, got: [`${itemDef(core).name} +1`], xp: [] });
-        return [];
+        logAdd({ title: `${lordTitle(w.lord!)} 回巢`, got: k ? [`${itemDef(core).name} +1`] : [], xp: [] });
+        return k ? [`留下了${itemDef(core).name}`] : [];
       }
       const sp = w.c.species, got: string[] = [];
       for (const [id, n] of [[`core_${sp.id}`, 1], [`cr_${sp.element}`, 2], [baseMat(sp), 3]] as [string, number][]) { const k = this.bag.addLoot(id, n); if (k) got.push(`${itemDef(id).name} +${k}`); }

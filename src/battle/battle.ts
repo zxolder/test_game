@@ -83,7 +83,7 @@ import type { BiomeId } from '../world/zones';
 export { GRADES, aptitude, gradeOf, lordAptitude } from './aptitude';
 import { aptitude, GRADES, gradeOf, shinyFloor } from './aptitude';
 import { heroHit } from '../world/heroActs';
-import { charmMods, rareName, type CharmKind, type CharmMods, type RareCharm } from './charms';
+import { charmMods, LORD_CHARM, rareName, type CharmKind, type CharmMods, type RareCharm } from './charms';
 export type { RareCharm } from './charms';
 /** The old even 0.9–1.1 roll, kept only to read beasts saved before grades existed. */
 /** Saved aptitudes outside today's C–S range (old rules) are pulled back into it. */
@@ -160,7 +160,7 @@ const store = {
 
 // ------------------------------------------------------------------ party
 export interface BeastLog { day: number; place: string; ko: number; out: number; boss: number }
-interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** partner beasts: form 0–3 */ form?: number; /** 「當替補」 off in the overview */ nosub?: boolean; /** 每日吃漿果: days unfed in a row (0/1/2), today's dish-breakfast bonus, 「優先餵食」, the dish chosen for breakfast */ hungry?: number; /** 稀有以上 fed only plain berries today (numbers AH) */ half?: boolean; feast?: number; feedFirst?: boolean; meal?: string }
+interface MemberData { sp: string; lv: number; xp: number; seed: number; shiny: boolean; hp: number; /** aptitude multiplier (grade via gradeOf) */ apt?: number; charm?: number; /** worn normal charms (charms.ts); old saves only have `charm` */ charms?: CharmKind[]; stay?: boolean; /** camp job: the building it works at */ job?: string; bond?: number; /** player-given name */ nick?: string; /** data card record */ log?: BeastLog; /** rare charm (own slot): 石心 / 營火之心 / lord_<biome> */ rare?: RareCharm; /** a contracted nest lord: its biome (crown, title, built-in 巢主之印) */ lordFx?: string; /** partner beasts: form 0–3 */ form?: number; /** 「當替補」 off in the overview */ nosub?: boolean; /** 每日吃漿果: days unfed in a row (0/1/2), today's dish-breakfast bonus, 「優先餵食」, the dish chosen for breakfast */ hungry?: number; /** 稀有以上 fed only plain berries today (numbers AH) */ half?: boolean; feast?: number; feedFirst?: boolean; meal?: string }
 export interface Member extends MemberData { c: Creature; speed: number; /** out at a gathering beacon */ away?: { x: number; z: number }; /** walking to or from a beacon (the beacon moves it) */ walking?: boolean; /** went out on a beacon today (bond) */ posted?: boolean; /** night defence post (camp tower defence) */ post?: { x: number; y: number; z: number }; /** 守護 shield at night */ shield?: number; /** night: the defence moves it (charging from a post, or fighting beside the hero) */ roam?: boolean; /** knocked out in a camp fight: resting by the fire, out for the night */ rest?: boolean; /** a bench beast that came in for a downed one of the hero's party tonight */ joined?: boolean }
 // a new game starts with the three partners (序章三選一 keeps one); old saves keep the beasts they started with
 const START: MemberData[] = [
@@ -170,6 +170,17 @@ const START: MemberData[] = [
 ];
 /** Partners can't be released (the prologue pick sends the other two off by itself). */
 export const isPartner = (m: { sp: string }) => !!spById(m.sp).partner;
+/** AT: each nest gives one contract chance (kept or sent home), respawns included */
+export const lordUsed = (b: string) => store.get<string[]>('bf.lordused', []).includes(b);
+const useLord = (b: string) => { const l = store.get<string[]>('bf.lordused', []); if (!l.includes(b)) store.set('bf.lordused', [...l, b]); };
+const LORD_LINE: Record<string, string> = {
+  moss: '苔丘的土還記得我的腳印……你要帶我走，還是讓我回去守著它？',
+  wind: '風停了。你跑得比我快——要我跟著你，還是放我回丘上？',
+  lake: '鏡沼裡映著你的臉。帶我走，或是讓我回到水底。',
+  shroom: '菇傘下的光，是我守了很久的東西……你決定吧。',
+  thunder: '雷聲還在我角裡響。要我的力量，還是讓我回荒原？',
+  rim: '崖邊的碎石會想念我的。不過，你贏了——選吧。',
+};
 const SLOTS: [number, number][] = [[-1.2, 1.1], [1.2, 1.1], [0, 2.1], [-2.1, 2.4], [2.1, 2.4]];
 export const spById = (id: string) => SPECIES.find(s => s.id === id)!;
 
@@ -201,7 +212,7 @@ interface Unit {
   /** 主角 v2: chasing the hero (s), the charge's red ring, a lord's slam (cooldown, the circle on the ground) */
   aggro?: number; warn?: Warn;
   /** classes (heroClass.ts): 獵印 / 森語安撫 / 水鏡 seconds left, 安撫's free failure spent, 水彈 slow */
-  hmark?: number; calm?: number; calmUsed?: boolean; mirror?: number; wslow?: number; /** 束水 */ bound?: number; /** 荊棘: takes +15% from everyone */ thorn?: number; slamCd?: number; slam?: { w: Warn; t: number; x: number; z: number };
+  hmark?: number; calm?: number; calmUsed?: boolean; mirror?: number; wslow?: number; /** 束水 */ bound?: number; /** 荊棘: takes +15% from everyone */ thorn?: number; slamCd?: number; slams?: { w: Warn; t: number; x: number; z: number }[]; slamQ?: number; slamGap?: number; /** AT-2 lord big move */ ult?: { w: Warn; t: number }; ultCd?: number; /** AT-2 element shield */ lsh?: number; lshMax?: number; /** AT: the player chose to keep this lord */ keep?: boolean;
   slow: number; stun: number; stunImm?: number; guard: number; weak: number; regen: number; shield: number; boss?: boolean; fled?: boolean;
   /** charm effects (your beasts) and how much 苔丘之印 has healed this fight */ cm?: CharmMods; regenUsed?: number;
   /** 契約之光: held (stunned) and contractable up to 50% health */ light?: number; /** 殘火 burn, 投石標記 (x_mark) seconds */ burn?: number; mark?: number;
@@ -376,7 +387,7 @@ export class Battle {
     this.party.push(m);
     return m;
   }
-  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub, hungry, half, feast, feedFirst, meal }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, form, nosub, hungry, half, feast, feedFirst, meal }))); }
+  save() { store.set('bf.party', this.party.map(({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, lordFx, form, nosub, hungry, half, feast, feedFirst, meal }) => ({ sp, lv, xp, seed, shiny, hp, apt, charm, charms, stay, job, bond, nick, log, rare, lordFx, form, nosub, hungry, half, feast, feedFirst, meal }))); }
 
   /** Let a beast go back to the wild. */
   release(m: Member) {
@@ -486,7 +497,7 @@ export class Battle {
   private lordWarn(u: Unit) {
     this.lordEl?.remove(); const el = this.lordEl = document.createElement('div'); el.className = 'nlord';
     el.innerHTML = `<div class="strip"><span class="warn">⚠ 巢主</span><b>${ttl(u.wild!)}</b><small>${u.c.species.name} Lv${u.c.level}・${ELEMENT_INFO[u.el].name}</small><span class="warn">⚠</span></div>
-      <div class="lbar"><div class="ln"><b>${ttl(u.wild!)}</b><small>Lv${u.c.level}</small><em>50% 時會狂怒</em></div><div class="hpb"><i></i><s style="left:50%"></s></div></div>`;
+      <div class="lbar"><div class="ln"><b>${ttl(u.wild!)}</b><small>Lv${u.c.level}</small><em>50% 時會狂怒</em></div><div class="hpb"><i></i><s style="left:50%"></s></div><div class="shb"><i></i></div></div>`;
     document.body.appendChild(el); sfx('horn');
     setTimeout(() => el.querySelector('.strip')?.classList.add('out'), 2200);
   }
@@ -495,6 +506,7 @@ export class Battle {
     const u = this.units.find(o => o.side === 1 && o.wild?.lord);
     if (!this.active || !u || !u.alive) { el.remove(); this.lordEl = null; return; }
     (el.querySelector('.hpb i') as HTMLElement).style.width = `${Math.max(0, u.hp / u.max * 100)}%`;
+    { const sb = el.querySelector('.shb') as HTMLElement, on = (u.lsh ?? 0) > 0; sb.classList.toggle('on', on); if (on) (sb.firstElementChild as HTMLElement).style.width = `${u.lsh! / u.lshMax! * 100}%`; }
     const em = el.querySelector('.ln em')!; if (u.phase2 && !em.classList.contains('rage')) { em.classList.add('rage'); em.textContent = '狂怒中'; }
   }
   /** 菇林憶歌: the lord's 50% moment (蕈音 transforms), and when the temporary ally fades */
@@ -543,10 +555,15 @@ export class Battle {
     t.phase2 = true; t.rate *= 1.3;
     // 腐傘之王: no kin; the story takes over (蕈音's transform)
     if (t.wild?.rotKing) { this.show(`${ttl(t.wild)} 發怒了！`, '第 2 階段：攻擊變快'); this.float(t, '第 2 階段！', '#ff8a5a', true); this.shake = Math.max(this.shake, 0.35); this.onBloom?.(); return; }
-    const lord = t.wild!.lord!, p = t.c.root.position, a = Math.random() * 6.28, x = p.x + Math.cos(a) * 2.5, z = p.z + Math.sin(a) * 2.5;
-    const w = this.wild.spawnAt(t.c.species, zoneAt(x, z).lv[0], x, z, { kin: lord, battle: true });
-    const k = this.unit(w.c, 1, -1, { wild: w }); this.units.push(k); dexSee(w.c.species.id);
-    this.show(`${lordTitle(lord)} 發怒了！`, '第 2 階段：攻擊變快，還叫來了一隻同伴');
+    const lord = t.wild!.lord!, p = t.c.root.position;
+    // 數值 AT: two of its kin now (area's lowest level)
+    for (let i = 0; i < 2; i++) {
+      const a = Math.random() * 6.28, x = p.x + Math.cos(a) * 2.5, z = p.z + Math.sin(a) * 2.5;
+      const w = this.wild.spawnAt(t.c.species, zoneAt(x, z).lv[0], x, z, { kin: lord, battle: true });
+      const k = this.unit(w.c, 1, -1, { wild: w }); this.units.push(k); dexSee(w.c.species.id);
+    }
+    t.lsh = t.lshMax = Math.round(t.max * 0.2); t.ultCd = 10; // AT-2: element shield; first big move in 10 s
+    this.show(`${lordTitle(lord)} 發怒了！`, `叫來兩隻同伴、張開${ELEMENT_INFO[t.el].name}屬性護盾；打破護盾才能締約`);
     this.float(t, '第 2 階段！', '#ff8a5a', true); this.shake = Math.max(this.shake, 0.35);
   }
   private unit(c: Creature, side: 0 | 1, hp: number, o: { member?: Member; wild?: Wild; form?: number; apt?: number }): Unit {
@@ -555,7 +572,8 @@ export class Battle {
     // 避雷塔 (AN): thunder beasts +10% in 雷石荒原
     if (side === 0 && lmOn('rod') && c.species.element === 'thunder' && biomeAt(this.center.x, this.center.z) === 'thunder') { s.atk *= 1.1; s.max = Math.round(s.max * 1.1); }
     // nest lord: health ×(1.5 + 0.5 × your beasts in the fight) (numbers AF: ×3 with three), attack ×1.2
-    if (o.wild?.lord) { s.max = Math.round(s.max * (1.5 + 0.5 * Math.max(1, this.units.filter(u => u.side === 0).length))); s.atk *= 1.2; }
+    // 數值 AT (12/18): ordinary lords ×(2 + 0.5 × beasts), attack ×1.4 (腐傘之王 keeps the old numbers)
+    if (o.wild?.lord) { const rk = !!o.wild.rotKing; s.max = Math.round(s.max * ((rk ? 1.5 : 2) + 0.5 * Math.max(1, this.units.filter(u => u.side === 0).length))); s.atk *= rk ? 1.2 : 1.4; }
     if (o.wild?.hpMul) s.max = Math.round(s.max * o.wild.hpMul); // 遺跡試煉 guardian (numbers AL)
     if (o.wild?.guard === 'seraph') { s.max = Math.round(s.max * 2); s.atk *= 1.1; } // the legendary: boss-class (numbers line W)
     s.move *= moveMod();
@@ -582,13 +600,15 @@ export class Battle {
     const sp = u.c.species, lv = u.c.level, fav = favOf(sp.id);
     // numbers AJ: every dish has its own base (berries 35%); the health term weighs 0.5
     const base = f.tier === 0 ? TIER_BASE[0] : DISH_RATE[f.id.replace(/^dish_/, '')] ?? TIER_BASE[f.tier];
+    const lordK = !!u.wild?.lord && !u.wild.rotKing;
     let c = base + (1 - u.hp / u.max) * 0.5 - (lv - 1) * 0.08
-      + RARITY[sp.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind - (u.wild?.lord ? 0.15 : 0);
+      + RARITY[sp.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind - (lordK ? 0.35 : u.wild?.lord ? 0.15 : 0);
     if (known && fav && (f.id === dishId(fav.id))) c += 0.25;
     if (known && f.berry && !BERRY_OK.includes(sp.id)) c *= 0.5;
     c = Math.max(0.01, Math.min(0.95, c));
     // 越試越難 (numbers AI): −10% per failed try in this fight, never below 5%
-    if (u.fails) c = Math.max(0.05, c - u.fails * 0.1);
+    // nest lords (AT): −20% per try, never below 3%
+    if (u.fails) c = lordK ? Math.max(0.03, c - u.fails * 0.2) : Math.max(0.05, c - u.fails * 0.1);
     // classes: 契約共鳴 +10% (焰劍士), 森語安撫 +15%
     c = Math.min(0.95, c + (isCls('blade') ? 0.1 : 0) + ((u.calm ?? 0) > 0 ? 0.15 : 0));
     return c;
@@ -596,6 +616,7 @@ export class Battle {
   /** rare beasts need at least a campfire dish, legendary ones a recipe dish */
   private gate(u: Unit, f: Offer) {
     // 締約等級硬門檻 (numbers AE): berries up to Lv4, campfire dishes Lv8, recipe dishes Lv14
+    if (u.wild?.lord && !u.wild.rotKing && f.tier < 2) return '巢主只接受食譜料理';
     const lv = u.c.level; if (lv > TIER_CAP[f.tier]) { const t = TIER_CAP.findIndex(c => lv <= c); return t < 0 ? '等級太高，目前沒有供品締約得了' : `等級太高，需要${TIER_NAME[t]}`; }
     const r = u.c.species.rarity ?? 0, need = r >= 3 ? 2 : r >= 2 ? 1 : 0; return f.tier >= need ? '' : `${RARITY[r].name}契獸至少要${TIER_NAME[need]}`;
   }
@@ -603,7 +624,9 @@ export class Battle {
   private contract() {
     if (this.paused || this.hero.down > 0 || this.outcome) return;
     const foes = this.units.filter(u => u.side === 1 && u.alive).sort((a, b) => a.hp / a.max - b.hp / b.max);
-    const u = foes[0]; if (!u || !u.wild) return;
+    // a nest lord ready for it goes first (AT)
+    const u = foes.find(f => f.wild?.lord && !f.wild.rotKing && !this.lordWhy(f) && f.hp / f.max <= this.bindAt(f)) ?? foes[0]; if (!u || !u.wild) return;
+    if (u.wild.lord && !u.wild.rotKing) { const why = this.lordWhy(u); if (why) return this.toast(why, '#ffd27a'); }
     if (u.wild.trial) return this.toast('試煉裡的霧蝕獸和守護者不能締約', '#ffd27a');
     if (u.hp / u.max > this.bindAt(u)) return this.toast(`${u.c.name} 還太有精神，先打到血量 ${Math.round(this.bindAt(u) * 100)}% 以下`, '#ffd27a');
     const list = this.foods();
@@ -620,7 +643,7 @@ export class Battle {
       return `<button class="ocard${no ? ' off' : ''}${loved ? ' fav' : ''}" data-i="${i}"><img class="oi" src="${iconURL(f.icon, 4)}" alt=""><i class="ocount">×${f.n}</i><b class="on">${f.name}</b><span class="otier">${TIER_NAME[f.tier]}</span>` +
         `<span class="orate ${no ? '' : r >= 60 ? 'hi' : r >= 30 ? 'mid' : 'lo'}">${no ? '—' : txt}</span>${no ? `<span class="owhy">${no}</span>` : ''}${loved ? `<img class="oheart" src="${iconURL('fav', 2)}" alt="">` : ''}</button>`;
     };
-    el.innerHTML = `<div class="offer"><div class="ohd"><b>選擇供品</b><span class="otgt">${u.c.name} Lv${u.c.level} · ${RARITY[sp.rarity ?? 0].name}</span>${likeHTML(sp.id)}${u.fails ? `<em class="ofail">已失敗 ${u.fails} 次：−${u.fails * 10}%</em>` : ''}<em class="opause">遊戲暫停</em></div>` +
+    el.innerHTML = `<div class="offer"><div class="ohd"><b>選擇供品</b><span class="otgt">${u.c.name} Lv${u.c.level} · ${RARITY[sp.rarity ?? 0].name}</span>${likeHTML(sp.id)}${u.fails ? `<em class="ofail">已失敗 ${u.fails} 次：−${u.fails * (u.wild?.lord && !u.wild.rotKing ? 20 : 10)}%</em>` : ''}<em class="opause">遊戲暫停</em></div>` +
       `<div class="ocards">${list.map(card).join('')}</div><div class="oft"><span><kbd>←</kbd><kbd>→</kbd>選擇</span><span><kbd>Enter</kbd>送出</span><span><kbd>Esc</kbd>不送</span></div></div>`;
     let sel = Math.max(0, list.findIndex(f => !this.gate(u, f)));
     const paint = () => el.querySelectorAll('.ocard').forEach((c, i) => c.classList.toggle('sel', i === sel));
@@ -670,6 +693,7 @@ export class Battle {
       if (loved) revealLike(sp); else if (f.berry && BERRY_OK.includes(sp) && !fav) revealLike(sp);
       if (perk('mx_bindheal')) this.healHero(0.1);
       if (perk('mx_teamheal')) for (const o of this.units) if (o.side === 0 && o.alive) o.hp = Math.min(o.max, o.hp + o.max * 0.05);
+      if (u.wild?.lord && !u.wild.rotKing) return this.lordChoice(u);
       if (this.party.length >= this.outMax() + this.stayMax()) return this.askRelease(u);
       this.bind(u);
     } else {
@@ -677,13 +701,67 @@ export class Battle {
       // 森語安撫: the first failure while soothed does not make it harder or angrier
       if ((u.calm ?? 0) > 0 && !u.calmUsed) { u.calmUsed = true; this.float(u, '森語：牠沒有生氣', '#a8f08a', true); this.toast(`${u.c.name} 掙脫了契約${kept ? '・供品留著' : ''}`, '#ff8a7a'); return; }
       // 越試越難: it gets angry, attack +15% per failure (up to +45%), and the next try is 10% harder
-      u.fails = (u.fails ?? 0) + 1; u.atk0 ??= u.atk; u.atk = u.atk0 * (1 + 0.15 * Math.min(3, u.fails));
-      this.float(u, u.fails <= 3 ? `生氣了！攻擊 +${15 * Math.min(3, u.fails)}%` : '氣炸了！', '#ff7a5a', true);
+      const st = u.wild?.lord && !u.wild.rotKing ? 20 : 15; // nest lords (AT): +20% a try, up to +60%
+      u.fails = (u.fails ?? 0) + 1; u.atk0 ??= u.atk; u.atk = u.atk0 * (1 + st / 100 * Math.min(3, u.fails));
+      this.float(u, u.fails <= 3 ? `生氣了！攻擊 +${st * Math.min(3, u.fails)}%` : '氣炸了！', '#ff7a5a', true);
+      if (st === 20 && u.fails >= 3) this.toast('巢主不會再給你機會了：這場不能再締約', '#ff8a7a');
       u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 掙脫了契約${kept ? '・供品留著' : ''}`, '#ff8a7a');
     }
   }
 
   // ------------------------------------------------------------------ the contractor fights too
+  /** AT: why this nest lord can't be contracted right now ('' = it can) */
+  private lordWhy(u: Unit) {
+    if (lordUsed(u.wild!.lord!)) return '這個巢穴已經用過締約機會';
+    if (!u.phase2) return '巢主要進入第 2 階段（生命 50% 以下）才能締約';
+    if ((u.lsh ?? 0) > 0) return '先打破巢主的屬性護盾才能締約';
+    if ((u.fails ?? 0) >= 3) return '這場已經試了 3 次，不能再締約';
+    return '';
+  }
+  /** Set by the camp: give one species core (AT 放牠回巢) — returns the item name, '' if the bag is full */
+  onCore?: (sp: string) => string;
+  /** AT: the lord is won over — keep it (crown, S, its seal built in) or send it home (a core of your choice; its own core as usual) */
+  private lordChoice(u: Unit) {
+    this.paused = true; const w = u.wild!, b = w.lord!, L = LORD_CHARM[b], name = ttl(w);
+    const el = document.createElement('div'); el.className = 'menu release lordpick';
+    el.innerHTML = `<h3>${name} 低下了頭</h3><p class="lline">「${LORD_LINE[b] ?? '……你贏了。要帶我走，還是讓我回去？'}」</p>` +
+      `<div class="opt" data-c="0"><kbd>1</kbd><b>締結契約</b>　得到 ${name}：皇冠徽記、資質固定 S、天生帶「${L?.name ?? '巢主之印'}」效果（${L?.desc ?? ''}，不佔護符格）。不掉巢主之核。</div>` +
+      `<div class="opt" data-c="1"><kbd>2</kbd><b>放牠回巢</b>　挑一隻你的契獸，得到那個物種的物種之核 ×1；${u.c.species.name}之核照常掉。</div>` +
+      `<p class="relhint">兩個選擇都會用掉這個巢穴唯一一次締約機會</p>`;
+    const t0 = performance.now();
+    const go = (i: number) => {
+      if (performance.now() - t0 < 600) return;
+      removeEventListener('keydown', key, true); el.remove(); this.paused = false;
+      if (!u.alive || this.outcome) return;
+      if (i === 0) { u.keep = true; if (this.party.length >= this.outMax() + this.stayMax()) return this.askRelease(u); return this.bind(u); }
+      this.lordHome(u);
+    };
+    const key = (e: KeyboardEvent) => { if (e.code === 'Digit1' || e.code === 'Digit2') { e.stopImmediatePropagation(); e.preventDefault(); go(+e.code.slice(5) - 1); } };
+    el.onclick = e => { const o = (e.target as HTMLElement).closest('[data-c]') as HTMLElement | null; if (o) go(+o.dataset.c!); };
+    addEventListener('keydown', key, true); document.body.appendChild(el);
+  }
+  /** 放牠回巢: the lord walks back to its nest; pick whose core you want */
+  private lordHome(u: Unit) {
+    const w = u.wild!, b = w.lord!; useLord(b);
+    u.alive = false; u.bar.remove(); this.wild.release(w); u.wild = undefined; u.c.root.removeFromParent();
+    const lines = this.onLord?.(w, 'release') ?? [];
+    const seen = new Set<string>(), list = this.party.filter(m => !isPartner(m) && m.sp !== 'shino' && !seen.has(m.sp) && !!seen.add(m.sp));
+    if (!list.length) { this.toast(`${ttl(w)} 回到了巢穴${lines.length ? '・' + lines.join('、') : ''}`, '#ffe7a0'); return; }
+    this.paused = true;
+    const el = document.createElement('div'); el.className = 'menu release lordpick';
+    el.innerHTML = `<h3>${ttl(w)} 回巢前留下了一份謝禮</h3><p>選一個物種，得到牠的物種之核 ×1（進化用）</p>` +
+      list.map((m, i) => `<div class="opt" data-c="${i}"><kbd>${i + 1}</kbd>${spById(m.sp).name}<small>　${m.nick ?? m.c.name} Lv${m.lv}</small></div>`).join('');
+    const t0 = performance.now();
+    const go = (i: number) => {
+      if (performance.now() - t0 < 600 || !list[i]) return;
+      removeEventListener('keydown', key, true); el.remove(); this.paused = false;
+      const got = this.onCore?.(list[i].sp) ?? '';
+      this.toast(got ? `得到 ${got}` : '背包滿了，物種之核沒拿到', got ? '#ffe7a0' : '#ff8a7a');
+    };
+    const key = (e: KeyboardEvent) => { const m = /^Digit([1-9])$/.exec(e.code); if (m) { e.stopImmediatePropagation(); e.preventDefault(); go(+m[1] - 1); } };
+    el.onclick = e => { const o = (e.target as HTMLElement).closest('[data-c]') as HTMLElement | null; if (o) go(+o.dataset.c!); };
+    addEventListener('keydown', key, true); document.body.appendChild(el);
+  }
   /** Contract threshold: 40% health, 50% while held by 契約之光. */
   bindAt(u: Unit) { if (u.wild?.rotKing) return 0; return ((u.light ?? 0) > 0 ? 0.5 : perk('k_friend') ? 0.55 : 0.4) + ((u.mark ?? 0) > 0 ? 0.05 : 0); }
   /** 主角擊倒野生契獸: +5% contract chance for the rest of the fight (x_kobind) */
@@ -780,7 +858,8 @@ export class Battle {
   heroDamage(t: Unit, raw: number, color = '#e8e0c8', how: 'stone' | 'slash' = 'stone', crit = false) {
     if (!t.alive) return;
     const dmg = Math.max(1, Math.round(raw * ((t.hmark ?? 0) > 0 ? 1.2 : 1) * ((t.bound ?? 0) > 0 ? 1.2 : 1) * ((t.thorn ?? 0) > 0 ? 1.15 : 1) * this.heroMul(t.hp / t.max) * (0.9 + Math.random() * 0.2) * defCut(t.c.level, t.def)));
-    t.hp -= dmg; t.hit = crit ? 1.4 : 1; t.lagT = 0.5; t.c.flash(); sfx(crit ? 'crit' : 'hit');
+    const body = (t.lsh ?? 0) > 0 ? this.lordShield(t, dmg, CLS().el as Element) : dmg;
+    t.hp -= body; t.hit = crit ? 1.4 : 1; t.lagT = 0.5; t.c.flash(); sfx(crit ? 'crit' : 'hit');
     { // 打擊感: the hero's sword cut / sling stone, a push toward the target, crits get the radial blur
       const tp = t.c.root.position, pp = this.player.p, d = Math.hypot(tp.x - pp.x, tp.z - pp.z) || 1; this.tmpDir.set((tp.x - pp.x) / d, 0, (tp.z - pp.z) / d);
       const hp = tp.clone(); hp.y += t.c.height * 0.55;
@@ -788,7 +867,7 @@ export class Battle {
       this.freeze = Math.max(this.freeze, crit ? 0.14 : 0.07); this.shake = Math.max(this.shake, crit ? 0.4 : 0.14); this.kick.addScaledVector(this.tmpDir, crit ? 0.28 : 0.1);
       if (crit) critPost(hp);
     }
-    this.float(t, `${dmg}`, crit ? '#ffd23a' : color, crit);
+    if (body) this.float(t, `${dmg}`, crit ? '#ffd23a' : color, crit);
     if (t.side === 1 && t.alive && t.hp > 0 && !(t.aggro! > 0) && Math.random() < 0.3) { t.aggro = 4; this.float(t, '！', '#ff5a4a', true); } // 主角 v2: 30% turn on you
     if (t.charge > 0) { t.charge = 0; t.mana = 50; this.float(t, '打斷！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.2); shatter(t.c.root.position.clone().setY(t.c.root.position.y + t.c.height * 0.6)); }
     if (t.hp <= 0) {
@@ -832,22 +911,62 @@ export class Battle {
    *  Dodge out (or through it); a stun while it winds up cancels it. Returns true while the lord is winding up. */
   private lordSlam(u: Unit, dt: number) {
     if (!u.wild?.lord || !u.alive) return false;
-    const h = this.hero, p = this.player.p;
-    if (u.slam) {
-      const s = u.slam; s.t -= dt;
-      if (u.stun > 0) { s.w.dispose(); u.slam = undefined; this.float(u, '打斷！', '#7cf0ff', true); return false; }
-      s.w.set(1 - s.t / 1.2);
-      turnTo(u.c.root, Math.atan2(s.x - u.c.root.position.x, s.z - u.c.root.position.z), dt * 8);
+    const h = this.hero, p = this.player.p, lp = u.c.root.position;
+    // AT-2 big move: a stun while it winds up cancels it and the lord reels 1.5 s (past its stun immunity)
+    if (u.ult) {
+      const s = u.ult; s.t -= dt;
+      if (u.stun > 0) { s.w.dispose(); u.ult = undefined; u.stun = Math.max(u.stun, 1.5); u.charge = 0; this.float(u, '打斷！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.3); return false; }
+      s.w.set(1 - s.t / 2); if (Math.floor(s.t * 8) % 2 === 0) u.c.flash();
       if (s.t > 0) return true;
-      s.w.release(); u.slam = undefined; const at = new THREE.Vector3(s.x, u.c.root.position.y, s.z);
-      this.ring(at, '#ff5a3a', 2.4); this.shake = Math.max(this.shake, 0.3); sfx('hit');
-      if (Math.hypot(p.x - s.x, p.z - s.z) < 2.4) this.hurtHero(h.max * 0.25, at);
-      return false;
+      s.w.release(); u.ult = undefined; this.ultHit(u); return false;
+    }
+    if (u.slams?.length || u.slamQ) {
+      if (u.stun > 0) { for (const s of u.slams ?? []) s.w.dispose(); u.slams = []; u.slamQ = 0; this.float(u, '打斷！', '#7cf0ff', true); return false; }
+      if (u.slamQ) { u.slamGap = (u.slamGap ?? 0) - dt; if (u.slamGap <= 0) { u.slamQ--; u.slamGap = 0.6; this.markSlam(); u.slams = this.slamBuf; } }
+      for (const s of [...(u.slams ?? [])]) {
+        s.t -= dt; s.w.set(1 - s.t / 1.2); if (s.t > 0) continue;
+        s.w.release(); u.slams!.splice(u.slams!.indexOf(s), 1); const at = new THREE.Vector3(s.x, lp.y, s.z);
+        this.ring(at, '#ff5a3a', 2.4); this.shake = Math.max(this.shake, 0.3); sfx('hit');
+        if (Math.hypot(p.x - s.x, p.z - s.z) < 2.4) this.hurtHero(h.max * 0.25, at);
+      }
+      turnTo(u.c.root, Math.atan2(p.x - lp.x, p.z - lp.z), dt * 8);
+      return !!(u.slams?.length || u.slamQ);
+    }
+    if (u.phase2 && !u.wild.rotKing) {
+      u.ultCd = (u.ultCd ?? 10) - dt;
+      if (u.ultCd <= 0 && u.stun <= 0 && u.charge <= 0) {
+        u.ultCd = 20; const w = new Warn(this.scene, 9); w.g.position.set(lp.x, lp.y + 0.06, lp.z);
+        u.ult = { w, t: 2 }; this.float(u, '！！大招蓄力：暈眩打斷', '#ff3a2a', true); this.toast(`${ttl(u.wild)} 在蓄力大招！用暈眩打斷牠`, '#ff6a5a'); sfx('charge'); return true;
+      }
     }
     u.slamCd = (u.slamCd ?? 6) - dt;
-    if (u.slamCd > 0 || u.stun > 0 || u.charge > 0 || h.hp <= 0 || h.down > 0 || u.c.root.position.distanceTo(p) > 16) return false;
-    u.slamCd = 10; const w = new Warn(this.scene, 2.4); w.g.position.set(p.x, p.y + 0.06, p.z);
-    u.slam = { w, t: 1.2, x: p.x, z: p.z }; this.float(u, '！大招', '#ff6a5a', true); sfx('charge'); return true;
+    if (u.slamCd > 0 || u.stun > 0 || u.charge > 0 || h.hp <= 0 || h.down > 0 || lp.distanceTo(p) > 16) return false;
+    // AT-2: phase 2 throws three, 0.6 s apart, each on where you stand then
+    u.slamCd = 10; this.slamBuf = []; this.markSlam(); u.slams = this.slamBuf; if (u.phase2) { u.slamQ = 2; u.slamGap = 0.6; }
+    this.float(u, '！大招', '#ff6a5a', true); sfx('charge'); return true;
+  }
+  private slamBuf: { w: Warn; t: number; x: number; z: number }[] = [];
+  private markSlam() { const p = this.player.p, w = new Warn(this.scene, 2.4); w.g.position.set(p.x, p.y + 0.06, p.z); this.slamBuf.push({ w, t: 1.2, x: p.x, z: p.z }); }
+  /** AT-2: the big move lands — everyone on your side (and you) loses half their max health */
+  private ultHit(u: Unit) {
+    const lp = u.c.root.position.clone(); this.ring(lp, '#ff3a2a', 9); this.shake = Math.max(this.shake, 0.7); sfx('crit');
+    for (const o of this.units) if (o.side === 0 && o.alive) {
+      const d = Math.round(o.max * 0.5); o.hp -= d; o.hit = 1; o.by = u; if (o.member) o.member.hp = Math.max(0, o.hp); this.float(o, `${d}`, '#ff5a3a', true);
+      if (o.hp <= 0 && !o.undying) this.ko(o); else if (o.undying) o.hp = Math.max(1, o.hp);
+    }
+    const h = this.hero;
+    if (h.hp > 0 && h.down <= 0) { const r = h.roll; h.roll = 0; h.inv = 0; this.hurtHero(h.max * 0.5 / Math.max(0.01, (1 - HERO.dr) * HERO.hurt), lp); h.roll = r; }
+    this.show(`${ttl(u.wild!)} 的大招打中了全隊`, '下次在紅圈收起前用暈眩打斷牠');
+  }
+  /** AT-2: a lord's element shield takes the hit instead (its weakness ×2, what it resists ×0.5); broken = 2 s stun */
+  private lordShield(t: Unit, dmg: number, el: Element) {
+    const m = mult(el, t.el), hit = Math.max(1, Math.round(dmg * (m > 1 ? 2 : m < 1 ? 0.5 : 1)));
+    t.lsh = Math.max(0, (t.lsh ?? 0) - hit); this.float(t, `盾 −${hit}`, m > 1 ? '#7cf0ff' : '#9fc4dc', m > 1);
+    if (t.lsh <= 0) {
+      t.stun = Math.max(t.stun, 2); t.charge = 0; this.float(t, '護盾破碎！', '#7cf0ff', true); sfx('interrupt'); this.shake = Math.max(this.shake, 0.4);
+      shatter(t.c.root.position.clone().setY(t.c.root.position.y + t.c.height * 0.6)); this.toast('護盾破了！巢主暈眩 2 秒，現在可以締約', '#9fdcff');
+    }
+    return 0;
   }
   /** lords and bosses: short stuns, then immune for a while */
   private bigU(u: Unit) { return !!(u.boss || u.wild?.lord); }
@@ -961,11 +1080,12 @@ export class Battle {
   private bind(u: Unit) {
     {
       u.alive = false; u.bar.remove();
-      const w = u.wild, apt = w?.apt ?? aptitude(u.c.seed);
+      const w = u.wild, keep = !!(w?.lord && !w.rotKing && u.keep), apt = keep ? 1.1 : w?.apt ?? aptitude(u.c.seed);
+      if (keep) { useLord(w!.lord!); u.c.root.removeFromParent(); } // AT: joins in its normal look (a fresh body), crown on its portrait
       if (w) this.wild.release(w); u.wild = undefined; u.c.root.scale.setScalar(u.base); u.c.root.rotation.z = 0;
       // a full party sends the newcomer home to the den
       const stay = this.party.filter(o => !o.stay).length >= this.outMax();
-      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * (perk('x_fullhp') ? 1 : 0.5)), stay, log: this.newLog(u.c.root.position, w?.lord) }, u.c.root.position, u.c);
+      const m = this.addMember({ sp: u.c.species.id, lv: u.c.level, xp: 0, seed: this.freeSeed(u.c.seed), apt, shiny: u.c.shiny, hp: Math.round(u.max * (perk('x_fullhp') ? 1 : 0.5)), stay, log: this.newLog(u.c.root.position, w?.lord), ...(keep ? { nick: lordTitle(w!.lord!), lordFx: w!.lord! } : {}) }, u.c.root.position, keep ? undefined : u.c);
       if ((u.mirror ?? 0) > 0 && m) { m.bond = Math.max(m.bond ?? 0, heartCost(m.sp)); this.toast(`水鏡之約：${m.nick ?? u.c.name} 一入隊就有 1 顆羈絆心`, '#9fdcff'); }
       this.fresh.push(m);
       if (w?.lord) this.onLord?.(w, 'contract');
@@ -1367,7 +1487,7 @@ export class Battle {
   /** Set by the camp: puts loot from knocked-out beasts into the bag, returns summary text. */
   onDrops?: (species: Species[], lords?: boolean[]) => string[];
   /** Set by the world: a nest lord was knocked out or contracted (returns drop lines). */
-  onLord?: (w: Wild, how: 'ko' | 'contract') => string[];
+  onLord?: (w: Wild, how: 'ko' | 'contract' | 'release') => string[];
   /** Set by the world: night makes some skills stronger. */
   isNight?: () => boolean;
 
@@ -1384,6 +1504,7 @@ export class Battle {
     // charms on the target: damage cut (堅守/石心/roll), ranged cut (鏡沼之印)
     if (t.cm) dmg = Math.max(1, Math.round(dmg * t.cm.hurt * (u.range > 2 ? t.cm.ranged : 1)));
     if (t.side === 0) dmg = Math.max(1, Math.round(dmg * HERO.teamHurt * (perk('n_cover') && t.c.root.position.distanceTo(this.player.p) < 5 ? 0.91 : 1) * (perk('n_lamp') && this.isNight?.() ? 0.92 : 1))); // 調和 / 掩護 / 夜燈
+    if ((t.lsh ?? 0) > 0) { this.lordShield(t, dmg, u.el); t.hit = 1; t.by = u; return 0; }
     if (t.shield > 0) { const a = Math.min(t.shield, dmg); t.shield -= a; dmg -= a; if (!dmg) { this.float(t, '格擋', '#bfe6ff'); return 0; } }
     t.hp -= dmg; t.hit = 1; t.lagT = 0.5; t.by = u;
     if (u.member) this.stOf(u.member).dmg += dmg; if (t.member) this.stOf(t.member).taken += dmg;
@@ -1461,7 +1582,7 @@ export class Battle {
   private finish(outcome: 'win' | 'lose' | 'flee') {
     if (this.outcome) return;
     this.stopCasting();
-    for (const u of this.units) { u.slam?.w.dispose(); u.slam = undefined; u.warn?.hide(); u.aggro = 0; stunFx(u, u.c.root, 0, 0, true); }
+    for (const u of this.units) { for (const s of u.slams ?? []) s.w.dispose(); u.slams = []; u.slamQ = 0; u.ult?.w.dispose(); u.ult = undefined; u.warn?.hide(); u.aggro = 0; stunFx(u, u.c.root, 0, 0, true); }
     this.outcome = outcome; this.endT = outcome === 'flee' ? 0.3 : 2.2;
     const members = this.units.filter(u => u.side === 0 && u.member);
     for (const u of members) u.member!.hp = Math.max(0, Math.round(u.hp));

@@ -44,7 +44,7 @@ type QId = 'kuri2' | 'kuri3' | 'ola1' | BoardId;
 interface QS { s: 'on' | 'ready' | 'done'; /** the day it was taken (board: the day it was posted) */ day: number; lord?: string }
 interface Save {
   q: Partial<Record<QId, QS>>; track: string[]; posted: { id: BoardId; day: number }[]; stars: number; heartMade: boolean;
-  charms: Record<string, number>; /** nest lords beaten (biome → species, for its core) and lord charms made */ beat?: Record<string, string>; made?: string[]; egg: { at: 'none' | 'world' | 'carry' | 'fire' | 'hatched'; day: number }; shard?: { x: number; z: number };
+  charms: Record<string, number>; /** nest lords beaten (biome → species, for its core) and lord charms made */ beat?: Record<string, string>; /** AT: lords kept as partners (no core to refill) */ kept?: string[]; made?: string[]; egg: { at: 'none' | 'world' | 'carry' | 'fire' | 'hatched'; day: number }; shard?: { x: number; z: number };
   lords: number; species: string[]; theft: number; downs: number; rated?: boolean;
   /** Bell's trades today: day and count per trade */ trade?: { day: number; n: Record<string, number> };
   /** 天光之羽 (legendary chain): stage 1 feathers · 2 to Ola · 3 offer a recipe dish at 碎空之眼 · 4 天光羽 in hand; cd: the plume glows again on this day */
@@ -201,12 +201,13 @@ export class Chapter {
     setTimeout(() => {
       try { if (localStorage.getItem('bf.corefix')) return; localStorage.setItem('bf.corefix', '1'); } catch { return; }
       const bag = this.camp.bag;
-      for (const [b, sp] of Object.entries(this.s.beat ?? {})) if (!(this.s.made ?? []).includes(`lord_${b}`) && !(bag.loot[`core_${sp}`] ?? 0)) bag.addLoot(`core_${sp}`, 1);
+      for (const [b, sp] of Object.entries(this.s.beat ?? {})) if (!(this.s.kept ?? []).includes(b) && !(this.s.made ?? []).includes(`lord_${b}`) && !(bag.loot[`core_${sp}`] ?? 0)) bag.addLoot(`core_${sp}`, 1);
     }, 0);
     addEventListener('bf:lord', e => {
       this.s.lords++;
       const d = (e as CustomEvent<LordEvent>).detail, q = this.s.q.b_lord;
       (this.s.beat ??= {})[d.biome] = d.species;
+      if (d.how === 'contract' && !(this.s.kept ??= []).includes(d.biome)) this.s.kept.push(d.biome);
       if (q?.s === 'on') { q.lord = d.species; this.setQ('b_lord', 'ready'); }
       this.save();
     });

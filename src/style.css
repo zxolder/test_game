@@ -1634,3 +1634,10 @@ body.titling .fps { display: none; }
 .pbtn.clscard small { grid-column: 1; opacity: .85; font-size: 13px; }
 .pbtn.clscard .clsic { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; align-items: center; }
 .pbtn.clscard .clsic i { width: 36px; height: 36px; image-rendering: pixelated; display: inline-block; }
+
+/* AT: nest lords — shield bar, choice card, crown */
+.nlord .shb { display: none; height: 7px; margin-top: 3px; background: #10263a; border-radius: 3px; overflow: hidden; } .nlord .shb.on { display: block; }
+.nlord .shb i { display: block; height: 100%; background: linear-gradient(180deg, #c8f4ff, #3a9cff); }
+.lordpick .lline { color: #ffe7a0; font-style: italic; margin: 6px 0 10px; } .lordpick .opt b { color: #ffd23a; }
+.lcrown { color: #ffd23a; text-shadow: 0 0 4px #a8701a; margin-left: 4px; font-weight: 700; }
+.stage .lcrown { position: absolute; left: 6px; bottom: 6px; font-size: 12px; } .lordfx { color: #ffd88a; font-size: 12px; margin: 6px 0 0; }

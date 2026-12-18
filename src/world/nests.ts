@@ -42,7 +42,7 @@ export const NESTS: { biome: BiomeId; x: number; z: number }[] = [
   { biome: 'shroom', x: -82.3, z: -45 }, { biome: 'thunder', x: 63.3, z: 26.9 }, { biome: 'rim', x: -20, z: 153.7 },
 ];
 const KEY = 'bf.nests';
-export interface LordEvent { biome: BiomeId; species: string; how: 'ko' | 'contract'; day: number }
+export interface LordEvent { biome: BiomeId; species: string; how: 'ko' | 'contract' | 'release'; day: number }
 
 export class Nests {
   /** day the nest has a lord again (0 = from day 2 as usual) */
@@ -299,7 +299,7 @@ export class Nests {
       this.spawned[n.biome] = this.back[n.biome] ?? 0;
       const sp = SPECIES.find(s => s.id === TABLE[n.biome][0][0])!, [lo, hi] = zoneAt(n.x, n.z).lv;
       const cv = this.caves.find(c => c.n === n)!, bed = this.toWorld(cv, cv.throne.x, cv.throne.z), door = this.toWorld(cv, cv.throne.x + 2, cv.throne.z + 0.6);
-      const w = this.wild.spawnAt(sp, hi + 1, bed.x, bed.z, { lord: n.biome, apt: lordAptitude(), anchor: { ...bed, r: 1.2 } });
+      const w = this.wild.spawnAt(sp, hi + 2, bed.x, bed.z, { lord: n.biome, apt: lordAptitude(), anchor: { ...bed, r: 1.2 } });
       w.c.root.scale.multiplyScalar(1.4); (w.c as { height: number }).height *= 1.4;
       this.crown(w);
       this.wild.spawnAt(sp, lo, door.x, door.z, { kin: n.biome, anchor: { ...door, r: 1.2 } });
@@ -313,7 +313,7 @@ export class Nests {
   }
 
   /** The battle reports a fallen or contracted lord. */
-  down(w: Wild, how: 'ko' | 'contract') {
+  down(w: Wild, how: 'ko' | 'contract' | 'release') {
     if (!w.lord) return;
     const day = this.day(); this.back[w.lord] = day + 3;
     try { localStorage.setItem(KEY, JSON.stringify(this.back)); } catch { /* ignore */ }
