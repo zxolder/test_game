@@ -602,7 +602,7 @@ export class Battle {
     const base = f.tier === 0 ? TIER_BASE[0] : DISH_RATE[f.id.replace(/^dish_/, '')] ?? TIER_BASE[f.tier];
     const lordK = !!u.wild?.lord && !u.wild.rotKing;
     let c = base + (1 - u.hp / u.max) * 0.5 - (lv - 1) * 0.08
-      + RARITY[sp.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind - (lordK ? 0.35 : u.wild?.lord ? 0.15 : 0);
+      + RARITY[sp.rarity ?? 0].contract + this.contractBonus + this.tempContract + (perk('bond') ? 0.15 : 0) + HERO.bind + this.koBind - (lordK ? 0.45 : u.wild?.lord ? 0.15 : 0);
     if (known && fav && (f.id === dishId(fav.id))) c += 0.25;
     if (known && f.berry && !BERRY_OK.includes(sp.id)) c *= 0.5;
     c = Math.max(0.01, Math.min(0.95, c));
@@ -704,7 +704,7 @@ export class Battle {
       const st = u.wild?.lord && !u.wild.rotKing ? 20 : 15; // nest lords (AT): +20% a try, up to +60%
       u.fails = (u.fails ?? 0) + 1; u.atk0 ??= u.atk; u.atk = u.atk0 * (1 + st / 100 * Math.min(3, u.fails));
       this.float(u, u.fails <= 3 ? `生氣了！攻擊 +${st * Math.min(3, u.fails)}%` : '氣炸了！', '#ff7a5a', true);
-      if (st === 20 && u.fails >= 3) this.toast('巢主不會再給你機會了：這場不能再締約', '#ff8a7a');
+      if (st === 20 && u.fails >= 2) this.toast('巢主不會再給你機會了：這場不能再締約', '#ff8a7a');
       u.mana = Math.min(100, u.mana + 40); this.toast(`${u.c.name} 掙脫了契約${kept ? '・供品留著' : ''}`, '#ff8a7a');
     }
   }
@@ -715,7 +715,7 @@ export class Battle {
     if (lordUsed(u.wild!.lord!)) return '這個巢穴已經用過締約機會';
     if (!u.phase2) return '巢主要進入第 2 階段（生命 50% 以下）才能締約';
     if ((u.lsh ?? 0) > 0) return '先打破巢主的屬性護盾才能締約';
-    if ((u.fails ?? 0) >= 3) return '這場已經試了 3 次，不能再締約';
+    if ((u.fails ?? 0) >= 2) return '這場已經試了 2 次，不能再締約';
     return '';
   }
   /** Set by the camp: give one species core (AT 放牠回巢) — returns the item name, '' if the bag is full */
